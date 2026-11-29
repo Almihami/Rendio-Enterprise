@@ -12,4 +12,11 @@ window.RENDIO_CONFIG = {
   // y «Repetir» muestran «Estamos en mantenimiento» y no abren el pedido.
   // En false (lo normal) los tripulantes piden por la app.
   PEDIDOS_EN_MANTENIMIENTO: false,
+  // 29-nov-2026 · Interruptores del tablero de rutas (admin-rutas-v2.js). SOLO en
+  // dev, para comprobarlos con una sesión de jefe antes de encenderlos en main:
+  //   RUTAS_AVISO_CAMBIOS  → aviso «Hay N cambios de tripulantes · Recargar».
+  //   RUTAS_CAMBIAR_PEDIDO → botón «Cambiar hora/vuelo del pedido». Encenderlo solo
+  //                          DESPUÉS de aplicar la migración 0186 en esta base.
+  RUTAS_AVISO_CAMBIOS: true,
+  // RUTAS_CAMBIAR_PEDIDO: true,
 };
