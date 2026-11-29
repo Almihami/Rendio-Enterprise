@@ -98,6 +98,9 @@
       if (!(opts && opts.primed) && window.AuxCelebracion) AuxCelebracion.prime();
       return auxSubmit();
     },
+    // 29-nov-2026: el deslizador avisa aquí si el envío se cayó sin decir nada
+    // (antes ese error se tragaba): sale la hoja «Tu traslado NO quedó guardado».
+    saveFail: (e) => auxSaveFail(e),
     // Ir a un paso por NOMBRE («Cambiar» del resumen). Pasa por la MISMA
     // entrada al paso que «Continuar» y que «atrás» (#18): al caer en 'nivel'
     // queda un nivel elegido y se pregunta el cupo de la camioneta.
@@ -306,6 +309,101 @@
     // paso del punto la lista ya está, sin spinner (y con una sola unidad ese
     // paso ni aparece: el punto se pone solo). Si falla, cae al camino manual.
     if (window.AuxResidencias) AuxResidencias.load();
+    // 29-nov-2026: ¿dejó un pedido sin terminar la vez pasada? Se le dice.
+    auxBorradorOir();
+    setTimeout(() => auxBorradorAviso(0), 2500);
+  }
+
+  // ── 29-nov-2026 · PEDIDO SIN TERMINAR ───────────────────────────────────────
+  // La otra forma de «lo pedí y no quedó» (28-nov): llenar el pedido, salir de la
+  // app en el último paso (una llamada, WhatsApp) y que el teléfono descarte la
+  // página. El pedido a medias se perdía sin rastro y nada le decía al tripulante
+  // que no había quedado. Ahora, si la app se va al fondo CON el pedido abierto y
+  // ya con día y hora, se anota en el teléfono; la próxima vez que abra la app,
+  // una hoja le dice que ese traslado NO quedó pedido y le deja terminarlo. No se
+  // guarda nada en la base ni se pide nada solo. Si salió del pedido por su cuenta
+  // (X, atrás) o lo pidió, la nota se borra. Todo va entre try/catch: si falla,
+  // la app se comporta como siempre.
+  const AUX_BORR_KEY = 'rendio.aux.borrador';
+  const AUX_BORR_MAX_MS = 18 * 3600 * 1000;
+  function auxBorradorBorrar() { try { localStorage.removeItem(AUX_BORR_KEY); } catch (_) {} }
+  function auxBorradorGuardar() {
+    try {
+      const f = auxState.form, id = auxState.profile && auxState.profile.id;
+      if (!id || auxState.view !== 'form' || !f || !f.type || !f.date || !f.time) { auxBorradorBorrar(); return; }
+      const copia = { ...f }; delete copia._dupOk;
+      localStorage.setItem(AUX_BORR_KEY, JSON.stringify({ uid: id, at: Date.now(), form: copia }));
+    } catch (_) {}
+  }
+  function auxBorradorLeer() {
+    try {
+      const b = JSON.parse(localStorage.getItem(AUX_BORR_KEY) || 'null');
+      const id = auxState.profile && auxState.profile.id;
+      const ts = b && b.form ? auxWhenTs(b.form) : null;
+      // De otra cuenta, viejo o para una hora que ya pasó: no sirve.
+      if (!b || !b.form || !id || b.uid !== id || !(Date.now() - b.at < AUX_BORR_MAX_MS) || ts == null || ts <= Date.now()) {
+        if (b) auxBorradorBorrar();
+        return null;
+      }
+      return b;
+    } catch (_) { return null; }
+  }
+  function auxBorradorOir() {
+    if (auxState.borrOyendo) return;
+    auxState.borrOyendo = true;
+    try {
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') auxBorradorGuardar(); });
+      window.addEventListener('pagehide', auxBorradorGuardar);
+    } catch (_) {}
+  }
+  function auxBorradorAviso(intento) {
+    try {
+      const n = intento || 0;
+      if (!auxShellOn() || typeof AuxShell.sheet !== 'function') return;
+      if (auxState.source !== 'live') return;   // sin la lista de viajes no se sabe si ya lo pidió
+      const b = auxBorradorLeer(); if (!b) return;
+      if (auxViajeIgual(b.form)) { auxBorradorBorrar(); return; }   // ya lo tiene pedido
+      // Solo en Inicio y sin nada encima (bienvenida, anuncio, encuesta, otra hoja):
+      // si no, espera su turno (hasta 2 min) en vez de tapar o pisar lo que haya.
+      const r = auxRoot();
+      const cur = typeof AuxShell.current === 'function' ? AuxShell.current() : null;
+      const libre = auxState.view === 'home' && cur && cur.kind === 'tab' && r
+        && !r.querySelector('.rx-sheet-bg') && !r.querySelector('.rx-enc-bg');
+      if (!libre) { if (n < 40) setTimeout(() => auxBorradorAviso(n + 1), 3000); return; }
+      const f = b.form;
+      const icono = (k) => { try { return typeof AuxShell.ic === 'function' ? AuxShell.ic(k, 26) : ''; } catch (_) { return ''; } };
+      const html = `<div class="rx-sh">
+        <div class="rx-sh-ic blk">${icono('AlertTriangle')}</div>
+        <h3>Dejaste un pedido sin terminar</h3>
+        <p>Tu ${f.type === 'lle' ? 'llegada' : 'salida'} del ${auxEsc(auxDateES(f.date))} a las <b>${auxEsc(auxHM(String(f.time).slice(0, 5)))}</b> NO quedó pedida: saliste de la app antes de confirmar. Si todavía la necesitas, termínala ahora.</p>
+        <button class="rx-btn pri" data-pl-borr="seguir">Terminar el pedido</button>
+        <button class="rx-btn ghost" data-pl-borr="no">Ya no lo necesito</button>
+      </div>`;
+      const el = AuxShell.sheet(html, {
+        after: (sh) => {
+          if (sh.__auxBorr) return;
+          sh.__auxBorr = true;
+          sh.addEventListener('click', (e) => {
+            const btn = e.target && e.target.closest ? e.target.closest('[data-pl-borr]') : null;
+            if (!btn) return;
+            const seguir = btn.getAttribute('data-pl-borr') === 'seguir';
+            auxBorradorBorrar();
+            auxCloseSheet();
+            if (!seguir) return;
+            setTimeout(() => {
+              try {
+                // Por la misma puerta de «Pedir traslado» (candados incluidos), con
+                // sus datos puestos, y derecho a «Revisa tu traslado».
+                if (!window.Auxiliar.newTrip()) return;
+                Object.assign(auxState.form, f);
+                window.Auxiliar.goStep('revisar');
+              } catch (err) { console.error(err); }
+            }, 230);
+          });
+        },
+      });
+      if (!el) return;
+    } catch (_) { /* un recordatorio de menos no rompe nada */ }
   }
 
   // ---------- helpers ----------
@@ -1777,11 +1875,198 @@
     window.Auxiliar.submit({ primed: false });
   }
 
+  // ── 29-nov-2026 · «Lo pedí y no quedó» ──────────────────────────────────────
+  // El 28-nov una tripulante pidió su traslado de las 4:00 a. m. y el pedido
+  // nunca salió del teléfono: el deslizador le había mostrado el chulo verde y,
+  // si algo falló, el aviso duró 1,8 s y ni cabía en la pantalla (se leía «…se
+  // pudo guardar tu traslado»). Lo de abajo:
+  //   · el pedido lleva un id propio (auxIdPedido) para poder REINTENTARLO sin
+  //     crear dos reservas (lo resuelve Api.createReservation);
+  //   · guardar tiene un tope (AUX_SAVE_MS): si la red se cuelga, se dice;
+  //   · si no quedó, una HOJA fija lo dice y ofrece intentar otra vez
+  //     (auxSaveFailNotice), en vez del aviso que se iba solo;
+  //   · si ya hay un traslado igual a esa hora se avisa antes de crear otro
+  //     (auxDupNotice): el 26-nov una reserva doble terminó en 45 min de espera.
+  // Sin el shell (o si la hoja no abre) todo cae al aviso de siempre.
+  const AUX_SAVE_MS = 15000;
+  function auxNuevoId() {
+    try { if (window.crypto && typeof crypto.randomUUID === 'function') return crypto.randomUUID(); } catch (_) {}
+    return null;   // sin id propio: lo pone la base, como siempre
+  }
+  // Lo que define «el mismo pedido»: si algo de esto cambia, el reintento es OTRO
+  // pedido y lleva otro id (si no, un reintento con la hora corregida devolvería
+  // como «guardado» el de la hora vieja).
+  function auxFirmaPedido(f, vuelta) {
+    return JSON.stringify([vuelta ? 'v' : 'i', f.type, f.date, f.time, f.backTime || '', f.groundOps === true, f.viaje || '',
+      f.reservePlace || '', f.residenceId || '', f.residenceUnit || '', f.address || '', f.level || '',
+      f.flight || '', f.backFlight || '', !!f.isPernocta]);
+  }
+  function auxIdPedido(form, vuelta) {
+    const kId = vuelta ? '_ridBack' : '_rid', kFirma = vuelta ? '_firmaBack' : '_firma';
+    const firma = auxFirmaPedido(form, vuelta);
+    if (!form[kId] || form[kFirma] !== firma) { form[kId] = auxNuevoId(); form[kFirma] = firma; }
+    return form[kId];
+  }
+  function auxConTope(p, ms) {
+    return new Promise((ok, no) => {
+      let fin = false;
+      const t = setTimeout(() => {
+        if (fin) return; fin = true;
+        const e = new Error('El servidor no respondió a tiempo'); e.auxTope = true; no(e);
+      }, ms);
+      Promise.resolve(p).then((v) => { if (fin) return; fin = true; clearTimeout(t); ok(v); },
+        (e) => { if (fin) return; fin = true; clearTimeout(t); no(e); });
+    });
+  }
+  // La hoja «NO quedó guardado». o: { tope, regreso, hora, retry }. Devuelve si
+  // la hoja abrió (si no, salió el aviso de siempre).
+  let auxSaveRetryFn = null;
+  function auxSaveFailNotice(o) {
+    o = o || {};
+    const icono = (n) => { try { return window.AuxShell && typeof AuxShell.ic === 'function' ? AuxShell.ic(n, 26) : ''; } catch (_) { return ''; } };
+    let sinRed = false;
+    try { sinRed = navigator.onLine === false; } catch (_) { sinRed = false; }
+    const porque = o.tope ? 'El servidor no respondió a tiempo.' : (sinRed ? 'Tu teléfono está sin conexión.' : 'No pudimos guardarlo.');
+    const titulo = o.regreso ? 'Tu ida quedó, tu regreso NO' : 'Tu traslado NO quedó guardado';
+    const cuerpo = o.regreso
+      ? `${porque} Tu ida ya está pedida, pero el regreso${o.hora ? ' de las ' + auxEsc(auxHM(o.hora)) : ''} no quedó. Inténtalo otra vez; si sigue sin quedar, pídelo aparte desde «Pedir traslado».`
+      : `${porque} Tu pedido sigue aquí con todos sus datos: inténtalo otra vez. Si sigue sin quedar, avísale a coordinación para no quedarte sin carro.`;
+    const html = `<div class="rx-sh">
+        <div class="rx-sh-ic blk">${icono('AlertTriangle')}</div>
+        <h3>${titulo}</h3>
+        <p>${cuerpo}</p>
+        <button class="rx-btn pri" data-pl-save="retry">Intentar otra vez</button>
+        <button class="rx-btn ghost" data-pl-save="close">Cerrar</button>
+      </div>`;
+    auxSaveRetryFn = typeof o.retry === 'function' ? o.retry : null;
+    if (auxShellOn() && typeof AuxShell.sheet === 'function') {
+      try {
+        const el = AuxShell.sheet(html, {
+          after: (sh) => {
+            if (sh.__auxSave) return;
+            sh.__auxSave = true;
+            sh.addEventListener('click', (e) => {
+              const b = e.target && e.target.closest ? e.target.closest('[data-pl-save]') : null;
+              if (!b) return;
+              const fn = b.getAttribute('data-pl-save') === 'retry' ? auxSaveRetryFn : null;
+              auxSaveRetryFn = null;
+              auxCloseSheet();
+              // Como el candado: cierra y a los 230 ms sigue (la hoja ya salió).
+              if (fn) setTimeout(() => { try { fn(); } catch (err) { console.error(err); } }, 230);
+            });
+          },
+        });
+        if (el) return true;
+      } catch (_) {}
+    }
+    auxToast(o.regreso ? 'Guardamos tu ida, pero el regreso no quedó. Pídelo aparte desde «Pedir traslado».'
+      : 'No se pudo guardar tu traslado. Revisa la conexión e intenta otra vez.', 'Alert');
+    return false;
+  }
+  // El pedido no quedó (falló, o no respondió a tiempo).
+  function auxSaveFail(e) {
+    try { console.error('[auxiliar] el traslado no quedó guardado:', e); } catch (_) {}
+    // Por si algo sí alcanzó a quedar: que la lista lo traiga (el aviso de «ya
+    // tienes uno igual» mira ahí). Sin repintar: sigue en el pedido.
+    try { Promise.resolve(auxReloadTrips({ silent: true })).catch(() => {}); } catch (_) {}
+    auxSaveFailNotice({ tope: !!(e && e.auxTope), retry: auxRetryPedido });
+  }
+  // «Intentar otra vez»: por el deslizador (con su «Guardando…») si está a la vista.
+  function auxRetryPedido() {
+    if (auxState.view !== 'form') return;
+    try { if (auxShellOn() && window.AuxRxPedir && typeof AuxRxPedir.retry === 'function' && AuxRxPedir.retry()) return; } catch (_) {}
+    window.Auxiliar.submit({ primed: false });
+  }
+  // El tope venció, se le dijo «no quedó»… y la petición al fin SÍ pasó.
+  function auxQuedoTarde(id, f) {
+    try {
+      if (!id || auxState.trips.some(t => t && t.id === id)) return;   // el reintento ya lo resolvió
+      auxCloseSheet();
+      // Sigue en ese mismo pedido: el reintento lo encuentra guardado (mismo id),
+      // crea el regreso si lo había y pasa a la confirmación.
+      if (auxState.view === 'form' && auxState.form && auxState.form._rid && auxState.form._rid === f._rid) {
+        setTimeout(auxRetryPedido, 230);
+        return;
+      }
+      const conRegreso = auxVuelveMismoDia(f) && !!f.backTime;
+      auxToast(conRegreso ? 'Tu ida sí quedó guardada; el regreso no: pídelo aparte.' : 'Tu traslado sí quedó guardado. Míralo en tus viajes.', conRegreso ? 'Alert' : 'Check');
+      Promise.resolve(auxReloadTrips({ repaint: true })).catch(() => {});
+    } catch (_) { /* un aviso de más o de menos no rompe nada */ }
+  }
+  // ¿Ya hay un traslado suyo igual (misma dirección, a menos de una hora)?
+  function auxViajeIgual(f) {
+    const ts = auxWhenTs(f); if (ts == null) return null;
+    return (auxState.trips || []).find((t) => {
+      if (!t || t.type !== f.type || !t.date || !t.time) return false;
+      if (['cancelled', 'noshow', 'done'].includes(t.status)) return false;
+      const tt = new Date(t.date + 'T' + String(t.time).slice(0, 5) + ':00-05:00').getTime();
+      return isFinite(tt) && Math.abs(tt - ts) <= 60 * 60000;
+    }) || null;
+  }
+  // La hoja «Ya tienes un traslado a esa hora». Devuelve si abrió: sin hoja no se
+  // frena nada (se pide como siempre).
+  function auxDupNotice(t) {
+    if (!(auxShellOn() && typeof AuxShell.sheet === 'function')) return false;
+    const icono = (n) => { try { return typeof AuxShell.ic === 'function' ? AuxShell.ic(n, 26) : ''; } catch (_) { return ''; } };
+    const html = `<div class="rx-sh">
+        <div class="rx-sh-ic blk">${icono('AlertTriangle')}</div>
+        <h3>Ya tienes un traslado a esa hora</h3>
+        <p>Tu ${t.type === 'lle' ? 'llegada' : 'salida'} del ${auxEsc(auxDateES(t.date))} a las <b>${auxEsc(auxHM(String(t.time).slice(0, 5)))}</b> ya está pedida. Si lo que quieres es cambiarle la hora o el vuelo, ábrela y cámbiala ahí: así no quedan dos.</p>
+        <button class="rx-btn pri" data-pl-dup="ver">Ver el que ya tengo</button>
+        <button class="rx-btn ghost" data-pl-dup="seguir">Pedir otro de todas formas</button>
+      </div>`;
+    try {
+      const el = AuxShell.sheet(html, {
+        after: (sh) => {
+          if (sh.__auxDup) return;
+          sh.__auxDup = true;
+          sh.addEventListener('click', (e) => {
+            const b = e.target && e.target.closest ? e.target.closest('[data-pl-dup]') : null;
+            if (!b) return;
+            const que = b.getAttribute('data-pl-dup');
+            auxCloseSheet();
+            setTimeout(() => {
+              try {
+                if (que === 'ver') { const id = sh.getAttribute('data-dup-id'); if (id) window.Auxiliar.openTrip(id); }
+                else if (auxState.view === 'form') { auxState.form._dupOk = true; auxRetryPedido(); }
+              } catch (err) { console.error(err); }
+            }, 230);
+          });
+        },
+      });
+      if (el) { el.setAttribute('data-dup-id', String(t.id)); return true; }
+    } catch (_) {}
+    return false;
+  }
+  // El regreso que no quedó, otra vez (mismo id: si sí había quedado, no se duplica).
+  async function auxRetryRegreso(trip, back) {
+    auxToast('Guardando tu regreso…', 'Clock');
+    try {
+      const bt = auxNuevoTrip(back);
+      bt.id = await auxConTope(Api.createReservation(back), AUX_SAVE_MS);
+      if (!auxState.trips.some(t => t && t.id === bt.id)) auxState.trips.unshift(bt);
+      if (trip) { trip._backFail = false; trip._back = { date: back.date, time: back.time }; }
+      auxToast('Tu regreso quedó pedido.', 'Check');
+      if (auxState.view === 'confirm') auxRender();
+    } catch (e) {
+      auxSaveFailNotice({ regreso: true, hora: back.time, tope: !!(e && e.auxTope), retry: () => auxRetryRegreso(trip, back) });
+    }
+  }
+
   async function auxSubmit() {
     // Último apretón de tuercas: el canónico SIGLA+DÍGITOS se rearma en cada
     // teclazo, pero la sigla del perfil viaja en una consulta aparte y podría
     // haber llegado después del último. Rearmarlo aquí cuesta nada.
     auxFlightSyncAll();
+    // 29-nov: ¿ya tiene uno igual a esa hora? Se avisa ANTES de crear otro.
+    if (!auxState.form._dupOk) {
+      let igual = null;
+      try { igual = auxViajeIgual(auxState.form); } catch (_) { igual = null; }
+      if (igual && auxDupNotice(igual)) return;
+    }
+    // El id de este pedido: el mismo en cada reintento (null = lo pone la base).
+    let ridIda = null;
+    try { ridIda = auxIdPedido(auxState.form, false); } catch (_) { ridIda = null; }
     // En tierra (0092) no viaja ningún vuelo —aunque haya quedado escrito uno de
     // antes de encender el interruptor— ni la pernocta (noche entre vuelos), que
     // en ese caso ni se muestra. Es una copia: el formulario no se toca.
@@ -1793,9 +2078,12 @@
       : lugarRes
         ? { ...auxState.form, flight: '', backFlight: '', isPernocta: false, reservePlace: lugarRes }
         : { ...auxState.form, reservePlace: null };
+    f._rid = ridIda;
     const trip = auxNuevoTrip(f);
     // Persistir en dev si hay sesión real; si falla, no se inventa nada.
-    try { trip.id = await Api.createReservation(f); }
+    // 29-nov: con tope de tiempo (la red colgada ya no deja el pedido «en el aire»).
+    const guardando = Api.createReservation(f);
+    try { trip.id = await auxConTope(guardando, AUX_SAVE_MS); }
     catch (e) {
       // La suspensión la frena la base aunque la pantalla no se haya enterado
       // (el jefe la suspendió con la app abierta): se dice eso, no «revisa la conexión».
@@ -1812,9 +2100,14 @@
         if (auxShellOn()) auxLockNotice('paused'); else auxToast(e.message);
         return;
       }
-      auxToast('No se pudo guardar tu traslado. Revisa la conexión e intenta otra vez.', 'Alert'); return;
+      // 29-nov: antes, un aviso de 1,8 s («No se pudo guardar tu traslado…») que
+      // ni cabía en la pantalla. Ahora la hoja fija, con «Intentar otra vez». Si
+      // fue el tope y la petición sigue viva, cuando termine se dice si quedó.
+      if (e && e.auxTope) Promise.resolve(guardando).then((id) => auxQuedoTarde(id, f), () => {});
+      auxSaveFail(e); return;
     }
-    auxState.trips.unshift(trip);
+    if (!auxState.trips.some(t => t && t.id === trip.id)) auxState.trips.unshift(trip);
+    let backFallo = null;
 
     // ── El regreso del mismo día ──
     // Son DOS reservas y no una con dos horas: el asignador rutea por momento
@@ -1845,12 +2138,22 @@
         level: 'shared',
         notes: ((f.notes || '') + ' · Regreso del mismo día').trim(),
       };
+      // 29-nov: el regreso lleva SU id (nunca el de la ida, que viene en ...f).
+      let ridBack = null;
+      try { ridBack = auxIdPedido(auxState.form, true); } catch (_) { ridBack = null; }
+      back._rid = ridBack;
       try {
         const bt = auxNuevoTrip(back);
-        bt.id = await Api.createReservation(back);
-        auxState.trips.unshift(bt);
+        bt.id = await auxConTope(Api.createReservation(back), AUX_SAVE_MS);
+        if (!auxState.trips.some(t => t && t.id === bt.id)) auxState.trips.unshift(bt);
+        // La confirmación lo nombra: «tu regreso también quedó pedido».
+        trip._back = { date: back.date, time: back.time };
       } catch (e) {
-        auxToast('Guardamos tu ida, pero el regreso no quedó. Pídelo aparte desde «Pedir traslado».');
+        // 29-nov: antes un aviso que se iba solo, y encima salía «¡Traslado
+        // pedido!». Ahora la confirmación dice que el regreso NO quedó y se abre
+        // la hoja fija (abajo, después de pintar la confirmación).
+        trip._backFail = true;
+        backFallo = { back, tope: !!(e && e.auxTope) };
       }
     }
 
@@ -1859,9 +2162,18 @@
     try { if (window.AuxPagos && typeof AuxPagos.refresh === 'function') Promise.resolve(AuxPagos.refresh({ force: true })).catch(() => {}); } catch (_) { /* sin Pagos */ }
 
     auxState.step = 1; auxState.stepDir = 'fwd'; auxState.form = {};
+    auxBorradorBorrar();   // 29-nov: ya quedó pedido, no hay «pedido sin terminar»
     if (window.AuxResidencias) AuxResidencias.newTrip();
     auxState.editingTrip = trip.id; auxState.view = 'confirm';
     auxRender();
+    // El regreso que no quedó: la hoja va DESPUÉS de pintar la confirmación (el
+    // cambio de pantalla cierra cualquier hoja abierta).
+    if (backFallo) {
+      const bf = backFallo;
+      setTimeout(() => {
+        try { auxSaveFailNotice({ regreso: true, hora: bf.back.time, tope: bf.tope, retry: () => auxRetryRegreso(trip, bf.back) }); } catch (_) {}
+      }, 700);
+    }
   }
   // ---------- P1: confirmación (justo tras reservar) ----------
   function auxConfirmHTML() {
@@ -2412,6 +2724,11 @@
     const secs = Math.max(0, Math.round((Date.now() - new Date(pos.at).getTime()) / 1000));
     const ago = secs < 10 ? 'ahora' : secs < 60 ? `hace ${secs} s` : `hace ${Math.round(secs / 60)} min`;
     const src = pos.source === 'anchor' ? 'última parada' : 'GPS';
+    // 29-nov-2026: el teléfono del conductor solo manda su ubicación con Rendio en
+    // pantalla (con Waze al frente no sale nada), así que el punto se queda viejo
+    // a menudo y «GPS · hace 6 min» se leía como si el carro estuviera ahí. Pasados
+    // 2 min se dice lo que es: la ÚLTIMA señal, no dónde va ahora.
+    if (secs > 120 && pos.source !== 'anchor') return { text: `Última señal ${ago} · puede ir más adelante`, stale: true };
     return { text: `${src} · ${ago}`, stale: secs > 120 };
   }
 

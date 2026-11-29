@@ -414,6 +414,110 @@
     v._s = s;
   }
 
+  // ── 29-nov-2026 · La vuelta que ya no existe ──────────────────────────────────
+  // 28-nov, 4:22–4:25 p. m.: un Publicar había borrado la llegada de las 4:15 hacía
+  // 19 min y su conductor siguió 3 minutos operándola: «Iniciar ruta» (la base
+  // contestó `false` y nadie lo miraba), «Llegué al aeropuerto», 4 abordajes, 8
+  // «deshacer» y 14 marcas de un pasajero sin cuenta, todo rechazado. La pantalla
+  // decía «No se pudo guardar: esa vuelta no es una ruta activa…» y lo dejaba seguir.
+  // Ahora, cuando la base dice que esa vuelta (o esa parada) ya no es suya, se deja
+  // de operar, se le dice en claro y «Mi día» se vuelve a leer de la base.
+  //
+  // CUÁNDO, y solo entonces:
+  //   · una marca rechazada con uno de estos tres textos, letra por letra
+  //     (driver_mark_airport_arrival · _driver_trip_guard · driver_set_guest_stop_status);
+  //   · un punto de GPS que la base solo recibió sin la vuelta (Api.sendDriverLocation
+  //     resuelve { vueltaNoExiste: true }: la fila de esa vuelta ya no está);
+  //   · «Iniciar ruta» contestó `false`. Ese `false` también sale cuando el aviso a
+  //     los jefes ya se había mandado, así que por sí solo no decide nada: se confirma
+  //     con la fila de la vuelta (reorgNoExiste).
+  // NUNCA por un fallo de red ni por otro error: eso sigue como siempre (la cola sin
+  // señal no cambia). Y antes de mover nada se leen las vueltas de la base: si esa
+  // lectura falla, o la vuelta sigue ahí con esa persona, no se toca nada.
+  const REORG_TXT = 'Coordinación reorganizó esta vuelta. Te mostramos tus vueltas de ahora.';
+  const REORG_CALMA_MS = 20000;   // entre una revisión y la siguiente (una ráfaga de rechazos = una sola lectura)
+  // «está» con cualquier forma de la tilde (compuesta o no): lo demás, exacto.
+  const RE_YA_NO = /esa vuelta no es una ruta activa de este conductor|no est\S{1,2} en una ruta activa asignada a este conductor|esa parada no est\S{1,2} en una vuelta activa tuya/;
+  function yaNoEsSuya(e) { try { return !!e && RE_YA_NO.test(String(e.message || '')); } catch (_) { return false; } }
+  let reorgBusy = false, reorgAt = 0, reorgVisto = '', reorgVistoAt = 0;
+  // De qué vuelta (y de qué parada) habla esa escritura. Solo cuenta una vuelta que este
+  // teléfono tiene a la vista y sin terminar: una marca vieja de la cola (de una vuelta
+  // de ayer, o de una ya entregada) no saca a nadie de la que va haciendo ahora.
+  function reorgDe(op) {
+    if (!op) return null;
+    const v = op.ra ? RT.vueltas.find((x) => x.assignmentId === op.ra)
+      : op.rid ? RT.vueltas.find((x) => (x.legs || []).some((l) => l.rid === op.rid)) : null;
+    if (!v || !v.assignmentId || !S(v) || S(v).done) return null;
+    return { aid: v.assignmentId, rid: op.ra ? null : op.rid };
+  }
+  // Lo llaman write(), la cola, «estoy cerca» y el GPS. No lanza nunca y no se espera:
+  // la marca del conductor sigue su camino de siempre mientras esto averigua.
+  //   e = el error de la base (o null) · r = lo que contestó (solo importa en 'ini')
+  function reorgSiToca(op, r, e) {
+    try {
+      if (e ? yaNoEsSuya(e) : (!!op && op.f === 'ini' && r === false)) reorgRevisar(op, !!e);
+    } catch (_) { /* como siempre */ }
+  }
+  async function reorgRevisar(op, exacto) {
+    if (reorgBusy) return false;
+    reorgBusy = true;
+    try { return await reorgHacer(op, exacto); }
+    catch (err) { try { console.warn('[ruta] vuelta reorganizada: no se pudo revisar', err); } catch (_) { /* */ } return false; }
+    finally { reorgBusy = false; }
+  }
+  // ¿De verdad esa vuelta ya no es suya? Lo mismo que mira driver_route_started: la
+  // fila existe, es de este conductor (la base solo le deja leer las suyas) y sigue
+  // planeada o en curso. true = seguro que no · false = existe, o no se pudo saber.
+  async function reorgNoExiste(aid) {
+    try {
+      const c = window.sb;
+      if (!aid || !c || typeof c.from !== 'function') return false;
+      const { data, error } = await c.from('route_assignments').select('id, status').eq('id', aid).limit(1);
+      if (error || !Array.isArray(data)) return false;
+      if (!data.length) return true;
+      return !['planned', 'in_progress'].includes(data[0].status);
+    } catch (e) { return false; }
+  }
+  async function reorgHacer(op, exacto) {
+    if (RT.source !== 'live' || !RT.loaded || !RT.profile || !RT.profile.id) return false;
+    if (!(window.Api && typeof Api.listMyVueltasForDriver === 'function')) return false;
+    const t = reorgDe(op);
+    if (!t || !t.aid) return false;
+    // Lo mismo, recién mirado: no se vuelve a leer (el GPS y «estoy cerca» insisten cada pocos segundos).
+    const que = t.aid + '|' + (t.rid || '');
+    if (que === reorgVisto && Date.now() - reorgVistoAt < REORG_CALMA_MS) return false;
+    // Con la novedad o el SOS a medio escribir no se le mueve la pantalla: la próxima marca lo vuelve a mirar.
+    const escribiendo = () => !!(RT.sheet && RT.sheet.kind === 'report');
+    if (escribiendo()) return false;
+    reorgVisto = que; reorgVistoAt = Date.now();
+    let vs = null;
+    try { vs = await Api.listMyVueltasForDriver(RT.profile.id); } catch (e) { vs = null; }
+    if (!Array.isArray(vs)) return false;                       // sin señal o sin respuesta: como hoy
+    const ridDe = (l) => (l && (l.reservationId || (l.guestStopId ? 'g:' + l.guestStopId : null))) || null;
+    const en = vs.find((x) => x && x.assignmentId === t.aid);
+    // Sigue en sus vueltas (y con esa persona): es una vuelta que SÍ existe. No se toca.
+    if (en && (!t.rid || (en.legs || []).some((l) => ridDe(l) === t.rid))) return false;
+    // La lista solo trae el día de turno (al corte de la madrugada una vuelta en curso
+    // sale de ella sin haberse borrado): el `false` de «Iniciar ruta» se confirma con la fila.
+    if (!exacto && !(await reorgNoExiste(t.aid))) return false;
+    // Si justo está guardando otra marca, que termine (como soltarEnJMC).
+    for (let i = 0; RT.busy && i < 20; i++) await new Promise((res) => setTimeout(res, 150));
+    if (RT.busy || escribiendo()) return false;
+    if (RT.suelta && RT.suelta.aid === t.aid) { try { clearTimeout(RT.suelta.t); } catch (_) { /* */ } RT.suelta = null; }
+    reorgAt = Date.now();
+    const antes = new Set(RT.vueltas.map((v) => v.assignmentId));
+    // Primero se cierra lo que estaba abierto sobre esa vuelta (mientras se rearma la
+    // lista ninguna pantalla debe quedar apuntando a una vuelta que cambia de número).
+    if (RT.open) { closeSheet(true); popAll(); }
+    await load(RT.profile, vs);
+    if (!active()) gpsStop();   // sin vuelta en curso no hay ubicación que compartir (ni pantalla que mantener encendida)
+    // La que Coordinación volvió a armar llega con otro id: lleva «Nueva» para que la encuentre.
+    try { RT.vueltas.forEach((v) => { if (v.assignmentId && !antes.has(v.assignmentId) && !S(v).done) RT.nuevas[v.assignmentId] = Date.now() + 10 * 60000; }); } catch (_) { /* sin etiqueta */ }
+    if (RT.open) { popAll(); sonar(); }
+    toast(REORG_TXT, 'AlertTriangle', 9000);
+    return true;
+  }
+
   // ── Cola de escrituras (sin señal no se pierde ningún avance) ─────────────────
   const QKEY = () => 'rendio-rt-v2-cola-' + ((RT.profile && RT.profile.id) || 'anon');
   function qLoad() { try { return JSON.parse(localStorage.getItem(QKEY()) || '[]') || []; } catch (e) { return []; } }
@@ -438,9 +542,12 @@
     if (RT.source !== 'live') return true;
     const q = qLoad();
     if (q.length) { q.push(op); qSave(q); flushQueue(); return false; }
-    try { await qRun(op); return true; }
+    try { const r = await qRun(op); reorgSiToca(op, r, null); return true; }
     catch (e) {
       if (isNetErr(e)) { q.push(op); qSave(q); toast('Sin señal: lo guardamos y lo enviamos apenas vuelva', 'CloudOff'); return false; }
+      // 29-nov: si el rechazo es «esa vuelta ya no es tuya», además se relee «Mi día»
+      // (reorgSiToca). El error sigue subiendo igual: quien llamó lo dice como siempre.
+      reorgSiToca(op, undefined, e);
       throw e;
     }
   }
@@ -464,7 +571,7 @@
       let q = qLoad();
       while (q.length) {
         const op = q[0];
-        try { await qRun(op); }
+        try { const r = await qRun(op); reorgSiToca(op, r, null); }
         catch (e) {
           op.n = (op.n || 0) + 1;
           // Reintentable y todavía con intentos: se queda primero en la cola.
@@ -472,7 +579,10 @@
           // Nunca en silencio: el conductor ve qué no quedó guardado (y por qué).
           // Menos el aviso de inicio a los jefes (0136): no es una marca suya.
           console.error('[ruta] no se pudo guardar', op, e);
-          if (op.f !== 'ini') toast(`No se guardó ${OP_TXT[op.f] || 'un cambio'}: ${(e && e.message) || 'error'}`, 'AlertTriangle');
+          // 29-nov: …y menos lo que quedaba en la cola de una vuelta que Coordinación
+          // acaba de reorganizar: ya se le dijo en claro (reorgHacer) y este globo se lo taparía.
+          if (op.f !== 'ini' && !(yaNoEsSuya(e) && Date.now() - reorgAt < REORG_CALMA_MS)) toast(`No se guardó ${OP_TXT[op.f] || 'un cambio'}: ${(e && e.message) || 'error'}`, 'AlertTriangle');
+          reorgSiToca(op, undefined, e);
         }
         q = qLoad(); q.shift(); qSave(q);
       }
@@ -481,10 +591,14 @@
   window.addEventListener('online', () => flushQueue());
 
   // ── Abrir / cerrar ────────────────────────────────────────────────────────────
-  async function load(profile) {
+  // 29-nov-2026: `pre` = las vueltas que quien llama ACABA de leer de la base
+  // (reorgHacer). Así no se piden dos veces, y un corte de señal entre las dos
+  // lecturas no deja «Mi día» en blanco. Sin `pre` se lee como siempre.
+  async function load(profile, pre) {
     RT.profile = profile;
     let vs = null;
-    try { if (window.Api && Api.listMyVueltasForDriver && profile && profile.id) vs = await Api.listMyVueltasForDriver(profile.id); } catch (e) { vs = null; }
+    if (Array.isArray(pre)) vs = pre;
+    else { try { if (window.Api && Api.listMyVueltasForDriver && profile && profile.id) vs = await Api.listMyVueltasForDriver(profile.id); } catch (e) { vs = null; } }
     RT.source = (vs && vs.length) ? 'live' : 'empty';
     RT.vueltas = rtBuild(vs && vs.length ? vs : []);
     // 0125: las vueltas pegadas por Julián que todavía no tienen conductor.
@@ -537,6 +651,15 @@
       const antes = new Map(RT.vueltas.map((v) => [v.assignmentId, firmaV(v)]));
       const cambio = nv.length !== RT.vueltas.length || nv.some((v) => antes.get(v.assignmentId) !== firmaV(v));
       const nuevas = nv.filter((v) => !antes.has(v.assignmentId)), movidas = nv.filter((v) => antes.has(v.assignmentId) && antes.get(v.assignmentId) !== firmaV(v));
+      // 29-nov-2026 (revisado tras lo del 28-nov; se deja como estaba, a propósito):
+      //   · `quitadas` no cuenta las iniciadas, y así se queda: esta lista NO sirve para
+      //     decir que una vuelta en curso dejó de existir. Solo trae el día de turno, y al
+      //     corte de la madrugada la vuelta que el conductor va haciendo sale de ella sin
+      //     haberse borrado. Decirle «ya no haces la vuelta» ahí sería falso.
+      //   · con el detalle o la ruta abiertos no se rehace la lista (abajo): las vueltas
+      //     se numeran por orden (V1, V2…) y la pantalla abierta quedaría apuntando a otra.
+      // La vuelta iniciada que de verdad borraron la detecta la base misma: el rechazo
+      // de la siguiente marca, el punto de GPS o el `false` de «Iniciar ruta» (reorgSiToca).
       const quitadas = RT.vueltas.filter((v) => !nv.some((x) => x.assignmentId === v.assignmentId) && !S(v).done && !S(v).started);
       let aviso = null;
       const sinAvisar = nuevas.concat(movidas).filter((v) => RT.avisadas[v.assignmentId] !== firmaV(v));
@@ -1637,6 +1760,7 @@
     save();
     // Con la siguiente por arrancar, su «Ruta iniciada» taparía este aviso al instante.
     if (nextId && vById(nextId)) { start(nextId); return; }
+    wakeSync();   // 29-nov: esta era la que estaba en curso → la pantalla ya puede apagarse
     toast(`Vuelta de las ${horaV(o)} entregada`, 'Check');
     repaintBase();
   }
@@ -2349,14 +2473,59 @@
     } catch (e) { /* mapa sin tamaño todavía */ }
   }
 
+  // ── 29-nov-2026 · Pantalla encendida con una vuelta en curso ──────────────────
+  // El teléfono solo manda la ubicación con Rendio a la vista: cuando la pantalla se
+  // apaga, el carro deja de moverse en el mapa del tripulante y en el de los jefes
+  // (26-nov, una llegada en curso: huecos de 6 a 13 minutos sin un solo punto; no se
+  // sabe cuáles fueron por la pantalla apagada y cuáles por tener otra app encima).
+  // Mientras haya una vuelta en curso se le pide al teléfono que no apague la
+  // pantalla (Screen Wake Lock). El teléfono lo suelta solo cuando la app pasa atrás:
+  // se vuelve a pedir al regresar. Si el navegador no lo tiene, o el teléfono dice que
+  // no (ahorro de batería), no pasa nada: queda como hasta hoy, sin avisos.
+  // Lo que esto NO arregla: con otra app encima (Waze) Rendio sigue sin mandar puntos.
+  let wake = null, wakeBusy = false;
+  function wakeOff() {
+    const w = wake; wake = null;
+    if (!w) return;
+    try { const p = w.release(); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch (e) { /* ya estaba suelto */ }
+  }
+  async function wakeOn() {
+    try {
+      if (wake || wakeBusy) return;
+      if (typeof navigator === 'undefined' || !navigator.wakeLock || typeof navigator.wakeLock.request !== 'function') return;
+      if (typeof document !== 'undefined' && document.hidden) return;   // solo se concede con la app a la vista
+      wakeBusy = true;
+      let w = null;
+      try { w = await navigator.wakeLock.request('screen'); } finally { wakeBusy = false; }
+      if (!w) return;
+      // La vuelta terminó mientras el teléfono contestaba: se devuelve.
+      let sigue = false;
+      try { sigue = !!active(); } catch (e) { sigue = false; }
+      if (!sigue) { try { const p = w.release(); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch (e) { /* */ } return; }
+      wake = w;
+      try { w.addEventListener('release', () => { if (wake === w) wake = null; }); } catch (e) { /* sin evento: se vuelve a pedir igual */ }
+    } catch (e) { /* no soportado o negado: como siempre */ }
+  }
+  // Pide o suelta según haya o no una vuelta en curso. No lanza nunca.
+  function wakeSync() {
+    let hay = false;
+    try { hay = !!active(); } catch (e) { return; }   // a mitad de una recarga de «Mi día»: se deja como está
+    if (hay) wakeOn(); else wakeOff();
+  }
+  // Al volver a la app (el teléfono lo soltó al pasar atrás). Va aparte de alVolver():
+  // la vuelta puede seguir en curso con la pantalla de Rutas cerrada.
+  try { document.addEventListener('visibilitychange', () => { if (!document.hidden) wakeSync(); }); } catch (e) { /* sin documento */ }
+
   // ── GPS ───────────────────────────────────────────────────────────────────────
   function gpsStart() {
+    wakeSync();   // 29-nov: la ubicación solo sale con la pantalla encendida
     if (RT.watchId != null || !navigator.geolocation) { liveBadges(); return; }
     try {
       RT.watchId = navigator.geolocation.watchPosition(onPos, () => { RT.sharing = false; liveBadges(); }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
     } catch (e) { RT.watchId = null; }
   }
   function gpsStop() {
+    wakeOff();    // 29-nov: sin vuelta en curso, la pantalla vuelve a apagarse sola
     if (RT.watchId != null && navigator.geolocation) { try { navigator.geolocation.clearWatch(RT.watchId); } catch (e) { /* */ } }
     RT.watchId = null; RT.sharing = false;
     liveBadges();
@@ -2392,10 +2561,16 @@
     const now = Date.now();
     if (now - RT.lastPingAt < PING_MS) return;
     RT.lastPingAt = now;
+    const aid = v && v.assignmentId;
     Api.sendDriverLocation(RT.driverProfileId, c.latitude, c.longitude, {
-      routeAssignmentId: v && v.assignmentId,
+      routeAssignmentId: aid,
       heading: c.heading,
       speedKmh: isFinite(c.speed) && c.speed != null ? c.speed * 3.6 : undefined,
+    }).then((r) => {
+      // 29-nov: la base recibió el punto, pero sin la vuelta: esa fila ya no existe
+      // (Api.sendDriverLocation → { vueltaNoExiste: true }). Solo esa señal exacta;
+      // un punto que no entró por falta de red cae al catch de abajo, como siempre.
+      if (aid && r && r.vueltaNoExiste === true) reorgRevisar({ f: 'gps', ra: aid }, true);
     }).catch(() => { /* el ancla por evento (0045) es la red de seguridad */ });
   }
   // «Estoy cerca» (la base avisa al tripulante; 0097 también lo detecta sola).
@@ -2405,7 +2580,9 @@
     if (!st || st.k !== 'pick' || !st.rid || st.guest || st._near || st.lat == null) return;   // 0133: el sin cuenta no tiene a quién avisar
     if (hav(RT.lastPos, [st.lat, st.lng]) < 0.3 && window.Api && Api.driverNearStop) {
       st._near = true;
-      Api.driverNearStop(st.rid).catch(() => { st._near = false; });
+      // 29-nov: si lo rechaza porque esa persona ya no va en una vuelta suya, se relee «Mi día»
+      // (el 27-nov, de 5:40 a 5:47 p. m., un conductor mandó 96 de estos, todos rechazados así).
+      Api.driverNearStop(st.rid).catch((e) => { st._near = false; reorgSiToca({ f: 'near', rid: st.rid }, undefined, e); });
     }
   }
   function liveBadges() {

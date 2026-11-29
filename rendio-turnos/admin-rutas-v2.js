@@ -502,7 +502,9 @@
   // Prototipo aprobado: Visual/prototipo-asignacion-simple-2026-10-14.
   // cargando: el día no está listo (se está trayendo, o falló: entonces
   // falloCarga = { dia, motivo }). diaPedido: el día que se está trayendo.
-  const ui = { q: '', sel: null, moving: null, todas: false, cargando: false, falloCarga: null, diaPedido: null, dia: null, publicando: false, optimizando: false, drag: null, verHechas: false, avisosAbiertos: false };
+  // 29-nov-2026: verSinVuelta = el plegado «Sin vuelta · ya pasó su hora» (sinVueltaLista);
+  // sinVuelta = el aviso fijo «Quedaron sin vuelta» ({ dia, rids, nombres }, ver avisoSinVuelta).
+  const ui = { q: '', sel: null, moving: null, todas: false, cargando: false, falloCarga: null, diaPedido: null, dia: null, publicando: false, optimizando: false, drag: null, verHechas: false, avisosAbiertos: false, verSinVuelta: false, sinVuelta: null };
   const hist = [];
   let D = null;           // último «día» armado
   let bound = false;
@@ -614,12 +616,26 @@
   //   gente: [{ dl: '17:45', vuelo, tierra, reserva }] · ref: el minuto de la
   //   vuelta (su salida de JMC), para saber de qué lado de la medianoche cae cada hora.
   const cerca = (m, ref) => { while (ref - m > 720) m += 1440; while (m - ref > 720) m -= 1440; return m; };
+  // 29-nov-2026 · EL VUELO VIEJO. Cris (coordinación), 28-nov 10:29 a. m.: «si uno le
+  // cancela el traslado y le monta uno nuevo con la nueva hora de llegada… vuelve y le
+  // monta el primer vuelo que originalmente tenía». Ese día a Gloria se le canceló la
+  // llegada de las 11:30 y se le creó la de las 12:25 con el MISMO vuelo (AV9382): la
+  // fila siguió pintando 11:30. Aquí se tomaba `schedAt` como si fuera dato en vivo, y
+  // no lo es: FlightRadar no tiene horarios, así que esa «hora programada» es una
+  // copia de la hora del PEDIDO en el último sondeo (flight-status/fr24.mjs), y se
+  // queda vieja hasta que el vuelo se vuelve a consultar (solo desde 2 h antes).
+  // Ahora la hora «en vivo» es solo la REAL (aterrizó) o la ESTIMADA; sin ninguna de
+  // las dos manda la hora del pedido (minVivo). El servidor ya lo hacía así (reub_baja).
+  //   min: la hora en vivo, o null si no la hay · ref: solo para saber si esa fila es
+  //   de ESTE vuelo (la hora real, o la programada que guardó el sondeo) · st: el estado.
   function vueloVivo(code) {
     if (!code || !window.RendioVuelos) return null;
     const st = window.RendioVuelos.para(code, rt.day || ui.dia, 'lle');
-    const best = st && (st.actualAt || st.estimatedAt || st.schedAt);
-    const min = best ? minDelDia(best) : NaN;
-    return isFinite(min) ? { min, st } : null;
+    if (!st) return null;
+    const real = st.actualAt || st.estimatedAt;
+    const vivo = real ? minDelDia(real) : NaN;
+    const ref = isFinite(vivo) ? vivo : (st.schedAt ? minDelDia(st.schedAt) : NaN);
+    return isFinite(ref) ? { min: isFinite(vivo) ? vivo : null, ref, st } : null;
   }
   // El estado del vuelo en palabras y SIN otra hora (la hora ya es la grande).
   function estadoVueloTxt(st) {
@@ -640,7 +656,10 @@
     const v = a.tierra ? null : vueloVivo(a.vuelo);
     // El dato en vivo solo vale si es de ESE vuelo de ese día: a más de 6 h de la
     // hora pedida es otro (el de mañana, o un código repetido).
-    return v && Math.abs(v.min - plan) <= 360 ? { min: v.min, st: v.st } : { min: plan, st: null };
+    if (!v || !(Math.abs(v.ref - plan) <= 360)) return { min: plan, st: null };
+    // 29-nov-2026: sin hora real ni estimada, la hora es la del PEDIDO (ver vueloVivo).
+    // El estado se conserva («programado», «cancelado»…), como antes.
+    return { min: v.min != null ? v.min : plan, st: v.st };
   }
   const dlVivo = (a, ref) => (a && a.dl ? hhmm(minVivo(a, ref).min) : '—');
   // Cuánto espera el carro la gente de una llegada, con la hora real de los vuelos:
@@ -1332,9 +1351,12 @@
   function openPasar(rid, nm, tipo, from) {
     if (!pasable() || !rid) return;
     const ops = destinosPasar(tipo, from);
+    // 29-nov-2026 (0186): también desde aquí se cambia la hora o el vuelo de su pedido.
+    let cp = '';
+    try { const x = auxDeReserva(rid); cp = x && x.a ? optCambiarPedido(x.a, rid, nm) : ''; } catch (_) { cp = ''; }
     openSheet(sheetHead(`Pasar a ${esc(nm)} a…`, 'Se guarda ya, sin Publicar: le llega el aviso a la persona, al conductor que la recibe y al que la tenía.')
       + `<div class="rv2-sh-body"><div class="rv2-mvopts">${ops.length ? ops.map((o) => optPasar(o, rid, nm, from)).join('')
-        : `<p class="rv2-impact">No hay otra ${tipo === 'lle' ? 'llegada' : 'salida'} publicada que no haya arrancado.</p>`}</div></div>`
+        : `<p class="rv2-impact">No hay otra ${tipo === 'lle' ? 'llegada' : 'salida'} publicada que no haya arrancado.</p>`}${cp}</div></div>`
       + `<div class="rv2-sh-foot"><button class="rv2-btn rv2-btn--danger" data-act="cancelartras" data-rid="${esc(rid)}" data-nm="${esc(nm)}">Cancelar traslado</button><button class="rv2-btn" data-act="sclose">Cerrar</button></div>`);
   }
   // ── 17-nov-2026 · Cancelar un traslado desde Asignación ─────────────────────
@@ -1393,6 +1415,104 @@
       if (ok) { ok.disabled = false; ok.textContent = 'Sí, cancelar traslado'; }
     } finally { cancelando = false; }
   }
+  // ── 29-nov-2026 · Cambiar la hora y el vuelo de un PEDIDO que ya existe (0186) ──
+  // Cris, 28-nov 10:29 a. m.: «cuando los tripulantes me dicen… llego más tarde, pásame
+  // para el vuelo tal… uno le actualiza manual, no actualiza la hora». No había cómo:
+  // «Cambiar hora» y volver a pegar la ruta cambian la hora de la VUELTA, y la fila de
+  // una llegada se lee por la hora del vuelo o del pedido. El rodeo era cancelar el
+  // traslado y volver a crearlo (unos 40 pares desde el 20-nov, con motivos «Cambia
+  // hora», «Demorado»…). Ahora el jefe cambia el pedido (admin_change_reservation,
+  // 0186): queda anotado en el registro de cambios del pedido como hecho por un jefe
+  // (la hoja «Cambios» solo muestra lo que hacen los tripulantes). NO mueve la vuelta:
+  // al guardar se vuelve a leer el día y el jefe le corre la hora o lo pasa si hace falta.
+  // Sin 0186 (o sin el envoltorio en api.js) lo dice y no hace nada más.
+  const FALTA_0186 = 'Falta la actualización 0186 de la base.';
+  const falta0186 = (e) => !!e && (e.code === 'PGRST202' || e.code === '42883' || /0186|could not find the function|function .*admin_change_reservation.* does not exist/i.test(String(e.message || '')));
+  const soloVuelo = (v) => String(v || '').replace(/[\s-]/g, '').toUpperCase();
+  const diaBogDe = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+  // «13:15» → la fecha y hora más cercana a la que tenía (23:40 → 00:35 es del día siguiente).
+  function isoCercaDe(hm, baseIso) {
+    const x = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(String(hm || '')), t0 = Date.parse(baseIso);
+    if (!x || !isFinite(t0) || Number(x[1]) > 23 || Number(x[2]) > 59) return null;
+    const dia = diaBogDe(new Date(t0).toISOString());
+    return [-1, 0, 1].map((n) => `${sumarDias(dia, n)}T${pad(Number(x[1]))}:${x[2]}:00-05:00`)
+      .sort((p, q) => Math.abs(Date.parse(p) - t0) - Math.abs(Date.parse(q) - t0))[0];
+  }
+  // El botón, igual en las tres hojas donde se toca a una persona (Mover, Ubicar, Pasar).
+  // INTERRUPTORES (29-nov-2026). Dos cosas de esta entrega no se pudieron comprobar
+  // con una sesión de jefe ni con datos reales antes de publicar, así que nacen
+  // APAGADAS y se encienden desde config.js (que es distinto en dev y en main):
+  //   RUTAS_CAMBIAR_PEDIDO  → el botón «Cambiar hora/vuelo del pedido». Necesita la
+  //                           migración 0186 aplicada en esa base.
+  //   RUTAS_AVISO_CAMBIOS   → el aviso «Hay N cambios de tripulantes · Recargar».
+  // Sin la llave en config.js (o en false) el tablero se ve y se comporta como antes.
+  const interruptor = (k) => { try { return !!(window.RENDIO_CONFIG && window.RENDIO_CONFIG[k] === true); } catch (_) { return false; } };
+  function optCambiarPedido(a, rid, nm) {
+    if (!interruptor('RUTAS_CAMBIAR_PEDIDO')) return '';
+    if (!a || !rid || a.guest || rt.source !== 'live') return '';
+    return `<button class="rv2-opt" data-act="cambiarpedido" data-rid="${esc(rid)}" data-nm="${esc(nm || a.n || 'Tripulante')}"><span class="t"><b>Cambiar hora/vuelo del pedido</b></span>` +
+      `<small>Si llega a otra hora o en otro vuelo: cambia lo que pidió (hoy ${a.type === 'lle' ? horaTxt(a) : 'presentación'} ${esc(a.dl || '—')}${a.vuelo && !a.tierra ? ' · ' + esc(a.vuelo) : ''}). Se guarda ya.</small></button>`;
+  }
+  function openCambiarPedido(rid, nm) {
+    if (rt.source !== 'live' || !rid) return;
+    if (!window.Api || typeof Api.adminChangeReservation !== 'function') { toast(FALTA_0186); return; }
+    const x = auxDeReserva(rid), a = x && x.a;
+    if (!a || !a.dl) { toast('No encontré ese pedido en el día cargado: recarga el día.'); return; }
+    const quien = nm || a.n || 'Tripulante';
+    const lle = a.type === 'lle';
+    const base = a.at || `${rt.day || ui.dia}T${a.dl}:00-05:00`;
+    const sinVuelo = !!a.tierra;   // de tierra o de reserva (hotel, JMC): no lleva vuelo
+    const que = lle ? (a.reserva ? 'Termina la asignación' : (a.tierra ? 'Sale del terminal' : 'Aterriza')) : 'Presentación en JMC';
+    openSheet(sheetHead(`Cambiar hora/vuelo del pedido · ${esc(quien)}`,
+      `${lle ? 'Llegada' : 'Salida'} de las ${esc(a.dl)}${a.vuelo && !sinVuelo ? ' · ' + esc(a.vuelo) : ''}. Cambia el pedido (lo que pidió), no la vuelta: se guarda ya, queda anotado como hecho por Coordinación y se vuelve a leer el día. Si su vuelta ya no le sirve, córrele la hora o pásalo después.`)
+      + '<div class="rv2-sh-body rj-hora">'
+      + `<label class="rj-h-p"><input type="time" id="rv2-cp-hora" value="${esc(a.dl)}"><span><b>${que}</b></span></label>`
+      + (sinVuelo ? `<p class="rv2-impact">${a.reserva ? 'Es de reserva' : 'Es de trabajo en tierra'}: no lleva vuelo. Solo se cambia la hora.</p>`
+        : `<label class="rj-h-p"><input type="text" id="rv2-cp-vuelo" value="${esc(a.vuelo || '')}" placeholder="AV9563" maxlength="9" autocapitalize="characters" autocomplete="off" spellcheck="false"><span><b>Vuelo</b>${lle ? '' : ' <em>(opcional)</em>'}</span></label>`)
+      + '<p class="rv2-impact" id="rv2-cp-queda" hidden></p><p class="rj-warn" id="rv2-cp-msg" hidden></p></div>'
+      + '<div class="rv2-sh-foot"><button class="rv2-btn" data-act="sclose">Cancelar</button><button class="rv2-btn rv2-btn--cta" id="rv2-cp-ok">Guardar cambio</button></div>');
+    setLabel();
+    const leer = () => {
+      const hi = $('#rv2-cp-hora'), vi = $('#rv2-cp-vuelo');
+      return { iso: hi ? isoCercaDe(hi.value, base) : null, vuelo: vi ? soloVuelo(vi.value) : '' };
+    };
+    // Si la hora nueva cae en otro día (pasa la medianoche), se dice cuál.
+    const pista = () => {
+      const q = $('#rv2-cp-queda'); if (!q) return;
+      const { iso } = leer();
+      const otro = !!iso && diaBogDe(iso) !== diaBogDe(base);
+      q.textContent = otro ? `Queda para el ${dayLabel(diaBogDe(iso)).toLowerCase()} a las ${hmIso(iso)}.` : '';
+      q.hidden = !otro;
+    };
+    const hi = $('#rv2-cp-hora'); if (hi) hi.addEventListener('input', pista);
+    const okb = $('#rv2-cp-ok'); if (okb) okb.addEventListener('click', () => doCambiarPedido(rid, quien, a, base, leer));
+  }
+  let cambiandoPedido = false;
+  async function doCambiarPedido(rid, nm, a, base, leer) {
+    if (cambiandoPedido) return;
+    const ok = $('#rv2-cp-ok'), msg = $('#rv2-cp-msg');
+    const decir = (t) => { if (msg) { msg.textContent = t; msg.hidden = !t; } };
+    const { iso, vuelo } = leer();
+    if (!iso) return decir('Pon la hora nueva.');
+    // El mismo formato que acepta la base (admin_change_reservation).
+    if (vuelo && !/^[A-Z]{0,3}[0-9]{2,5}$/.test(vuelo)) return decir('Ese número de vuelo no se entiende (ej.: AV9412).');
+    const mismaHora = Date.parse(iso) === Date.parse(base);
+    const mismoVuelo = !vuelo || vuelo === soloVuelo(a.vuelo);
+    if (mismaHora && mismoVuelo) return decir('No cambiaste nada.');
+    const sucio = (rt.lanes || []).length && firmaActual() !== rt.firmaPublicada;
+    if (sucio && typeof window.confirm === 'function' && !window.confirm(`Tienes cambios en el tablero sin publicar. Al cambiar el pedido de ${nm} se vuelve a leer el día y esos cambios se pierden. ¿Seguir?`)) return;
+    decir(''); cambiandoPedido = true;
+    if (ok) { ok.disabled = true; ok.textContent = 'Guardando…'; }
+    try {
+      await Api.adminChangeReservation(rid, new Date(iso).toISOString(), mismoVuelo ? null : vuelo);
+      closeSheet();
+      const dia = rt.day; if (dia) await cargarDia(dia);
+      toast(`Pedido de ${nm}: ${a.type === 'lle' ? 'llegada' : 'salida'} a las ${hmIso(iso)}${mismoVuelo ? '' : ' · ' + vuelo}. Revisa su vuelta.`, false, 8000);
+    } catch (e) {
+      decir(falta0186(e) ? FALTA_0186 : 'No se pudo cambiar: ' + ((e && e.message) || 'error'));
+      if (ok) { ok.disabled = false; ok.textContent = 'Guardar cambio'; }
+    } finally { cambiandoPedido = false; }
+  }
   let pasando = false;
   async function doPasar(rid, ra, nm) {
     if (pasando || !pasable() || !rid || !ra) return;
@@ -1416,15 +1536,35 @@
   // vueltas, no las mostraba: solo estaban en la barra plegada de Avisos. Ahora quien
   // no tiene vuelta sale EN SU HORA, en rojo, con «Ubicar». Lo que ya pasó hace más de
   // una hora no se pinta (sigue en Avisos); en un día pasado, nada.
+  // 29-nov-2026 · «SE DESAPARECEN». Cris, 28-nov: «Creo que era el 33, ya no aparece…
+  // ya no está ni en el historial». A Alejandra (JA5433, 15:19) un Publicar le borró la
+  // vuelta a las 16:03: a los 60 min de su hora dejó de pintarse aquí, y en «vueltas
+  // terminadas» no estaba porque no tenía vuelta. Quedó en `scheduled` sin que nadie la
+  // viera. Ahora quien sigue sin vuelta NO se deja de pintar mientras el día esté vivo
+  // (hoy y su madrugada, hasta el corte): pasados 60 min de su hora baja al plegado
+  // «Sin vuelta · ya pasó su hora» (`pasada`), al final de la lista. Buscando se ven
+  // todos. En un día ya pasado, nada, como antes.
   function sinVueltaLista(buscando) {
     if (rt.source !== 'live') return [];
     const ya = ahoraEnDia(), q = norm(ui.q);
+    let vivo = false;
+    try { vivo = isFinite(ya) && ya <= 1440 + rtCut(); } catch (_) { vivo = false; }   // si falla, como antes
     return (rt.pool || []).filter((id) => aux(id) && aux(id).dl).map((id) => {
       const a = aux(id), m = rtToMin(a.dl);
       return { sinVuelta: true, id: 'sv:' + id, crewId: id, type: a.type === 'lle' ? 'llegada' : 'salida', pickup: m, arrival: m, orden: m,
-        hora: Math.floor(m / 60), shift: m < rtCut() ? 'mad' : 'dia', fija: null, fin: null, stops: [] };
-    }).filter((r) => r.orden >= ya - 60)
+        hora: Math.floor(m / 60), shift: m < rtCut() ? 'mad' : 'dia', fija: null, fin: null, stops: [], pasada: !(m >= ya - 60) };
+    }).filter((r) => !r.pasada || vivo)
       .filter((r) => !buscando || (() => { const a = aux(r.crewId) || {}; return norm(a.n).includes(q) || norm(a.zona).includes(q) || norm(a.sector).includes(q); })());
+  }
+  // El plegado de los que ya pasaron su hora: el mismo de «vueltas terminadas»
+  // (hechasHTML), con sus filas rojas de siempre («Sin vuelta · Ubicar») al abrirlo.
+  function sinVueltaPasadasHTML(rows) {
+    if (!rows || !rows.length) return '';
+    const g = rows.slice().sort((a, b) => a.orden - b.orden);
+    return `<div class="rv2-hechas" data-k="sinvpas"><button class="rv2-hechas-b" data-act="sinvpas" aria-expanded="${!!ui.verSinVuelta}">` +
+      `<b><span class="t-risk">Sin vuelta · ya pasó su hora · ${plural(g.length, 'persona', 'personas')}</span></b>` +
+      `<small>${ui.verSinVuelta ? 'Ocultar' : 'Ver'}</small></button>` +
+      (ui.verSinVuelta ? g.map(filaSinVuelta).join('') : '') + '</div>';
   }
   function filaSinVuelta(p) {
     const a = aux(p.crewId) || {}, lle = p.type === 'llegada';
@@ -1447,33 +1587,161 @@
     return !buscando && hayPegadas() && typeof window.RendioRutaJulian.barraHTML === 'function'
       ? window.RendioRutaJulian.barraHTML(ui.manual.vueltas, ui.dia) : '';
   }
+  // ── 29-nov-2026 · Los avisos FIJOS de arriba de la lista ─────────────────────
+  // Dos avisos que no se van solos (un toast dura 3 s y nadie lo alcanza a leer):
+  //   · «Quedaron sin vuelta: …» (avisoSinVuelta): se cierra con «Entendido».
+  //   · «Hay N cambios de tripulantes · Recargar» (cambiosSinVer): se va al recargar.
+  // Van en su propia caja (#rv2-fijos) para poder repintarlos sin rehacer la lista.
+  // Si algo de esto falla, no se pinta nada y la lista queda como siempre.
+  //
+  // CAMBIOS DEL TRIPULANTE (Cris, 28-nov 6:54 p. m.: «ellos están cambiando las horas…
+  // aparece la novedad, pero en el sistema no se está actualizando… no nos damos
+  // cuenta, solo hasta el rato»). El tablero lee los pedidos al abrir el día y no más;
+  // el refresco del minuto solo mira las vueltas. Ese día Karol canceló a las 7:53 p. m.
+  // y a las 7:54 el jefe intentó cancelarla dos veces: su pantalla seguía con ella.
+  // No se recarga solo (puede haber cambios sin publicar): se avisa y el jefe decide.
+  // Se cuentan los PEDIDOS que la novedad (admin-cambios.js, que ya sondea la base)
+  // trae distintos de lo que tiene esta pantalla: cancelado y aquí sigue, pidió y aquí
+  // no está, o cambió de día u hora. Eso no depende del reloj del equipo. Lo que no
+  // se puede comparar así (vuelo, lugar, punto, nivel) cuenta si es posterior a la
+  // última lectura del día.
+  function cambiosSinVer() {
+    try {
+      const C = window.RendioCambios && window.RendioCambios._st;
+      if (!C || !Array.isArray(C.filas) || rt.source !== 'live' || !rt.day || C.dia !== rt.day || ui.cargando || ui.falloCarga) return 0;
+      const mias = {};
+      // (las de las vueltas del sistema van por id de reserva; las demás, por su llave)
+      [rt.aux, rt.rv2AuxSolas, rt.rv2AuxPegadas].forEach((o) => Object.keys(o || {}).forEach((k) => { const a = o[k]; if (a) mias[a.reservationId || k] = a; }));
+      const desde = Number(rt.cargadoEn) || 0;
+      const viejas = new Set();
+      C.filas.forEach((f) => {
+        if (!f || !f.by_owner || !f.rid) return;
+        const a = mias[f.rid] || null;
+        const m = f.when ? minDelDia(f.when) : NaN;
+        const deEsteDia = isFinite(m) && m >= 0 && m < 1440;
+        let distinto;
+        if (f.cancelled) distinto = !!a;                 // canceló y aquí sigue
+        else if (!a) distinto = deEsteDia;               // pidió (o se pasó a este día) y aquí no está
+        else if (!deEsteDia) distinto = true;            // se pasó a otro día y aquí sigue
+        else if (a.dl && Math.floor(m) !== rtToMin(a.dl)) distinto = true;   // cambió la hora
+        else distinto = desde > 0 && ['vuelo', 'lugar', 'punto', 'nivel'].includes(f.kind) && Date.parse(f.at) > desde;
+        if (distinto) viejas.add(f.rid);
+      });
+      return viejas.size;
+    } catch (_) { return 0; }
+  }
+  // La persona de una reserva, esté donde esté en esta pantalla. k = su llave del
+  // tablero (para «Ubicar») o null si va en una vuelta del sistema o pegada.
+  function auxDeReserva(rid) {
+    if (!rid) return null;
+    const k = Object.keys(rt.aux || {}).find((x) => rt.aux[x] && rt.aux[x].reservationId === rid);
+    if (k) return { k, a: rt.aux[k] };
+    const s = (rt.rv2AuxSolas || {})[rid] || auxPegada(rid);
+    return s ? { k: null, a: s } : null;
+  }
+  // «QUEDARON SIN VUELTA» (29-nov-2026). El 28-nov a las 4:03 p. m. un Publicar borró la
+  // vuelta de Michell y la parada de Alejandra y no las volvió a escribir: el toast
+  // dijo «Plan publicado» y nadie supo. Esto es solo el PINTADO, para quien publica
+  // (admin-rutas.js · rtSavePlan): se le pasan las reservas que quedaron sin vuelta y
+  // el aviso se queda arriba de la lista, con «Ubicar» para quien esté sin carro en
+  // el tablero, hasta que el jefe toque «Entendido». No publica ni vuelve a leer el día.
+  //   RendioRutasV2.avisoSinVuelta(ids) · ids: [id de reserva]. [] o nada lo quita.
+  //   Devuelve cuántas personas quedaron en el aviso.
+  function avisoSinVuelta(ids) {
+    try {
+      const rids = [...new Set((Array.isArray(ids) ? ids : []).filter((x) => typeof x === 'string' && x))];
+      if (!rids.length) { ui.sinVuelta = null; pintarFijos(); return 0; }
+      const nombres = {};
+      rids.forEach((rid) => { const x = auxDeReserva(rid); if (x && x.a && x.a.n) nombres[rid] = x.a.n; });
+      ui.sinVuelta = { dia: rt.day || ui.dia || null, rids, nombres };
+      pintarFijos();
+      const c = $('#rv2-fijos');
+      if (c && !c.hidden && c.scrollIntoView) c.scrollIntoView({ block: 'nearest' });
+      return rids.length;
+    } catch (_) { return 0; }
+  }
+  function sinVueltaFijoHTML() {
+    const s = ui.sinVuelta;
+    if (!s || !Array.isArray(s.rids) || !s.rids.length) return '';
+    if (s.dia && s.dia !== (rt.day || ui.dia)) return '';   // es de otro día: vuelve a salir al volver a él
+    const enPool = new Set(rt.pool || []);
+    const gente = s.rids.map((rid) => { const x = auxDeReserva(rid); return { k: x && x.k && enPool.has(x.k) ? x.k : null, n: (x && x.a && x.a.n) || (s.nombres || {})[rid] || '' }; });
+    const con = gente.filter((g) => g.n), otros = gente.length - con.length;
+    const quienes = con.map((g) => esc(g.n)).join(', ') + (otros ? `${con.length ? ' y ' : ''}${plural(otros, 'persona más', 'personas más')}` : '');
+    const ubicar = gente.filter((g) => g.k).slice(0, 6).map((g) => `<button class="rv2-btn rv2-btn--sm rv2-btn--cta" data-act="route" data-crew="${esc(g.k)}" aria-label="Ubicar a ${esc(g.n || 'Tripulante')} en una vuelta">Ubicar a ${esc(String(g.n || 'Tripulante').split(' ')[0])}</button>`).join('');
+    return `<div class="rv2-madsig" data-k="sinvuelta" role="alert"><div><b><span class="t-risk">Quedaron sin vuelta:</span> ${quienes}</b>` +
+      '<small>Al publicar se quitó o se movió su vuelta y no quedaron en ninguna otra. Ubícalos y publica otra vez. Este aviso se queda hasta que lo cierres.</small></div>' +
+      `${ubicar}<button class="rv2-btn rv2-btn--sm" data-act="svcerrar" aria-label="Cerrar el aviso de quienes quedaron sin vuelta">Entendido</button></div>`;
+  }
+  function cambiosFijoHTML() {
+    if (!interruptor('RUTAS_AVISO_CAMBIOS')) return '';   // apagado hasta comprobarlo con datos reales (ver INTERRUPTORES)
+    const n = cambiosSinVer();
+    if (!n) return '';
+    return `<div class="rv2-madsig" data-k="cambiostrip"><div><b>Hay ${plural(n, 'cambio de tripulantes', 'cambios de tripulantes')}</b>` +
+      `<small>${n === 1 ? 'Un tripulante pidió, canceló o cambió' : 'Pidieron, cancelaron o cambiaron'} su traslado después de que se leyó este día: la pantalla todavía no lo tiene.</small></div>` +
+      '<button class="rv2-btn rv2-btn--sm" data-act="recargardia" aria-label="Recargar el día para ver los cambios de los tripulantes">Recargar</button></div>';
+  }
+  function fijosInner() {
+    if (ui.cargando || ui.falloCarga || rt.source !== 'live') return '';
+    let h = '';
+    try { h += sinVueltaFijoHTML(); } catch (_) { /* sin ese aviso */ }
+    try { h += cambiosFijoHTML(); } catch (_) { /* sin ese aviso */ }
+    return h;
+  }
+  // La caja va escondida (sin ocupar renglón) cuando no hay nada que decir.
+  const fijosHTML = () => { const h = fijosInner(); return h ? `<div id="rv2-fijos" style="display:flex;flex-direction:column;gap:8px">${h}</div>` : '<div id="rv2-fijos" hidden></div>'; };
+  // Repinta solo la caja (cuando la novedad termina de leer la base, o al cerrar un aviso).
+  function pintarFijos() {
+    try {
+      const c = $('#rv2-fijos'); if (!c) return;
+      const h = fijosInner();
+      c.innerHTML = h; c.hidden = !h;
+      c.style.cssText = h ? 'display:flex;flex-direction:column;gap:8px' : '';
+    } catch (_) { /* la lista sigue igual */ }
+  }
+  function recargarPorCambios() {
+    const dia = rt.day || ui.dia; if (!dia || ui.cargando) return;
+    if (cambiosPropios() && !window.confirm(`Hay cambios sin publicar en ${dayLabel(dia)}. Si recargas el día se pierden. ¿Recargar de todos modos?`)) return;
+    return cargarDia(dia);
+  }
+
   function renderList() {
     const vacio = emptyHTML();
     const buscando = !!(ui.q && ui.q.trim());
     const peg = barraPegadas(buscando);
     const pegs = vacio ? [] : pegadasLista(buscando);
-    if (vacio) { el.list.innerHTML = peg + vacio + (ui.cargando ? '' : solasHTML() + madSigHTML()); return; }
-    const todas = D.routes.filter(matchesQ).concat(pegs, solasLista(buscando), sinVueltaLista(buscando));
-    if (!todas.length) { el.list.innerHTML = `<div class="rv2-empty"><b>Sin resultados para «${esc(ui.q)}»</b>Prueba con otro nombre, carro o conjunto.</div>`; return; }
+    let fijos = '';   // 29-nov: los avisos fijos (si fallan, la lista va sin ellos)
+    try { fijos = fijosHTML(); } catch (_) { fijos = ''; }
+    if (vacio) { el.list.innerHTML = fijos + peg + vacio + (ui.cargando ? '' : solasHTML() + madSigHTML()); return; }
+    // 29-nov: quien sigue sin vuelta y ya pasó su hora va plegado al final (sinVueltaLista).
+    const sinv = sinVueltaLista(buscando);
+    const sinvPas = buscando ? [] : sinv.filter((r) => r.pasada);
+    const todas = D.routes.filter(matchesQ).concat(pegs, solasLista(buscando), sinv.filter((r) => !sinvPas.includes(r)));
+    if (!todas.length && !sinvPas.length) { el.list.innerHTML = `<div class="rv2-empty"><b>Sin resultados para «${esc(ui.q)}»</b>Prueba con otro nombre, carro o conjunto.</div>`; return; }
     const hechas = buscando ? [] : todas.filter(ocultaFila);
     const rows = todas.filter((r) => !hechas.includes(r));
-    if (!rows.length) { el.list.innerHTML = peg + `<div class="rv2-empty"><b>Ya terminaron todas las vueltas de ${esc(dayLabel(rt.day || ui.dia).toLowerCase())}</b>Quedan abajo, por si quieres revisarlas.</div>` + hechasHTML(hechas) + madSigHTML(); return; }
+    if (!rows.length) { el.list.innerHTML = fijos + peg + `<div class="rv2-empty"><b>Ya terminaron todas las vueltas de ${esc(dayLabel(rt.day || ui.dia).toLowerCase())}</b>Quedan abajo, por si quieres revisarlas.</div>` + sinVueltaPasadasHTML(sinvPas) + hechasHTML(hechas) + madSigHTML(); return; }
     const mad = rows.filter((r) => r.shift === 'mad'), resto = rows.filter((r) => r.shift !== 'mad');
-    let html = peg;   // 16-nov: las que armó el sistema ya van como filas (solasLista)
+    let html = fijos + peg;   // 16-nov: las que armó el sistema ya van como filas (solasLista)
     if (mad.length) {
       html += `<section class="rv2-mad" aria-label="Madrugada, turno PM del ${esc(rtDiaAnterior())}"><div class="rv2-madh"><b>☾ Madrugada · cierre del turno PM del ${esc(rtDiaAnterior())}</b>` +
         `<small>De 00:00 a ${rtHHc()} las hace el conductor de la tarde del ${esc(rtDiaAnterior())}. El día ${esc(dayLabel(rt.day || ui.dia).toLowerCase())} arranca a las ${rtHHc()}.</small></div>` +
         horasHTML(mad) + '</section>';
       if (resto.length) html += `<div class="rv2-dayh">${esc(dayLabel(rt.day || ui.dia))} · desde las ${rtHHc()}</div>`;
     }
-    el.list.innerHTML = html + horasHTML(resto) + hechasHTML(hechas) + madSigHTML();
+    el.list.innerHTML = html + horasHTML(resto) + sinVueltaPasadasHTML(sinvPas) + hechasHTML(hechas) + madSigHTML();
   }
 
   // Estado del vuelo (0099). Apagado o sin dato → nada (sin inventar).
-  function chipVuelo(code, dir) {
+  // 29-nov-2026 (el vuelo viejo, ver vueloVivo): el chip «programado 11:30» lo arma
+  // vuelos-ui.js con esa misma hora guardada. En una llegada sin hora real ni
+  // estimada se le pasa la del PEDIDO de esa persona (`a.at`), para que el detalle
+  // no diga una hora y la lista otra. Sin `a` (o con dato en vivo) queda como antes.
+  function chipVuelo(code, dir, a) {
     try {
       if (!code || !window.RendioVuelos) return '';
-      const st = window.RendioVuelos.para(code, rt.day || ui.dia, dir);
+      let st = window.RendioVuelos.para(code, rt.day || ui.dia, dir);
+      if (st && dir === 'lle' && a && a.at && st.schedAt && !st.actualAt && !st.estimatedAt) st = Object.assign({}, st, { schedAt: a.at });
       return st ? ' ' + window.RendioVuelos.chip(st) : '';
     } catch (_) { return ''; }
   }
@@ -1482,7 +1750,7 @@
     const stops = r.stops.map((st) => {
       const a = aux(st.crewId) || {};
       const extra = r.type === 'llegada'
-        ? (a.tierra ? ' · ' + esc(resTxt(a) || 'tierra') : (a.vuelo ? ' · vuelo ' + esc(a.vuelo) + chipVuelo(a.vuelo, 'lle') : ''))
+        ? (a.tierra ? ' · ' + esc(resTxt(a) || 'tierra') : (a.vuelo ? ' · vuelo ' + esc(a.vuelo) + chipVuelo(a.vuelo, 'lle', a) : ''))
         : (a.guest ? ' · sin cuenta' : (a.dl ? ' · pres. ' + esc(a.dl) : '')) + (resTxt(a) ? ' · ' + esc(resTxt(a)) : '') + (a.vuelo ? chipVuelo(a.vuelo, 'sal') : '');
       const at = atendida(st.crewId);
       const tel = a.tel ? `<a class="rv2-ic" href="${esc(telHref(a.tel))}" aria-label="Llamar a ${esc(a.n)}">${IC.phone}</a>`
@@ -1498,7 +1766,7 @@
       // hotel o JMC) → a dónde va, y al final qué es la hora de la izquierda.
       const o = r.type === 'llegada' ? salidaLle(a) : null;
       const que = o
-        ? `${esc(o.desde)}${o.vuelo ? chipVuelo(o.vuelo, 'lle') : ''} → ${esc(lugar(st.crewId))} · llega a casa`
+        ? `${esc(o.desde)}${o.vuelo ? chipVuelo(o.vuelo, 'lle', a) : ''} → ${esc(lugar(st.crewId))} · llega a casa`
         : `${esc(lugar(st.crewId))}${extra}`;
       // 27-oct (Camilo): «cambio de hora y datos … para editar manual si es necesario»:
       // la ficha del tripulante (conjunto, apartamento) sin salir de Asignación.
@@ -1714,6 +1982,7 @@
       otrasPasar(crew, r) +
       ((r.stops || []).length > 1 ? `<button class="rv2-opt rv2-opt--sola" data-act="sola" data-crew="${esc(crew)}" data-from="${esc(r.id)}"><span class="t"><b>Pasar a una vuelta sola</b></span><small>Una vuelta nueva solo con ${esc(String(a.n || '').split(' ')[0] || 'ella')}, en un carro libre a esa hora. Después le pones el conductor.</small></button>` : '') +
       `<button class="rv2-opt rv2-opt--drop" data-act="unroute" data-crew="${esc(crew)}" data-from="${esc(r.id)}"><span class="t"><b>Dejar sin carro</b></span><small>Queda en Avisos para ubicarlo después.</small></button>` +
+      optCambiarPedido(a, a.reservationId, a.n) +   // 29-nov-2026 (0186)
       (a.reservationId && !a.guest && rt.source === 'live' ? `<button class="rv2-opt rv2-opt--drop" data-act="cancelartras" data-rid="${esc(a.reservationId)}" data-nm="${esc(a.n || 'Tripulante')}"><span class="t"><b>Cancelar traslado</b></span><small>Cancela el pedido de ${esc(String(a.n || '').split(' ')[0] || 'esta persona')}: sale de la ruta y se le avisa. Se guarda ya.</small></button>` : '');
     dibujarMapa(r, { note: mq('(hover: hover)') ? 'Pasa el cursor por una opción para verla en el mapa.' : '' });
   }
@@ -1824,7 +2093,16 @@
   // 0140: «Entregas de turno» (admin-entregas.js) del día que se ve.
   function pintarEntregas() {
     // 0153: el botón «Cambios» de los tripulantes (admin-cambios.js) va con el día que se ve.
-    if (window.RendioCambios && rt.source === 'live' && !ui.cargando && (rt.day || ui.dia)) { try { window.RendioCambios.pintar(rt.day || ui.dia); } catch (_) { /* el botón es lo de menos */ } }
+    if (window.RendioCambios && rt.source === 'live' && !ui.cargando && (rt.day || ui.dia)) {
+      try { window.RendioCambios.pintar(rt.day || ui.dia); } catch (_) { /* el botón es lo de menos */ }
+      // 29-nov-2026: si en este momento está leyendo la base, al terminar se repinta el
+      // aviso «Hay N cambios de tripulantes» (solo esa caja). No pide nada de más:
+      // leer(día, false) devuelve la lectura que ya va en camino, o nada.
+      try {
+        const p = typeof window.RendioCambios.leer === 'function' ? window.RendioCambios.leer(rt.day || ui.dia, false) : null;
+        if (p && typeof p.then === 'function') p.then(pintarFijos, () => {});
+      } catch (_) { /* el aviso sale en el siguiente repintado */ }
+    }
     if (!el.entregas || !window.RendioEntregas) return;
     window.RendioEntregas.pintar(el.entregas, rt.source === 'live' && !ui.cargando ? (rt.day || ui.dia) : null);
   }
@@ -2540,7 +2818,8 @@
     openSheet(sheetHead(`Ubicar a ${esc(a.n)}`, sub) +
       `<div class="rv2-sh-body"><h3 class="rv2-cap" id="rv2-optsCap"></h3><div id="rv2-opts" role="radiogroup" aria-label="Vueltas destino" style="display:flex;flex-direction:column;gap:8px"></div>` +
       `<label class="rv2-search" style="width:100%;height:44px">${IC.search}<input id="rv2-optq" type="search" placeholder="Buscar otra vuelta o carro" autocomplete="off" aria-label="Buscar otra vuelta o carro"></label>` +
-      `<button class="rv2-opt rv2-opt--sola" data-act="sola" data-crew="${esc(crewId)}"><span class="t"><b>En una vuelta sola</b></span><small>Una vuelta nueva solo con ${esc(String(a.n || '').split(' ')[0] || 'ella')}, en un carro libre a esa hora. Después le pones el conductor.</small></button></div>` +
+      `<button class="rv2-opt rv2-opt--sola" data-act="sola" data-crew="${esc(crewId)}"><span class="t"><b>En una vuelta sola</b></span><small>Una vuelta nueva solo con ${esc(String(a.n || '').split(' ')[0] || 'ella')}, en un carro libre a esa hora. Después le pones el conductor.</small></button>` +
+      optCambiarPedido(a, a.reservationId, a.n) + '</div>' +   // 29-nov-2026 (0186)
       `<div class="rv2-sh-foot"><button class="rv2-btn" data-act="sclose">Cancelar</button><button class="rv2-btn rv2-btn--cta" id="rv2-doMove">Mover</button></div>`);
     setLabel();
     const btn = $('#rv2-doMove');
@@ -3781,6 +4060,12 @@
         return;
       }
       if (a === 'hechas') { ui.verHechas = !ui.verHechas; return renderList(); }
+      // 29-nov-2026: el plegado de los sin vuelta que ya pasaron su hora, los avisos
+      // fijos de arriba de la lista y «Cambiar hora/vuelo del pedido».
+      if (a === 'sinvpas') { ui.verSinVuelta = !ui.verSinVuelta; return renderList(); }
+      if (a === 'svcerrar') { ui.sinVuelta = null; return pintarFijos(); }
+      if (a === 'recargardia') return recargarPorCambios();
+      if (a === 'cambiarpedido') return openCambiarPedido(act.dataset.rid, act.dataset.nm);
       if (a === 'nav') return cambiarDia(Number(act.dataset.dir) || 0);
       if (a === 'reintentar') { e.preventDefault(); return reintentar(); }
       if (a === 'vista') return aVista(act.dataset.v);
@@ -3872,6 +4157,10 @@
     _ui: ui, _hist: hist, dia: () => D, medir, sugerencia: (id) => sugerencia(D && D.byId[id]), candidatas, _mover: moveCrew,
     _avisos: () => avisosDe(), _sacar: sacarDeRuta,
     _refrescarFines: refrescarFines,   // 0137 (pruebas)
+    // 29-nov-2026: el aviso fijo «Quedaron sin vuelta: …» (lo llama quien publica, con
+    // los ids de RESERVA; [] lo quita) y, para las pruebas, lo demás de ese día.
+    avisoSinVuelta,
+    _cambiosSinVer: cambiosSinVer, _sinVueltaLista: sinVueltaLista, _vueloVivo: vueloVivo, _minVivo: minVivo, _isoCercaDe: isoCercaDe,
     _plazoCarga: (ms) => { PLAZO_CARGA_MS = ms; },   // pruebas: el plazo de cada etapa de la carga
   };
 })();

@@ -2060,6 +2060,45 @@
   // Las vueltas con conductor asignado quedan visibles para ese conductor.
   // opts.toast: igual que en rtOptimize. Devuelve { ok, saved, … } para que
   // quien llama sepa si quedó publicado (antes no devolvía nada).
+  // 29-nov-2026 · «QUEDARON SIN VUELTA». El 28-nov un Publicar borró una vuelta y
+  // una parada y no escribió nada después: dos tripulantes quedaron sin carro y
+  // nadie lo supo hasta 7 min más tarde, por una alerta que a la hora se cerró
+  // sola. Ahora, apenas termina el Publicar, se dice con nombres en un aviso FIJO
+  // (no se va solo: se cierra con «Entendido»). Sale también cuando el jefe quita
+  // una vuelta a propósito: es informativo, no bloquea nada. Va con estilos en
+  // línea para no tocar ninguna hoja de estilos del tablero.
+  function rtAvisoSinVuelta(rids, cortado) {
+    const viejo = document.getElementById('rt-sin-vuelta');
+    if (viejo) viejo.remove();
+    const ids = Array.isArray(rids) ? rids : [];
+    if (!cortado && !ids.length) return;
+    const nombres = ids.map((rid) => {
+      const a = Object.values((typeof rt !== 'undefined' && rt && rt.aux) || {}).find(x => x && x.reservationId === rid);
+      return a && a.n ? String(a.n) : null;
+    });
+    const con = nombres.filter(Boolean), sin = nombres.length - con.length;
+    const lista = con.slice(0, 8).join(', ') + (con.length > 8 ? '…' : '')
+      + (sin ? `${con.length ? ' y ' : ''}${sin} ${con.length ? 'más' : (sin === 1 ? 'tripulante' : 'tripulantes')}` : '');
+    const txt = (cortado ? 'El Publicar se cortó a la mitad. ' : '')
+      + (ids.length
+        ? `${ids.length === 1 ? 'Quedó' : 'Quedaron'} SIN VUELTA: ${lista}. ${ids.length === 1 ? 'Ubícalo' : 'Ubícalos'} en Asignación.`
+        : 'Revisa que nadie haya quedado sin vuelta.');
+    const d = document.createElement('div');
+    d.id = 'rt-sin-vuelta'; d.setAttribute('role', 'alert');
+    d.style.cssText = ['position:fixed', 'top:calc(12px + env(safe-area-inset-top))', 'left:50%', 'transform:translateX(-50%)', 'z-index:9998',
+      'width:max-content', 'max-width:calc(100vw - 24px)', 'background:#7F1D1D', 'color:#fff', 'padding:12px 14px 12px 16px',
+      'border-radius:14px', 'display:flex', 'align-items:center', 'gap:12px', 'box-shadow:0 8px 24px rgba(0,0,0,.35)',
+      'font:600 14px/1.35 Inter,system-ui,-apple-system,sans-serif'].join(';');
+    const s = document.createElement('span');
+    s.textContent = '⚠️ ' + txt;
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = 'Entendido';
+    b.style.cssText = 'flex:none;background:#fff;color:#7F1D1D;border:0;padding:6px 12px;border-radius:999px;font-weight:700;font-size:13px;cursor:pointer';
+    b.onclick = () => d.remove();
+    d.appendChild(s); d.appendChild(b);
+    document.body.appendChild(d);
+  }
+
   async function rtSavePlan(opts = {}) {
     const say = typeof opts.toast === 'function' ? opts.toast : toast;
     if (rt.source !== 'live' || !rt.day) { say('Solo se publica con reservas reales.'); return { ok: false }; }
@@ -2165,7 +2204,8 @@
       // pidiendo publicar y el jefe lo ve (antes se contaba en silencio como «skipped»).
       if (!r.failed && !conf.length) rt.firmaPublicada = firma;
       result = { ok: !r.failed && !conf.length, saved: r.saved, skipped: r.skipped, kept: r.kept, failed: r.failed, withDriver, lanes: lanes.length,
-        conflictos: conf.length, intactas: r.intactas || 0, quitadas: (r.quitadas || []).length, viejas: (r.viejas || []).length };
+        conflictos: conf.length, intactas: r.intactas || 0, quitadas: (r.quitadas || []).length, viejas: (r.viejas || []).length,
+        sinVuelta: Array.isArray(r.sinVuelta) ? r.sinVuelta : [] };   // 29-nov: los que este Publicar dejó sin vuelta
       // 17-nov, por vuelta: se dice lo que de verdad se guardó, y lo que no y por qué.
       const nQ = (r.quitadas || []).length, nI = r.intactas || 0, nV = (r.viejas || []).length;
       const hmDe = (c) => {
@@ -2304,7 +2344,15 @@
           url: '/',
         });
       } catch (_) {}
-    } catch (e) { say('No se pudo publicar: ' + (e.message || 'error')); result = { ok: false, error: e }; }
+    } catch (e) {
+      say('No se pudo publicar: ' + (e.message || 'error')); result = { ok: false, error: e };
+      // 29-nov-2026: se cortó DESPUÉS de haber borrado (Api.saveRoutePlan lo marca).
+      // La pantalla quedó vieja: `viejas` hace que el tablero vuelva a leer el día
+      // (admin-rutas-v2.js · publicar), y abajo se dice quién quedó sin vuelta.
+      if (e && e.despuesDeBorrar) { result.cortado = true; result.viejas = 1; result.sinVuelta = Array.isArray(e.sinVuelta) ? e.sinVuelta : []; }
+    }
+    // 29-nov-2026: quién tenía vuelta antes de este Publicar y quedó sin ninguna.
+    try { rtAvisoSinVuelta(result.sinVuelta, result.cortado === true); } catch (_) { /* el aviso no puede tumbar el Publicar */ }
     if (saveBtn) saveBtn.innerHTML = '<svg class="icon"><use href="#i-save"/></svg>Publicar plan';
     return result;
   }

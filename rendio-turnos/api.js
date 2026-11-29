@@ -3057,17 +3057,44 @@
     // Lo que se pierde en ese caso lo dice el aviso de consola: el tablero no
     // sabrá que no hay desembarque y en una llegada le sumará el de respaldo.
     let conTierra = f.groundOps === true;
+    // REINTENTAR SIN DUPLICAR (29-nov-2026). El 28-nov una tripulante pidió su
+    // traslado de las 4:00 a. m., el pedido nunca salió del teléfono y la app no
+    // se lo dijo. Ahora un guardado que falla o no responde se puede reintentar
+    // (auxiliar.js), y para que el reintento de un pedido que SÍ había alcanzado
+    // a quedar no cree dos reservas, el id lo pone el teléfono (f._rid) y viaja
+    // igual en cada intento: si la base contesta «ese id ya existe» (23505 sobre
+    // la llave primaria) es que el primero quedó, y se devuelve ese mismo. Sin
+    // f._rid (navegador sin crypto.randomUUID) todo sigue como siempre.
+    let rid = (typeof f._rid === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(f._rid)) ? f._rid : null;
     const vistos = new Set();
     let data = null, error = null;
     for (let i = 0; i < escalones.length; i++) {
       // La reserva (0121) viaja en TODOS los escalones y no se suelta nunca:
       // sin el lugar el carro iría al aeropuerto. Si la columna faltara, no se crea.
-      const row = { ...escalones[i], ...(conTierra ? { ground_ops: true } : {}), ...(lugar ? { reserve_place: lugar } : {}) };
+      const row = { ...escalones[i], ...(conTierra ? { ground_ops: true } : {}), ...(lugar ? { reserve_place: lugar } : {}), ...(rid ? { id: rid } : {}) };
       const k = JSON.stringify(Object.keys(row).sort());
       if (vistos.has(k)) continue;          // escalón idéntico al anterior: no se repite
       vistos.add(k);
-      ({ data, error } = await sb.from('reservations').insert(row).select('id').single());
+      const resp = await sb.from('reservations').insert(row).select('id').single();
+      data = resp.data; error = resp.error;
       if (!error) break;
+      if (rid && error.code === '23505' && /reservations_pkey|\(id\)/i.test(String(error.message || '') + ' ' + String(error.details || ''))) {
+        // Solo vale si la fila es de verdad suya (la RLS no deja leer la de otro).
+        const ya = await sb.from('reservations').select('id').eq('id', rid).maybeSingle();
+        if (!ya.error && ya.data && ya.data.id) return ya.data.id;
+      }
+      // RED DE SEGURIDAD del id propio: si la base CONTESTÓ que no (hay estado
+      // HTTP: no fue la red) a una fila que lleva el id del teléfono, ese mismo
+      // escalón se repite SIN id, que es exactamente el pedido de siempre. Como la
+      // base contestó con error esa fila no quedó, así que repetir no duplica; y un
+      // rechazo de negocio (suspendida, pausada, privado, columna que falta) vuelve
+      // a salir igual en el intento sin id y sigue su camino de siempre. Si fue la
+      // red (estado 0) NO se repite aquí: no se sabe si quedó, y eso lo resuelve el
+      // reintento con el mismo id. Lo peor que puede pasar es lo de antes de hoy.
+      // Solo 4xx (la base rechazó la fila): un 5xx o un 408 pueden venir de la
+      // pasarela con la fila ya guardada, y repetir sin id sí podría duplicar.
+      const st = Number(resp.status);
+      if (rid && st >= 400 && st < 500 && st !== 408) { rid = null; i--; continue; }
       if (!faltaCol(error)) throw error;
       if (conTierra && /ground_ops/i.test(String(error.message || '') + ' ' + String(error.details || ''))) {
         console.warn('[createReservation] sin la columna ground_ops (0092): la reserva sale sin la marca de «en tierra»');
@@ -3096,6 +3123,20 @@
   async function decidePrivate(reservationId, approve, reason) {
     const { data, error } = await sb.rpc('admin_decide_private', {
       p_reservation_id: reservationId, p_approve: !!approve, p_reason: reason || null,
+    });
+    if (error) throw error;
+    return data || { ok: true };
+  }
+
+  // 29-nov-2026 (0186) · El jefe cambia la hora y/o el vuelo de un pedido que YA
+  // existe. Hasta hoy no había cómo: «Cambiar hora» solo corre la hora de la
+  // vuelta, y para corregir un vuelo demorado coordinación cancelaba y volvía a
+  // crear el traslado (unas 40 veces desde el 20-nov). La regla vive en la base
+  // (admin_change_reservation); sin la migración aplicada lanza el error de
+  // PostgREST «no existe la función» (PGRST202) y quien llama lo dice.
+  async function adminChangeReservation(reservationId, whenISO, flight) {
+    const { data, error } = await sb.rpc('admin_change_reservation', {
+      p_reservation_id: reservationId, p_when: whenISO || null, p_flight: flight == null ? null : String(flight),
     });
     if (error) throw error;
     return data || { ok: true };
@@ -3549,7 +3590,56 @@
   //     vuelta que no se está cambiando, esa vuelta NO se guarda: va en `conflictos`
   //     y lo demás sí se publica. Nunca queda alguien en dos vueltas ni sin la suya.
   // Sin opts.porVuelta se comporta como siempre (la vista anterior publica el día entero).
+  // ── 29-nov-2026 · PUBLICAR A MEDIAS ─────────────────────────────────────────
+  // Publicar borra y vuelve a crear en peticiones sueltas (no es todo-o-nada). El
+  // 28-nov a las 4:03 p. m. un Publicar borró una vuelta y una parada pendiente y
+  // no escribió nada después: dos tripulantes quedaron sin vuelta, el aviso llegó
+  // 7 min más tarde por otro lado y a la hora se cerró solo. No se pudo establecer
+  // por qué se cortó, así que esto no depende de saberlo: después de CADA Publicar
+  // que borró algo se le pregunta a la base quién tenía parada pendiente antes y
+  // ya no tiene ninguna, y eso viaja en el resultado (`sinVuelta`, ids de reserva).
+  // Si el guardado revienta DESPUÉS de haber borrado, el error lleva
+  // `despuesDeBorrar = true` y la misma lista. Qué se borra y qué se escribe NO
+  // cambia; si esta comprobación falla, el Publicar se comporta como siempre.
+  // Límite: al pasajero sin cuenta (no tiene reserva) no lo ve.
+  async function sinVueltaTras(vivas) {
+    const ids = [...new Set(vivas || [])].filter(Boolean);
+    if (!ids.length) return [];
+    const con = new Set();
+    for (let i = 0; i < ids.length; i += 60) {
+      const { data, error } = await sb.from('route_stops').select('reservation_id, status').in('reservation_id', ids.slice(i, i + 60));
+      if (error) return [];   // sin poder comprobarlo no se inventa un aviso
+      // Una parada «no se presentó» no es una vuelta que lo vaya a llevar.
+      (data || []).forEach(r => { if (r.status !== 'no_show') con.add(r.reservation_id); });
+    }
+    const faltan = ids.filter(id => !con.has(id));
+    if (!faltan.length) return [];
+    // De esos, solo los que siguen vivos (ni cancelados ni ya terminados).
+    const vivos = [], fin = new Set(['delivered', 'cancelled', 'no_show']);
+    for (let i = 0; i < faltan.length; i += 60) {
+      const { data, error } = await sb.from('reservations').select('id, cancelled_at, status_h2a, status_a2h').in('id', faltan.slice(i, i + 60));
+      if (error) return faltan;
+      (data || []).forEach(r => { if (!r.cancelled_at && !fin.has(String(r.status_h2a || r.status_a2h || ''))) vivos.push(r.id); });
+    }
+    return vivos;
+  }
   async function saveRoutePlan(day, lanes, opts) {
+    const ctx = { borro: false, vivas: [] };
+    let res;
+    try { res = await saveRoutePlanCore(day, lanes, opts, ctx); }
+    catch (e) {
+      if (ctx.borro && e && typeof e === 'object') {
+        e.despuesDeBorrar = true;
+        try { e.sinVuelta = await sinVueltaTras(ctx.vivas); } catch (_) { e.sinVuelta = []; }
+      }
+      throw e;
+    }
+    if (res && typeof res === 'object') {
+      try { res.sinVuelta = ctx.borro ? await sinVueltaTras(ctx.vivas) : []; } catch (_) { res.sinVuelta = []; }
+    }
+    return res;
+  }
+  async function saveRoutePlanCore(day, lanes, opts, ctx) {
     const d0 = day + 'T00:00:00-05:00', d1 = day + 'T23:59:59-05:00';
     const PV = (opts && opts.porVuelta) || null;
     // profile id → driver_profile id (route_assignments referencia driver_profiles).
@@ -3647,6 +3737,8 @@
           // 0133: el sin cuenta no tiene reserva. Si su vuelta no se borra (arrancó, o
           // es una vuelta pegada), su parada sigue ahí y no se vuelve a crear.
           if (!s.reservation_id) { if (arrancada || ra.status === 'completed' || (ra.pool && !ra.para_tomar)) sinCuentaQueda.add(s.id); return; }
+          // 29-nov: quién tenía parada PENDIENTE antes de este Publicar (sinVueltaTras).
+          if (ctx && ctx.vivas && ra.status !== 'completed' && (!s.status || s.status === 'pending')) ctx.vivas.push(s.reservation_id);
           prev[s.reservation_id] = pid;
           if (pid || ra.delegated_at) prevHora[s.reservation_id] = ra.direction === 'airport_to_home' ? ra.planned_start_at : s.estimated_arrival_at;
           else if (ra.status === 'draft' && ra.direction === 'home_to_airport' && !ra.auto_created) prevHoraBorr[s.reservation_id] = s.estimated_arrival_at;
@@ -3749,6 +3841,7 @@
       };
       // Por vuelta y sin nada que reemplazar: no se borra nada (ni se pregunta a la base).
       if (!borrarIds || borrarIds.length) {
+        if (ctx) ctx.borro = true;   // 29-nov: de aquí en adelante puede haber quedado gente sin vuelta
         let { error } = await borrar(true);
         if (error && (error.code === '42703' || /pool/.test(error.message || ''))) ({ error } = await borrar(false));
         if (error) throw new Error('No se pudo reemplazar el plan: ' + error.message);
@@ -3758,6 +3851,7 @@
     // sigue viva con lo que el conductor ya hizo: borrarla completa perdería el
     // avance real del viaje.
     if (aMover.length) {
+      if (ctx) ctx.borro = true;
       const { error } = await sb.from('route_stops').delete().in('id', aMover);
       if (error) throw new Error('No se pudieron mover las paradas pendientes: ' + error.message);
     }
@@ -3771,6 +3865,7 @@
       const sacar = Object.keys(enSola).filter(rid => enTablero.has(rid));
       if (sacar.length) {
         const stopIds = sacar.map(rid => enSola[rid].stopId);
+        if (ctx) ctx.borro = true;
         const { error } = await sb.from('route_stops').delete().in('id', stopIds);
         if (error) sacar.forEach(rid => enPool.add(rid));
         else {
@@ -4209,7 +4304,19 @@
     if (o.routeAssignmentId) row.route_assignment_id = o.routeAssignmentId;
     if (isFinite(o.heading)) row.heading = o.heading;
     if (isFinite(o.speedKmh)) row.speed_kmh = o.speedKmh;
-    const { error } = await sb.from('driver_locations').insert(row);
+    let { error } = await sb.from('driver_locations').insert(row);
+    // 29-nov-2026: cuando un Publicar vuelve a crear la vuelta, la que el conductor
+    // trae en pantalla ya no existe y la base rechazaba el punto (23503, llave
+    // foránea): 25, 32 y 36 puntos perdidos el 26, 27 y 28-nov, justo cuando el
+    // tripulante está mirando el mapa. La posición del conductor sigue siendo
+    // cierta: se guarda sin la vuelta (como los puntos entre vueltas del turno).
+    // Devuelve { vueltaNoExiste: true } para que la app del conductor se entere de
+    // que esa vuelta ya no está y recargue las suyas (driver-rutas.js).
+    if (error && error.code === '23503' && row.route_assignment_id) {
+      const sinVuelta = { ...row }; delete sinVuelta.route_assignment_id;
+      ({ error } = await sb.from('driver_locations').insert(sinVuelta));
+      if (!error) return { vueltaNoExiste: true };
+    }
     if (error) throw error;
   }
 
@@ -5234,7 +5341,7 @@
     getMyAuxiliarProfileId, listMyReservations, createReservation, trackReservation, rateReservation,
     listResidences, getMyAuxiliarPlace, getMyAirlineIata, saveMyResidence,
     getMyAuxHeader, notesUser,
-    privateBusyAt, decidePrivate, listPrivateRequests, listVehiclesBasic,
+    privateBusyAt, decidePrivate, adminChangeReservation, listPrivateRequests, listVehiclesBasic,
     cancelMyReservation, adminCancelReservation, confirmReservationReady, listReservationsAdmin, listRatings,
     saveRoutePlan, listMyVueltasForDriver, listMyVueltasHistory, getMadrugadaSiguiente, driverSetStopStatus, auxiliarUserIdsForReservations,
     driverBoardWithCode, driverMarkAirportArrival, driverAirportNoShow, driverAirportUndo, driverNearStop, driverRouteStarted,

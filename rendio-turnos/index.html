@@ -1814,9 +1814,16 @@
           updateShown = true;
           const t = document.createElement('div');
           t.id = 'sw-update-toast';
+          // 29-nov-2026: iba a 20 px del borde de abajo, justo encima del
+          // deslizador «Desliza para pedir» y de los botones principales, y
+          // tocar «Actualizar» ahí recarga la página y bota el pedido a medio
+          // hacer. Sube 92 px (queda sobre el contenido, no sobre el botón) y
+          // va en una sola línea: con left:50% el ancho disponible era media
+          // pantalla y el texto se partía en cuatro renglones.
           t.style.cssText = [
             'position:fixed',
-            'bottom:calc(20px + env(safe-area-inset-bottom))',
+            'bottom:calc(92px + env(safe-area-inset-bottom))',
+            'width:max-content',
             'left:50%',
             'transform:translateX(-50%)',
             'z-index:9999',
