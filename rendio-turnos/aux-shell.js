@@ -661,7 +661,12 @@
 
   // ── Toast y banner ─────────────────────────────────────────────────────────
   // key={id}: cada toast es un nodo NUEVO (su rxToast corre desde cero).
-  function toast(msg, icon) {
+  // 29-nov-2026: un aviso largo no se alcanza a leer en 1,8 s (y antes ni cabía:
+  // «No se pudo guardar tu traslado…» se salía de la pantalla y se leía «…se pudo
+  // guardar tu traslado»). Los de hasta 40 letras siguen EXACTAMENTE igual; de ahí
+  // en adelante la misma animación dura más (60 ms por letra, tope 6 s). `ms` lo
+  // fija quien llama si lo necesita.
+  function toast(msg, icon, ms) {
     if (!sk || !on()) { if (typeof window.toast === 'function') window.toast(msg); return; }
     clearTimeout(toastT);
     sk.toastHost.innerHTML = '';
@@ -669,8 +674,11 @@
     el.className = 'rx-toast';
     el.setAttribute('role', 'status');
     el.innerHTML = ic(icon || 'Check', 16) + esc(msg);
+    const largo = String(msg == null ? '' : msg).length;
+    const dur = ms > 0 ? ms : (largo <= 40 ? T.toast : Math.min(6000, T.toast + (largo - 40) * 60));
+    if (dur !== T.toast) el.style.animationDuration = dur + 'ms';
     sk.toastHost.appendChild(el);
-    toastT = setTimeout(() => { el.remove(); }, T.toast);
+    toastT = setTimeout(() => { el.remove(); }, dur);
     return el;
   }
   // banner({icon, title, body, go}) — el aviso «Rendio · ahora» de arriba

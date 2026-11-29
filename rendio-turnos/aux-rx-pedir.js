@@ -745,24 +745,48 @@
   }
   // Confirmar: EN EL MISMO EVENTO se desbloquea el audio (iOS) y luego, a los
   // 380 ms del diseño, se envía con {primed:true}.
+  // 29-nov-2026 («lo pedí y no quedó», 28-nov): al soltar el dedo el deslizador
+  // se ponía VERDE con chulo antes de mandar nada, y si el guardado fallaba solo
+  // quedaba un aviso de 1,8 s. Ahora el pulgar llega al final con la misma
+  // animación, pero el rótulo dice «Guardando tu traslado…» y el verde con chulo
+  // sale solo cuando el pedido quedó (auxiliar.js cambia de vista). Si no quedó,
+  // el deslizador vuelve y auxiliar.js abre la hoja «NO quedó guardado».
   function confirmSlide(sl) {
     if (pv.okTimer || slideDisabled(sl)) return false;
     try { if (window.AuxCelebracion && typeof AuxCelebracion.prime === 'function') AuxCelebracion.prime(); } catch (_) { /* */ }
     const max = slideMax(sl);
-    sl.classList.add('ok');
+    sl.classList.add('busy');
     sl.setAttribute('data-rx-keep', '1');
+    sl.setAttribute('aria-busy', 'true');
     paintSlide(sl, max, false);
-    const k = sl.querySelector('.rx-slide-k');
-    if (k) k.innerHTML = ic('Check', 22);
+    const lab = sl.querySelector('.rx-slide-l');
+    if (lab) {
+      if (sl.__rxLbl == null) sl.__rxLbl = lab.textContent;
+      lab.textContent = 'Guardando tu traslado…';
+      lab.style.opacity = '1';
+    }
     pv.okTimer = setTimeout(() => {
       const a = A();
-      let p = null;
-      try { p = a && typeof a.submit === 'function' ? a.submit({ primed: true }) : null; } catch (_) { p = null; }
-      Promise.resolve(p).catch(() => {}).then(() => {
+      let p = null, falla = null;
+      try { p = a && typeof a.submit === 'function' ? a.submit({ primed: true }) : null; } catch (e) { p = null; falla = e || new Error('submit'); }
+      Promise.resolve(p).catch((e) => { falla = e || new Error('submit'); }).then(() => {
         pv.okTimer = null;
-        // Si el pedido no salió (error, sin conexión), el deslizador vuelve.
         const s = S();
-        if (s && s.view === 'form') resetSlide(sl);
+        if (s && s.view === 'form') {
+          // El pedido no salió: el deslizador vuelve. Si auxSubmit se cayó sin
+          // decir nada (antes ese error se tragaba aquí), se dice ahora.
+          resetSlide(sl);
+          if (falla) { try { const a2 = A(); if (a2 && typeof a2.saveFail === 'function') a2.saveFail(falla); } catch (_) { /* */ } }
+          return;
+        }
+        // Quedó: el verde con chulo del diseño, mientras la capa del pedido se va.
+        // (Solo si de verdad pasó a la confirmación: suspendida o pausada no es «quedó».)
+        if (sl.isConnected && s && s.view === 'confirm') {
+          sl.classList.remove('busy'); sl.classList.add('ok'); sl.removeAttribute('aria-busy');
+          const k = sl.querySelector('.rx-slide-k');
+          if (k) k.innerHTML = ic('Check', 22);
+          if (lab) lab.style.opacity = '0';
+        }
       });
     }, T_SLIDE);
     return true;
@@ -770,11 +794,22 @@
   function resetSlide(sl) {
     if (!sl || !sl.isConnected) return;
     sl.classList.remove('ok');
+    sl.classList.remove('busy');
+    sl.removeAttribute('aria-busy');
     sl.removeAttribute('data-rx-keep');
     const k = sl.querySelector('.rx-slide-k');
     if (k) k.innerHTML = ic('ArrowRight', 22);
+    const lab = sl.querySelector('.rx-slide-l');
+    if (lab && sl.__rxLbl != null) { lab.textContent = sl.__rxLbl; sl.__rxLbl = null; }
     paintSlide(sl, 0, false);
     syncCta();
+  }
+  // «Intentar otra vez» de la hoja «NO quedó guardado»: el mismo gesto del
+  // deslizador (con su «Guardando…»), sin tener que arrastrarlo de nuevo.
+  function retrySlide() {
+    const b = bookEl(); if (!b) return false;
+    const sl = b.querySelector('.ax-cta-bar .rx-slide');
+    return sl ? confirmSlide(sl) : false;
   }
   function onDown(e) {
     const sl = slideOf(e.target); if (!sl) return;
@@ -840,9 +875,14 @@
     const lle = t.type === 'lle';
     const scene = window.AuxCelebracion ? AuxCelebracion.sceneHTML(t) : (U() ? U().check() : '');
     const title = vip ? 'Solicitud enviada' : '¡Traslado pedido!';
-    const lead = vip
+    let lead = vip
       ? 'Tu privado quedó pedido. Coordinación confirma si la camioneta está libre a esa hora; la respuesta la verás en tu traslado.'
       : `Tu ${lle ? 'llegada' : 'salida'} quedó en la planeación del día. Cuando le asignen conductor, lo verás en tu traslado.`;
+    // 29-nov-2026: con regreso el mismo día el pedido crea DOS traslados y aquí
+    // solo se nombraba la ida: hubo quien pidió el regreso aparte y quedó doble
+    // (26-nov). Ahora se dice que el regreso también quedó, o que NO quedó.
+    if (t._back && t._back.time) lead += ` Tu regreso de las ${hm(t._back.time)} también quedó pedido: no hace falta pedirlo aparte.`;
+    else if (t._backFail) lead += ' OJO: tu regreso NO quedó guardado; pídelo aparte.';
     let pass = '';
     try { if (window.AuxRxInicio && typeof AuxRxInicio.passHTML === 'function') pass = AuxRxInicio.passHTML(t) || ''; } catch (_) { pass = ''; }
     return `<div class="rx-scr rx-center rx-booked">`
@@ -910,7 +950,7 @@
 
   window.AuxRxPedir = {
     fieldHTML, toggleHTML, flightField, syncCta, timeHintsHTML, flightAvisoHTML, refreshPinRow,
-    screenHTML, bookedHTML,
+    screenHTML, bookedHTML, retry: retrySlide,
     // Para pruebas y depuración: el último paso pintado.
     painted: () => ({ step: pv.step, kind: pv.kind, n: pv.n }),
   };

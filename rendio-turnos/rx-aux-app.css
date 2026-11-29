@@ -88,6 +88,16 @@
 #auxiliar-ui.rx-phone .rx-tabs{ height:calc(64px + var(--rx-bot)); padding-bottom:calc(var(--rx-bot) + 4px); }
 #auxiliar-ui.rx-phone .rx-tabview{ bottom:calc(64px + var(--rx-bot)); }
 #auxiliar-ui.rx-phone .rx-toast{ bottom:calc(84px + var(--rx-bot)); }
+/* 29-nov-2026 · El aviso largo se salía de la pantalla por los dos lados (iba en
+   una sola línea, sin tope de ancho): «No se pudo guardar tu traslado…» se leía
+   «…se pudo guardar tu traslado». El corto sigue siendo la misma píldora de una
+   línea (24 px de radio ≥ la mitad de su alto); el largo baja a dos o tres. */
+#auxiliar-ui.rx-phone .rx-toast{ white-space:normal; width:max-content; max-width:calc(100% - 32px); border-radius:24px; }
+#auxiliar-ui.rx-phone .rx-toast > svg{ flex:none; }
+/* 29-nov-2026 · Mientras el pedido se guarda, el deslizador lo DICE («Guardando…»,
+   en blanco sobre el relleno). El verde con chulo queda para cuando la base
+   confirmó: antes salía al soltar el dedo, con el pedido todavía sin guardar. */
+#auxiliar-ui.rx-phone .rx-slide.busy .rx-slide-l{ padding-left:0; padding-right:60px; background:none; -webkit-text-fill-color:#fff; color:#fff; animation:none; }
 #auxiliar-ui.rx-phone .rx-foot{ padding-bottom:calc(14px + var(--rx-bot)); }
 /* Extensión de la tabla (mismo criterio: valor del diseño − 44 arriba, − 16 abajo)
    para lo que la tabla del plan no nombró y que también toca un borde del teléfono:
