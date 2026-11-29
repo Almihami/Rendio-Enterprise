@@ -680,6 +680,10 @@
   function avisarAnuncio() {
     const an = window.AuxAnuncio;
     if (an && typeof an.alEntrar === 'function') safe(() => an.alEntrar(), null);
+    // La encuesta de opinión (aux-encuesta.js, 0183): igual, ella decide si le
+    // toca. Va después del anuncio: si él abre su hoja, ella espera.
+    const en = window.AuxEncuesta;
+    if (en && typeof en.alEntrar === 'function') safe(() => en.alEntrar(), null);
   }
 
   const screen = {

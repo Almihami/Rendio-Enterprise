@@ -6,7 +6,7 @@
 //   - Llamadas a Supabase: NUNCA cachear (datos sensibles + necesitan estar
 //     frescos siempre). Pasan directo a la red.
 
-const CACHE_VERSION = 'rendio-turnos-v287';
+const CACHE_VERSION = 'rendio-turnos-v288';
 const OFFLINE_URL = '/offline.html';
 const APP_SHELL = [
   '/',
@@ -38,6 +38,7 @@ const APP_SHELL = [
   '/api-cobro.js',
   '/api-puntos.js',
   '/api-pines.js',
+  '/api-encuesta.js',
   // Estado de vuelos (0099).
   '/api-vuelos.js',
   '/vuelos-ui.js',
@@ -95,6 +96,7 @@ const APP_SHELL = [
   '/aux-celebracion.js',
   '/aux-presentacion.js',
   '/aux-anuncio.js',
+  '/aux-encuesta.js',
   '/aux-rx-inicio.js',
   '/aux-rx-viajes.js',
   '/aux-rx-avisos.js',
@@ -111,6 +113,7 @@ const APP_SHELL = [
   '/admin-cobro.js',
   '/admin-puntos.js',
   '/admin-pines.js',
+  '/admin-encuesta.js',
   '/admin-acomodar.js',
   '/admin-cadena.js',
   '/admin-whatsapp.js',
@@ -128,6 +131,7 @@ const APP_SHELL = [
   '/rx-aux-shell.css',
   '/rx-aux-inicio.css',
   '/rx-aux-anuncio.css',
+  '/rx-aux-encuesta.css',
   '/rx-aux-viaje.css',
   '/rx-aux-pedir.css',
   '/rx-aux-select.css',
@@ -146,6 +150,7 @@ const APP_SHELL = [
   '/admin-calificaciones.css',
   '/admin-puntos.css',
   '/admin-pines.css',
+  '/admin-encuesta.css',
   '/admin-inspecciones.css',
   '/admin-whatsapp.css',
   '/admin-conjuntos.css',

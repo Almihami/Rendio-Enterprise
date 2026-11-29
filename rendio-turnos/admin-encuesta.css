@@ -1,0 +1,82 @@
+/* admin-encuesta.css — Encuesta de opinión del jefe (0183, 28-nov-2026).
+   Todo scopeado a #encuesta-ui. Usa la paleta del shell del admin (.admin-shell)
+   y repite el encabezado .sh-phead y el .set-btn como los demás paneles (cada
+   uno los redefine bajo su propio id). Por debajo de 860 px todo se apila.
+   Sin animaciones. */
+#encuesta-ui *{box-sizing:border-box}
+#encuesta-ui{font-family:var(--font);color:var(--ink)}
+#encuesta-ui .icon{width:15px;height:15px;flex:0 0 auto;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none}
+#encuesta-ui .en-wrap{max-width:1040px}
+
+/* Encabezado */
+#encuesta-ui .sh-phead{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:14px}
+#encuesta-ui .sh-phead h1{font-size:26px;font-weight:800;letter-spacing:-.03em;line-height:1;display:flex;align-items:center;gap:11px;color:var(--ink);margin:0}
+#encuesta-ui .sh-phead h1 .sh-ct{font-size:13px;font-weight:800;font-family:var(--mono);background:var(--amber-soft);color:var(--amber);border-radius:999px;padding:3px 11px}
+#encuesta-ui .sh-phead p{font-size:13px;color:var(--ink2);margin:8px 0 10px;max-width:680px;line-height:1.5}
+#encuesta-ui .sh-phead p b{color:var(--ink);font-weight:700}
+
+/* Botones */
+#encuesta-ui .set-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;padding:0 16px;border-radius:11px;border:0;background:var(--orange);color:#fff;font-family:var(--font);font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 9px 22px rgba(242,101,34,.26);white-space:nowrap}
+#encuesta-ui .set-btn.ghost{background:var(--panel);color:var(--ink);border:1px solid var(--line2);box-shadow:none}
+#encuesta-ui .set-btn.sm{height:34px;padding:0 12px;font-size:12.5px}
+#encuesta-ui .set-btn:disabled{opacity:.55;cursor:not-allowed}
+
+/* Encendida / apagada */
+#encuesta-ui .en-state{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border-radius:12px;margin-bottom:14px;font-size:13px;line-height:1.45}
+#encuesta-ui .en-state > span{flex:1 1 260px}
+#encuesta-ui .en-state.on{background:var(--green-soft);color:var(--green)}
+#encuesta-ui .en-state.off{background:var(--panel2);color:var(--ink2);border:1px solid var(--line)}
+#encuesta-ui .en-state b{color:inherit}
+#encuesta-ui .en-err{margin:-6px 0 14px;padding:9px 12px;border-radius:10px;background:var(--red-soft);color:var(--red);font-size:13px;line-height:1.45}
+
+/* Vacío / cargando */
+#encuesta-ui .en-empty{padding:30px 18px;text-align:center;color:var(--ink2);background:var(--panel);border:1px dashed var(--line2);border-radius:14px}
+#encuesta-ui .en-empty b{display:block;font-size:15px;color:var(--ink)}
+#encuesta-ui .en-empty span{display:block;font-size:13px;margin:6px auto 0;max-width:420px;line-height:1.5}
+#encuesta-ui .en-empty .set-btn{margin-top:14px}
+
+/* Resumen */
+#encuesta-ui .en-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:14px}
+#encuesta-ui .en-kpi{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:var(--shadow)}
+#encuesta-ui .en-kpi small{display:block;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:var(--ink3)}
+#encuesta-ui .en-kpi b{display:block;font-size:28px;font-weight:800;letter-spacing:-.03em;margin-top:6px;font-variant-numeric:tabular-nums}
+#encuesta-ui .en-kpi b em{font-style:normal;font-size:15px;font-weight:650;color:var(--ink2)}
+#encuesta-ui .en-kpi span{display:block;font-size:12.5px;color:var(--ink2);margin-top:2px;line-height:1.4}
+#encuesta-ui .en-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:14px;align-items:start}
+#encuesta-ui .en-panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);overflow:hidden}
+#encuesta-ui .en-ph{padding:13px 16px;border-bottom:1px solid var(--line);font-size:15.5px;font-weight:750;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+#encuesta-ui .en-ph small{font-size:12px;font-weight:600;color:var(--ink2)}
+#encuesta-ui .en-pad{padding:12px 16px}
+#encuesta-ui .en-bars{padding:14px 16px;display:flex;flex-direction:column;gap:9px}
+#encuesta-ui .en-bar{display:grid;grid-template-columns:34px 1fr 34px;align-items:center;gap:10px;font-size:13px;font-variant-numeric:tabular-nums}
+#encuesta-ui .en-bar i{display:block;height:10px;border-radius:5px;background:var(--panel2);position:relative;overflow:hidden}
+#encuesta-ui .en-bar i::after{content:"";position:absolute;inset:0;width:var(--w);background:var(--orange);border-radius:5px}
+#encuesta-ui .en-bar span:last-child{text-align:right;color:var(--ink2)}
+#encuesta-ui .en-probs{margin:0 16px;padding:12px 0 16px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+#encuesta-ui .en-probs h4{font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:var(--ink3);margin:0}
+#encuesta-ui .en-probs div{display:flex;justify-content:space-between;font-size:13.5px}
+#encuesta-ui .en-probs b{font-variant-numeric:tabular-nums}
+
+/* Respuestas */
+#encuesta-ui .en-filter{display:flex;gap:6px;flex-wrap:wrap}
+#encuesta-ui .en-filter button{display:inline-flex;align-items:center;min-height:32px;padding:0 13px;border-radius:999px;border:1px solid var(--line2);background:var(--panel);color:var(--ink2);font-family:var(--font);font-size:12px;font-weight:700;cursor:pointer}
+#encuesta-ui .en-filter button.on{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+#encuesta-ui .en-com{display:flex;gap:12px;padding:13px 16px;align-items:flex-start;border-top:1px solid var(--line)}
+#encuesta-ui .en-av{width:36px;height:36px;border-radius:50%;background:var(--panel2);color:var(--ink2);font-weight:700;display:grid;place-items:center;flex:0 0 auto;font-size:12.5px}
+#encuesta-ui .en-tx{flex:1;min-width:0}
+#encuesta-ui .en-tx > b{font-size:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#encuesta-ui .en-tx p{font-size:13.5px;line-height:1.45;margin:4px 0 0;overflow-wrap:anywhere}
+#encuesta-ui .en-tx p i{font-style:normal;font-weight:700;color:var(--ink2)}
+#encuesta-ui .en-tx p.en-mudo{color:var(--ink3)}
+#encuesta-ui .en-tx small{display:block;font-size:12px;color:var(--ink2);margin-top:4px}
+#encuesta-ui .en-stars{color:var(--orange);font-size:13px;letter-spacing:1px}
+#encuesta-ui .en-tag{font-size:11.5px;font-weight:800;border-radius:999px;padding:2px 9px;white-space:nowrap}
+#encuesta-ui .en-tag.ok{background:var(--green-soft);color:var(--green)}
+#encuesta-ui .en-tag.wait{background:var(--amber-soft);color:var(--amber)}
+#encuesta-ui .en-tag.out{background:var(--red-soft);color:var(--red)}
+
+@media (max-width:860px){
+  #encuesta-ui .sh-phead h1{font-size:22px}
+  #encuesta-ui .en-kpis{grid-template-columns:minmax(0,1fr)}
+  #encuesta-ui .en-cols{grid-template-columns:minmax(0,1fr)}
+}

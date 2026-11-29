@@ -86,6 +86,8 @@
           // 28-oct-2026 (Camilo): «lo de calificadas ponlo en otro lado, de servicio al
           // cliente o métricas». Era un filtro de Reservas.
           { id: 'calif', name: 'Calificaciones', icon: 'i-medal', desc: 'Servicio al cliente: las estrellas que dejan los tripulantes, las bajas para revisar y cómo le va a cada conductor.', tab: 'calificaciones', need: 'renderCalificaciones' },
+          // 28-nov-2026 (0183): la encuesta de opinión que responden los tripulantes.
+          { id: 'encuesta', name: 'Encuesta de opinión', icon: 'i-chat', desc: 'Lo que respondieron los tripulantes: cómo les ha parecido el servicio, qué problemas han tenido y qué les gustaría que implementáramos. Desde aquí se enciende y se apaga.', tab: 'encuesta', need: 'renderEncuesta' },
           { id: 'metricas', name: 'Métricas', icon: 'm-metricas', desc: 'Rutas a tiempo, km y ocupación de carros.', soon: 'build' },
         ] },
         // Rutas no tenía Configuración y sí tenía 26 parámetros propios — estaban de
