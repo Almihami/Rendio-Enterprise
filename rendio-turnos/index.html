@@ -104,6 +104,7 @@
   <link rel="stylesheet" href="rx-aux-shell.css" />
   <link rel="stylesheet" href="rx-aux-inicio.css" />
   <link rel="stylesheet" href="rx-aux-anuncio.css" />
+  <link rel="stylesheet" href="rx-aux-encuesta.css" />
   <link rel="stylesheet" href="rx-aux-viaje.css" />
   <link rel="stylesheet" href="rx-aux-pedir.css" />
   <link rel="stylesheet" href="rx-aux-select.css" />
@@ -127,6 +128,7 @@
   <link rel="stylesheet" href="admin-calificaciones.css" />
   <link rel="stylesheet" href="admin-puntos.css" />
   <link rel="stylesheet" href="admin-pines.css" />
+  <link rel="stylesheet" href="admin-encuesta.css" />
   <link rel="stylesheet" href="admin-inspecciones.css" />
   <link rel="stylesheet" href="admin-whatsapp.css" />
   <link rel="stylesheet" href="admin-conjuntos.css" />
@@ -1354,6 +1356,8 @@
       <section data-panel="puntos" class="hidden"><div id="puntos-ui" data-theme="light"></div></section>
       <!-- Tienda de pines (0181): reservas de los tripulantes, inventario y ajustes -->
       <section data-panel="pines" class="hidden"><div id="pines-ui" data-theme="light"></div></section>
+      <!-- Encuesta de opinión (0183): resumen, respuestas e interruptor -->
+      <section data-panel="encuesta" class="hidden"><div id="encuesta-ui" data-theme="light"></div></section>
 
       <!-- ===================== RUTAS: CONSOLA (hub por capas) ===================== -->
       <section data-panel="consola" class="hidden">
@@ -1694,6 +1698,7 @@
   <script src="api-cobro.js"></script>
   <script src="api-puntos.js"></script>
   <script src="api-pines.js"></script>
+  <script src="api-encuesta.js"></script>
   <!-- 0173: el chat del turno (jefes ↔ conductores en turno) -->
   <script src="api-chat-turno.js"></script>
   <script src="chat-turno.js"></script>
@@ -1753,6 +1758,7 @@
   <script src="admin-cobro.js"></script>
   <script src="admin-puntos.js"></script>
   <script src="admin-pines.js"></script>
+  <script src="admin-encuesta.js"></script>
   <script src="admin-acomodar.js"></script>
   <script src="admin-cadena.js"></script>
   <script src="admin-whatsapp.js"></script>
@@ -1770,6 +1776,8 @@
   <script src="aux-presentacion.js"></script>
   <!-- El anuncio de una sola vez (0180): Inicio lo llama al entrar -->
   <script src="aux-anuncio.js"></script>
+  <!-- La encuesta de opinión (0183): Inicio la llama al entrar, después del anuncio -->
+  <script src="aux-encuesta.js"></script>
   <!-- Pantallas del rediseño: después de aux-presentacion y antes de auxiliar.js -->
   <script src="aux-rx-inicio.js"></script>
   <script src="aux-rx-viajes.js"></script>
