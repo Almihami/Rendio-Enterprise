@@ -35,9 +35,42 @@
     return data;
   }
 
+  // 29-nov-2026 · «Salir» cierra la sesión SOLO en este aparato. Sin decirle
+  // nada, supabase-js la cierra en TODOS los aparatos de la cuenta (scope
+  // 'global'): la noche del 28-nov alguien salió de la cuenta de un conductor en
+  // otro teléfono y el suyo se quedó sin sesión 57 minutos, con «Iniciar ruta»,
+  // «Llegué al aeropuerto», el chat y el GPS rechazados sin que la app avisara.
+  let _saliendo = false;
+  let _huboSesion = false;
   async function signOut() {
-    await sb.auth.signOut();
+    _saliendo = true;
+    try {
+      await sb.auth.signOut({ scope: 'local' });
+    } finally {
+      _saliendo = false;
+      _huboSesion = false;
+    }
   }
+
+  // Sesión que se cierra sola (29-nov-2026). Si el servidor ya no renueva la
+  // sesión (se cerró desde otro aparato, cambió la clave, la cuenta se bloqueó),
+  // supabase-js la borra y avisa SIGNED_OUT. Nadie lo escuchaba: la pantalla
+  // seguía abierta y todo lo que se marcaba salía SIN sesión y se rechazaba.
+  // Ahora se recarga y la pantalla de entrada lo dice (core.js lee la marca).
+  // Solo actúa si ESTA página tuvo sesión y no fue el propio «Salir»; cualquier
+  // fallo aquí deja las cosas como estaban.
+  const SESION_PERDIDA_KEY = 'rendio.sesion_perdida';
+  try {
+    sb.auth.onAuthStateChange((ev, session) => {
+      try {
+        if (session && session.user) { _huboSesion = true; return; }
+        if (ev !== 'SIGNED_OUT' || _saliendo || !_huboSesion) return;
+        _huboSesion = false;
+        try { sessionStorage.setItem(SESION_PERDIDA_KEY, '1'); } catch (_) {}
+        setTimeout(() => { try { location.reload(); } catch (_) {} }, 0);
+      } catch (_) {}
+    });
+  } catch (_) {}
 
   async function getSession() {
     const { data } = await sb.auth.getSession();

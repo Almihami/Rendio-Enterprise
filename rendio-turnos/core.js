@@ -76,7 +76,15 @@
 
     const splashHold = new Promise((r) => setTimeout(r, 2500));
 
-    let nextAction = () => showLogin();
+    // Sesión que se cerró sola (api.js, 29-nov-2026): la app se recargó y aquí
+    // se le dice por qué está otra vez en la entrada.
+    let sesionPerdida = false;
+    try {
+      sesionPerdida = sessionStorage.getItem('rendio.sesion_perdida') === '1';
+      sessionStorage.removeItem('rendio.sesion_perdida');
+    } catch (_) {}
+
+    let nextAction = () => showLogin(sesionPerdida ? 'Tu sesión se cerró. Entra de nuevo para seguir.' : undefined);
     try {
       const session = await Api.getSession();
       if (session) {
