@@ -544,6 +544,7 @@
     else if (typeof window.stopPinesTimer === 'function') window.stopPinesTimer();
     // Caja (0188): «Por pagar» y «Pedir pago» los pinta el mismo módulo.
     if (name === 'caja' || name === 'caja-pedir') { if (typeof window.renderCaja === 'function') window.renderCaja(name); }
+    else if (name === 'caja-tablero') { if (typeof window.renderCajaTablero === 'function') window.renderCajaTablero(); }
     else if (typeof window.stopCajaTimer === 'function') window.stopCajaTimer();
     // Vuelos (0118 + 0122): su mapa se mueve cada 20 s; al salir se frena.
     if (name === 'vuelos') { if (typeof window.renderVuelos === 'function') window.renderVuelos(); }
