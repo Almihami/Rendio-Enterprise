@@ -18,5 +18,9 @@ window.RENDIO_CONFIG = {
   //   RUTAS_CAMBIAR_PEDIDO → botón «Cambiar hora/vuelo del pedido». Encenderlo solo
   //                          DESPUÉS de aplicar la migración 0186 en esta base.
   RUTAS_AVISO_CAMBIOS: true,
+  // 29-nov-2026 · Caja (0187 + 0188): el espacio «Caja» del jefe, el valor en la
+  // hoja de delegar y la cuenta de Finanzas en Personal. SOLO en dev hasta que
+  // el dueño lo revise. Encenderlo DESPUÉS de aplicar las dos migraciones.
+  CAJA: true,
   // RUTAS_CAMBIAR_PEDIDO: true,
 };

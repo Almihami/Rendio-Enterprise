@@ -1,0 +1,122 @@
+/* admin-caja.css — Admin › Caja (0188, 29-nov-2026).
+   Scopeado a #caja-ui y #caja-pedir-ui. Usa la paleta del admin (.admin-shell) y
+   redeclara las piezas compartidas (.sh-phead, .set-btn, .set-input) como hace
+   cada bandeja con las suyas. Nace responsive: en el celular cada fila se apila.
+   Sin animaciones. */
+
+/* El espacio «Caja» del menú nace oculto y este selector respeta ese `hidden`
+   (la regla de .wstabs button le pone display y lo mostraría). */
+#admin-side .wstabs button[hidden]{display:none}
+#consola-ui .wtag.caja{background:var(--green-soft);color:var(--green)}
+
+#caja-ui,#caja-pedir-ui{font-family:var(--font);color:var(--ink)}
+#caja-ui *,#caja-pedir-ui *{box-sizing:border-box}
+:is(#caja-ui,#caja-pedir-ui) .icon{width:15px;height:15px;flex:0 0 auto;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none}
+:is(#caja-ui,#caja-pedir-ui) .cj-wrap{max-width:1040px}
+
+:is(#caja-ui,#caja-pedir-ui) .sh-phead{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:16px}
+:is(#caja-ui,#caja-pedir-ui) .sh-phead h1{font-size:26px;font-weight:800;letter-spacing:-.03em;line-height:1;display:flex;align-items:center;gap:11px;color:var(--ink);margin:0}
+:is(#caja-ui,#caja-pedir-ui) .sh-ct{font-size:13px;font-weight:800;font-family:var(--mono);background:var(--amber-soft);color:var(--amber);border-radius:999px;padding:3px 11px}
+:is(#caja-ui,#caja-pedir-ui) .sh-phead p{font-size:13px;color:var(--ink2);margin:8px 0 0;max-width:640px;line-height:1.5}
+:is(#caja-ui,#caja-pedir-ui) .sh-phead p b{color:var(--ink);font-weight:700}
+:is(#caja-ui,#caja-pedir-ui) .set-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;padding:0 16px;border-radius:11px;border:0;background:var(--orange);color:#fff;font-family:var(--font);font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 9px 22px rgba(242,101,34,.26);white-space:nowrap}
+:is(#caja-ui,#caja-pedir-ui) .set-btn.ghost{background:var(--panel);color:var(--ink);border:1px solid var(--line2);box-shadow:none}
+:is(#caja-ui,#caja-pedir-ui) .set-btn.danger{background:var(--red);color:#fff;box-shadow:none}
+:is(#caja-ui,#caja-pedir-ui) .set-btn:disabled{opacity:.5;cursor:not-allowed;box-shadow:none}
+:is(#caja-ui,#caja-pedir-ui) .set-input{width:100%;height:40px;padding:0 12px;border-radius:10px;border:1px solid var(--line2);background:var(--panel);color:var(--ink);font-family:var(--font);font-size:14px;outline:none}
+:is(#caja-ui,#caja-pedir-ui) .set-input:focus{border-color:var(--orange)}
+:is(#caja-ui,#caja-pedir-ui) input[type=file].set-input{height:auto;padding:8px 10px;font-size:13px}
+:is(#caja-ui,#caja-pedir-ui) .cj-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+:is(#caja-ui,#caja-pedir-ui) .cj-mini{font-size:12px;color:var(--ink3);line-height:1.45}
+:is(#caja-ui,#caja-pedir-ui) .cj-link{border:0;background:none;padding:0;font-family:inherit;font-size:12.5px;font-weight:800;color:var(--blue);cursor:pointer;text-align:left}
+:is(#caja-ui,#caja-pedir-ui) .cj-empty{border:1px dashed var(--line2);border-radius:14px;padding:28px 20px;text-align:center;color:var(--ink2);display:flex;flex-direction:column;align-items:center;gap:6px;font-size:13px}
+:is(#caja-ui,#caja-pedir-ui) .cj-empty b{font-size:15px;color:var(--ink)}
+:is(#caja-ui,#caja-pedir-ui) .cj-empty .set-btn{margin-top:8px}
+
+/* Control de delegadas */
+#caja-ui .cj-ctl{border:1px solid var(--amber);background:var(--amber-soft);border-radius:14px;padding:12px 14px;margin-bottom:14px;display:flex;flex-direction:column;gap:8px}
+#caja-ui .cj-ctl-h{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink)}
+#caja-ui .cj-ctl-h .icon{width:17px;height:17px;color:var(--amber)}
+#caja-ui .cj-ctl-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:var(--panel);border-radius:10px;padding:9px 12px;font-size:13px;color:var(--ink2);line-height:1.45}
+#caja-ui .cj-ctl-row b{display:block;color:var(--ink);font-size:13.5px}
+#caja-ui .cj-ctl-row .set-btn{height:34px;padding:0 12px;font-size:12.5px}
+
+/* Resumen, filtros y lista */
+#caja-ui .cj-kpis{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+#caja-ui .cj-kpis > div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px 14px;min-width:170px}
+#caja-ui .cj-kpis span{display:block;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink3)}
+#caja-ui .cj-kpis b{display:block;font-size:22px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-top:3px}
+#caja-ui .cj-kpis em{display:block;font-style:normal;font-size:12px;color:var(--ink2);margin-top:1px}
+#caja-ui .cj-kpis .warn{border-color:var(--amber)}
+#caja-ui .cj-kpis .warn b{color:var(--amber)}
+#caja-ui .cj-filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+#caja-ui .cj-filters button{border:1px solid var(--line);background:var(--panel);color:var(--ink2);font-family:inherit;font-size:12.5px;font-weight:700;padding:8px 12px;border-radius:999px;cursor:pointer;white-space:nowrap}
+#caja-ui .cj-filters button i{font-style:normal;font-family:var(--mono);font-size:11px;opacity:.7}
+#caja-ui .cj-filters button.on{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+#caja-ui .cj-list{display:flex;flex-direction:column;gap:8px}
+#caja-ui .cj-row{display:grid;align-items:center;gap:14px;padding:13px 15px;border:1px solid var(--line);border-radius:12px;background:var(--panel);grid-template-columns:minmax(190px,1.5fr) minmax(0,1.2fr) minmax(104px,auto) auto}
+#caja-ui .cj-who b{display:block;font-size:14.5px;font-weight:700;color:var(--ink);overflow-wrap:anywhere}
+#caja-ui .cj-who span{display:block;font-size:12.5px;color:var(--ink2);margin-top:2px;overflow-wrap:anywhere}
+#caja-ui .cj-who .cj-mini{color:var(--ink3);font-size:11.5px}
+#caja-ui .cj-st{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+#caja-ui .cj-tag{display:inline-block;font-size:11.5px;font-weight:800;border-radius:999px;padding:3px 10px;background:var(--panel2);color:var(--ink2);overflow-wrap:anywhere}
+#caja-ui .cj-tag.warn{background:var(--amber-soft);color:var(--amber)}
+#caja-ui .cj-tag.ok{background:var(--green-soft);color:var(--green)}
+#caja-ui .cj-tag.muted{background:transparent;border:1px dashed var(--line2);color:var(--ink3)}
+#caja-ui .cj-amt{text-align:right;font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+#caja-ui .cj-row .cj-acts{justify-content:flex-end}
+#caja-ui .cj-row .set-btn{height:34px;padding:0 12px;font-size:12.5px}
+#caja-ui .cj-anular{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+#caja-ui .cj-anular .set-input{height:34px;min-width:200px;flex:1 1 200px;font-size:13px}
+
+/* Quién entra como finanzas */
+#caja-ui .cj-ctas{margin-top:22px;border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:14px 16px;display:flex;flex-direction:column;gap:9px}
+#caja-ui .cj-ctas h2{font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3);margin:0}
+#caja-ui .cj-cta{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--ink2)}
+#caja-ui .cj-cta b{display:block;font-size:14px;color:var(--ink)}
+#caja-ui .cj-cta em{font-style:normal;font-weight:800;color:var(--red)}
+#caja-ui .cj-cta .set-btn{height:34px;padding:0 12px;font-size:12.5px}
+
+/* Formulario */
+#caja-pedir-ui .cj-form{display:flex;flex-direction:column;gap:14px;max-width:760px}
+#caja-pedir-ui .cj-sec{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+#caja-pedir-ui .cj-sec h2{font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3);margin:0 0 10px}
+#caja-pedir-ui .cj-sec h2 em{font-style:normal;text-transform:none;letter-spacing:0;font-weight:700;color:var(--orange)}
+#caja-pedir-ui .cj-pills{display:flex;gap:6px;flex-wrap:wrap}
+#caja-pedir-ui .cj-pills button{border:1px solid var(--line2);background:var(--panel);color:var(--ink2);font-family:inherit;font-size:13px;font-weight:700;padding:9px 14px;border-radius:999px;cursor:pointer}
+#caja-pedir-ui .cj-pills button.on{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+#caja-pedir-ui .cj-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px 14px;margin-top:12px}
+#caja-pedir-ui .cj-sec > .cj-grid:first-of-type{margin-top:0}
+#caja-pedir-ui .cj-f{display:flex;flex-direction:column;gap:5px;min-width:0}
+#caja-pedir-ui .cj-f.wide{grid-column:1 / -1;margin-top:12px}
+#caja-pedir-ui .cj-grid .cj-f.wide{margin-top:0}
+#caja-pedir-ui .cj-f > span,#caja-pedir-ui .cj-file > span{font-size:11.5px;font-weight:700;color:var(--ink2)}
+#caja-pedir-ui .cj-f > span em,#caja-pedir-ui .cj-file > span em{font-style:normal;font-weight:600;color:var(--ink3)}
+#caja-pedir-ui .cj-f > em{font-style:normal;font-size:11.5px;color:var(--ink3);min-height:15px}
+#caja-pedir-ui .cj-file{display:flex;flex-direction:column;gap:5px;margin-top:12px}
+#caja-pedir-ui .cj-sec > .cj-file:first-child{margin-top:0}
+#caja-pedir-ui .cj-file small{font-size:12px;color:var(--green);font-weight:700}
+#caja-pedir-ui .cj-saved{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--green-soft);border-radius:10px;padding:11px 13px;font-size:13px;color:var(--ink2)}
+#caja-pedir-ui .cj-saved .icon{color:var(--green);width:17px;height:17px}
+#caja-pedir-ui .cj-saved span{flex:1 1 200px}
+#caja-pedir-ui .cj-saved b{display:block;color:var(--ink);font-size:14px}
+#caja-pedir-ui .cj-err{display:flex;align-items:center;gap:8px;background:var(--red-soft);color:var(--red);border-radius:10px;padding:11px 13px;font-size:13px;font-weight:700}
+#caja-pedir-ui .cj-foot{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}
+#caja-pedir-ui .cj-foot .cj-mini{color:var(--amber);font-weight:700}
+#caja-pedir-ui .cj-foot .set-btn{height:44px;padding:0 22px;font-size:14px}
+#caja-pedir-ui .cj-done{border:1px solid var(--green);background:var(--green-soft);border-radius:14px;padding:26px 20px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;max-width:760px}
+#caja-pedir-ui .cj-done i{width:48px;height:48px;border-radius:50%;background:var(--green);color:#fff;display:grid;place-items:center}
+#caja-pedir-ui .cj-done i .icon{width:26px;height:26px;stroke-width:2.6}
+#caja-pedir-ui .cj-done b{font-size:19px;font-weight:800}
+#caja-pedir-ui .cj-done span{font-size:14px;color:var(--ink2)}
+#caja-pedir-ui .cj-done .cj-acts{margin-top:10px;justify-content:center}
+
+@media (max-width:760px){
+  #caja-ui .cj-row{grid-template-columns:minmax(0,1fr) auto}
+  #caja-ui .cj-row .cj-st{grid-column:1 / -1;grid-row:2}
+  #caja-ui .cj-row .cj-amt{grid-column:2;grid-row:1}
+  #caja-ui .cj-row .cj-acts{grid-column:1 / -1;justify-content:flex-start}
+  #caja-ui .cj-anular{justify-content:flex-start}
+  #caja-pedir-ui .cj-foot{justify-content:stretch}
+  #caja-pedir-ui .cj-foot .set-btn{flex:1}
+}

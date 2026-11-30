@@ -128,6 +128,9 @@
   <link rel="stylesheet" href="admin-puntos.css" />
   <link rel="stylesheet" href="admin-pines.css" />
   <link rel="stylesheet" href="admin-encuesta.css" />
+  <!-- Caja (0188): pedir pagos (jefe) y la app del perfil finanzas -->
+  <link rel="stylesheet" href="admin-caja.css" />
+  <link rel="stylesheet" href="finanzas.css" />
   <link rel="stylesheet" href="admin-inspecciones.css" />
   <link rel="stylesheet" href="admin-whatsapp.css" />
   <link rel="stylesheet" href="admin-conjuntos.css" />
@@ -292,6 +295,8 @@
         <div class="wstabs" id="adm-wstabs">
           <button data-ws="turnos" class="on"><svg class="icon"><use href="#i-shift"/></svg><span>Turnos</span></button>
           <button data-ws="rutas"><svg class="icon"><use href="#i-route"/></svg><span>Rutas</span></button>
+          <!-- Caja (0188). Nace oculto: lo muestra admin-caja.js solo con el interruptor CAJA. -->
+          <button data-ws="caja" id="adm-ws-caja" hidden><svg class="icon"><use href="#i-doc"/></svg><span>Caja</span></button>
         </div>
       </div>
       <nav class="snav" id="adm-snav"></nav>
@@ -1357,6 +1362,9 @@
       <section data-panel="pines" class="hidden"><div id="pines-ui" data-theme="light"></div></section>
       <!-- Encuesta de opinión (0183): resumen, respuestas e interruptor -->
       <section data-panel="encuesta" class="hidden"><div id="encuesta-ui" data-theme="light"></div></section>
+      <!-- Caja (0188): lo que hay por pagar y «Pedir un pago» -->
+      <section data-panel="caja" class="hidden"><div id="caja-ui" data-theme="light"></div></section>
+      <section data-panel="caja-pedir" class="hidden"><div id="caja-pedir-ui" data-theme="light"></div></section>
 
       <!-- ===================== RUTAS: CONSOLA (hub por capas) ===================== -->
       <section data-panel="consola" class="hidden">
@@ -1626,6 +1634,11 @@
     <div id="auxiliar-ui" data-theme="light"></div>
   </section>
 
+  <!-- Perfil finanzas (0187): pantalla propia, solo la Caja — la renderiza finanzas.js -->
+  <section id="finanzas-root" class="hidden">
+    <div id="finanzas-ui" data-theme="light"></div>
+  </section>
+
   <!-- Ruta del día del conductor (pantalla completa) — se abre al terminar el
        inicio de turno; la renderiza driver-rutas.js -->
   <div id="driver-ruta-root" class="hidden"></div>
@@ -1698,6 +1711,7 @@
   <script src="api-puntos.js"></script>
   <script src="api-pines.js"></script>
   <script src="api-encuesta.js"></script>
+  <script src="api-caja.js"></script>
   <!-- 0173: el chat del turno (jefes ↔ conductores en turno) -->
   <script src="api-chat-turno.js"></script>
   <script src="chat-turno.js"></script>
@@ -1758,6 +1772,8 @@
   <script src="admin-puntos.js"></script>
   <script src="admin-pines.js"></script>
   <script src="admin-encuesta.js"></script>
+  <script src="admin-caja.js"></script>
+  <script src="finanzas.js"></script>
   <script src="admin-acomodar.js"></script>
   <script src="admin-cadena.js"></script>
   <script src="admin-whatsapp.js"></script>
