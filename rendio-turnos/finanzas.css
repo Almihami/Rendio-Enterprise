@@ -1,0 +1,105 @@
+/* finanzas.css — La app del perfil «finanzas» (0187 + 0188, 29-nov-2026).
+   Todo scopeado a #finanzas-ui. Pensada para el celular (quien paga entra desde
+   ahí a adjuntar el pago); en una pantalla grande queda como una columna al
+   centro. Misma paleta del admin (la de Cuentas de cobro). Sin animaciones. */
+
+#finanzas-root{min-height:100vh;min-height:100dvh;background:#F4F3F0}
+#finanzas-ui{
+  --bg:#F8FAFC; --panel:#FFFFFF; --panel2:#F7F8FA; --ink:#211D18; --ink2:#6B6258; --ink3:#A39A8D;
+  --line:#E2E8F0; --line2:#CBD5E1;
+  --orange:#F26522; --orange-soft:#FCE4D6;
+  --green:#16936A; --green-soft:#E0F1E8;
+  --amber:#D98A12; --amber-soft:#FBEBCF;
+  --red:#DB4B3F; --red-soft:#FADFDC;
+  --blue:#2A6FDB; --blue-soft:#E2ECFB;
+  --font:"Hanken Grotesk",system-ui,sans-serif; --mono:"Space Mono",ui-monospace,monospace;
+  font-family:var(--font); color:var(--ink);
+}
+#finanzas-ui *{box-sizing:border-box}
+#finanzas-ui button{font-family:inherit;cursor:pointer}
+#finanzas-ui .icon{width:17px;height:17px;flex:0 0 auto;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;fill:none}
+
+#finanzas-ui .fz-app{max-width:520px;margin:0 auto;min-height:100vh;min-height:100dvh;background:var(--bg);display:flex;flex-direction:column;position:relative}
+#finanzas-ui .fz-body{flex:1;padding:6px 14px 96px;display:flex;flex-direction:column;gap:10px}
+#finanzas-ui .fz-body.in{padding:16px 14px 28px}
+
+/* Encabezado */
+#finanzas-ui .fz-top{display:flex;justify-content:space-between;align-items:center;padding:16px 16px 8px;padding-top:calc(16px + env(safe-area-inset-top))}
+#finanzas-ui .fz-top small{display:block;font-size:13.5px;font-weight:600;color:var(--ink2)}
+#finanzas-ui .fz-top b{display:block;font-size:24px;font-weight:800;letter-spacing:-.03em;line-height:1.1}
+#finanzas-ui .fz-top-r{display:flex;align-items:center;gap:8px}
+#finanzas-ui .fz-rol{font-size:11.5px;font-weight:800;background:var(--blue-soft);color:var(--blue);border-radius:999px;padding:4px 10px}
+#finanzas-ui .fz-ic{width:40px;height:40px;border-radius:12px;border:1px solid var(--line2);background:var(--panel);color:var(--ink2);display:grid;place-items:center}
+#finanzas-ui .fz-menu{position:absolute;right:14px;top:calc(62px + env(safe-area-inset-top));z-index:5;background:var(--panel);border:1px solid var(--line2);border-radius:14px;box-shadow:0 18px 34px -18px rgba(33,29,24,.5);overflow:hidden;min-width:200px}
+#finanzas-ui .fz-menu button{display:flex;align-items:center;gap:9px;width:100%;padding:13px 15px;border:0;border-bottom:1px solid var(--line);background:none;font-size:14.5px;font-weight:700;color:var(--ink);text-align:left}
+#finanzas-ui .fz-menu button:last-child{border-bottom:0}
+#finanzas-ui .fz-demo{margin:0 14px 4px;background:var(--amber-soft);color:#7A4D06;border-radius:10px;padding:8px 12px;font-size:12.5px;font-weight:700}
+
+/* Lista */
+#finanzas-ui .fz-total{background:var(--ink);color:#fff;border-radius:16px;padding:14px 16px;margin-bottom:2px}
+#finanzas-ui .fz-total span{display:block;font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;opacity:.65}
+#finanzas-ui .fz-total b{display:block;font-size:29px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-top:1px}
+#finanzas-ui .fz-total em{display:block;font-style:normal;font-size:13px;opacity:.8;margin-top:1px}
+#finanzas-ui .fz-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;text-align:left;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink)}
+#finanzas-ui .fz-card b{display:block;font-size:15.5px;font-weight:700;overflow-wrap:anywhere}
+#finanzas-ui .fz-card small{display:block;font-size:12.5px;color:var(--ink3);margin-top:2px;overflow-wrap:anywhere}
+#finanzas-ui .fz-card strong{font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+#finanzas-ui .fz-card.hoy{border-left:4px solid var(--red)}
+#finanzas-ui .fz-card.hoy small{color:var(--red);font-weight:700}
+#finanzas-ui .fz-card.ok strong{color:var(--green)}
+#finanzas-ui .fz-card .fz-sin{color:var(--ink3);font-weight:600}
+#finanzas-ui .fz-cap{font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3);margin:10px 2px 0}
+#finanzas-ui .fz-empty{border:1px dashed var(--line2);border-radius:14px;padding:30px 20px;text-align:center;color:var(--ink2);display:flex;flex-direction:column;align-items:center;gap:6px;font-size:14px;margin-top:8px}
+#finanzas-ui .fz-empty b{font-size:16px;color:var(--ink)}
+
+/* Detalle */
+#finanzas-ui .fz-back{display:inline-flex;align-items:center;gap:4px;border:0;background:none;padding:6px 6px 6px 0;font-size:14px;font-weight:700;color:var(--ink2);align-self:flex-start;padding-top:calc(6px + env(safe-area-inset-top))}
+#finanzas-ui h2{font-size:25px;font-weight:800;letter-spacing:-.03em;line-height:1.1;margin:0;overflow-wrap:anywhere}
+#finanzas-ui .fz-sub{font-size:14px;color:var(--ink2);margin:-4px 0 0}
+#finanzas-ui .fz-items,#finanzas-ui .fz-rows{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:2px 14px}
+#finanzas-ui .fz-items > div{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14.5px}
+#finanzas-ui .fz-items > div:last-child{border-bottom:0}
+#finanzas-ui .fz-items span{color:var(--ink2)}
+#finanzas-ui .fz-items small{display:block;font-size:12px;color:var(--ink3)}
+#finanzas-ui .fz-items b{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+#finanzas-ui .fz-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14.5px;min-height:46px}
+#finanzas-ui .fz-row:last-child{border-bottom:0}
+#finanzas-ui .fz-row > span{color:var(--ink2);flex:0 0 auto}
+#finanzas-ui .fz-row > b{flex:1;text-align:right;font-weight:700;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#finanzas-ui .fz-row input{flex:1;min-width:0;height:38px;border:1px solid var(--line2);border-radius:10px;padding:0 10px;font-family:inherit;font-size:14.5px;font-weight:600;color:var(--ink);background:var(--panel);text-align:right}
+#finanzas-ui .fz-row input:focus{outline:none;border-color:var(--orange)}
+#finanzas-ui .fz-copy{display:inline-flex;align-items:center;gap:5px;padding:7px 11px;border:1px solid var(--line2);border-radius:999px;background:var(--panel2);color:var(--blue);font-size:13px;font-weight:800;flex:0 0 auto}
+#finanzas-ui .fz-copy .icon{width:14px;height:14px}
+#finanzas-ui .fz-note{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:10px 13px;font-size:14px;color:var(--ink2)}
+#finanzas-ui .fz-warn{display:flex;gap:9px;align-items:flex-start;background:var(--amber-soft);border-radius:12px;padding:11px 13px;font-size:13.5px;color:#7A4D06;line-height:1.4}
+#finanzas-ui .fz-warn .icon{color:var(--amber);margin-top:1px}
+#finanzas-ui .fz-warn b{font-weight:800}
+#finanzas-ui .fz-link{display:inline-flex;align-items:center;gap:6px;border:0;background:none;padding:6px 0;font-size:14px;font-weight:800;color:var(--blue);align-self:flex-start}
+#finanzas-ui .fz-card .fz-link{padding:6px 0 0;font-size:13px}
+#finanzas-ui .fz-quien{font-size:12.5px;color:var(--ink3);margin:0}
+#finanzas-ui .fz-gran{display:flex;justify-content:space-between;align-items:baseline;padding:4px 3px 0}
+#finanzas-ui .fz-gran span{font-size:14px;font-weight:700;color:var(--ink2)}
+#finanzas-ui .fz-gran b{font-size:28px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+
+/* Botones */
+#finanzas-ui .fz-btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;padding:0 16px;border-radius:14px;border:0;background:var(--orange);color:#fff;font-size:16px;font-weight:800;box-shadow:0 12px 24px -10px rgba(242,101,34,.6);width:100%}
+#finanzas-ui .fz-btn:disabled{background:#E9E4DB;color:#A39A8D;box-shadow:none;cursor:not-allowed}
+#finanzas-ui .fz-btn.ghost{background:var(--panel);color:var(--ink);border:1px solid var(--line2);box-shadow:none;min-height:46px;font-size:14.5px;font-weight:700}
+#finanzas-ui .fz-empty .fz-btn{width:auto;margin-top:8px}
+#finanzas-ui .fz-duo{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+
+/* Comprobante */
+#finanzas-ui .fz-foto{min-height:170px;border-radius:14px;border:1.5px dashed var(--line2);background:var(--panel2);display:grid;place-items:center;font-size:14px;color:var(--ink3);font-weight:600;position:relative;overflow:hidden;text-align:center;padding:10px}
+#finanzas-ui .fz-foto.has{border:1px solid var(--line);background:var(--panel)}
+#finanzas-ui .fz-foto img{display:block;max-width:100%;max-height:300px;object-fit:contain;border-radius:8px}
+#finanzas-ui .fz-foto span{display:inline-flex;align-items:center;gap:7px;overflow-wrap:anywhere}
+#finanzas-ui .fz-foto i{position:absolute;right:9px;top:9px;width:28px;height:28px;border-radius:50%;background:var(--green);color:#fff;display:grid;place-items:center}
+#finanzas-ui .fz-chk{display:flex;align-items:center;gap:9px;font-size:14px;font-weight:600;color:var(--ink2)}
+#finanzas-ui .fz-chk input{width:20px;height:20px;accent-color:var(--orange)}
+
+/* Pestañas de abajo */
+#finanzas-ui .fz-tabs{position:fixed;left:50%;transform:translateX(-50%);bottom:0;width:100%;max-width:520px;display:grid;grid-template-columns:1fr 1fr;background:var(--panel);border-top:1px solid var(--line);padding:8px 8px calc(10px + env(safe-area-inset-bottom));z-index:4}
+#finanzas-ui .fz-tabs button{display:flex;flex-direction:column;align-items:center;gap:2px;border:0;background:none;font-size:12px;font-weight:700;color:var(--ink3);padding:4px;position:relative}
+#finanzas-ui .fz-tabs .icon{width:22px;height:22px}
+#finanzas-ui .fz-tabs button.on{color:var(--orange)}
+#finanzas-ui .fz-tabs i{position:absolute;top:0;left:calc(50% + 8px);font-style:normal;font-family:var(--mono);font-size:10.5px;font-weight:700;background:var(--orange);color:#fff;border-radius:999px;padding:1px 6px;min-width:18px;text-align:center}

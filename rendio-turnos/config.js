@@ -14,4 +14,8 @@ window.RENDIO_CONFIG = {
   // botón a APP_TRIPULANTES_LINK. Conductores y jefes siguen igual.
   APP_TRIPULANTES_PAUSADA: false,
   APP_TRIPULANTES_LINK: 'https://near.tl/sm/utPnvBNfR',
+  // 30-nov-2026 · Caja (0187 + 0188, aplicadas en producción ese día): el espacio
+  // «Caja» del jefe con su Tablero, el valor en la hoja de delegar y la cuenta de
+  // Finanzas en Personal. En false lo esconde todo sin tocar la base.
+  CAJA: true,
 };

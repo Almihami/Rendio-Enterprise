@@ -1166,6 +1166,8 @@
             titulo: 'Delegar a…',
             sub: `Vuelta de las ${esc(hora)}${quienes ? ' · ' + esc(quienes) : ''}${tomada ? ` · ${esc(tomada)} la había tomado: se le avisa que ya no la hace` : ''} · se le avisa a cada tripulante quién lo recoge y su número`,
             actual: dn ? { name: dn, phone: dp } : null,
+            // Caja (0188): de qué vuelta es el valor que se pone en la hoja.
+            caja: { day: diaActual(), ref: 'ra:' + id, label: 'Vuelta de las ' + hora },
             publicar: async (name, phone) => {
               const r = await Api.delegateRoute(id, name, phone);
               say(r && r.unchanged ? `La vuelta de las ${hora} ya estaba con ${name}.` : `Vuelta de las ${hora} delegada a ${name}${r && r.notified ? ` · avisamos a ${r.notified} ${r.notified === 1 ? 'tripulante' : 'tripulantes'}` : ''}.`);

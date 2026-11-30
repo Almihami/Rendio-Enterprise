@@ -66,7 +66,7 @@
     const isLocal = ['127.0.0.1', 'localhost'].includes(location.hostname);
     if (isLocal && location.hash.startsWith('#preview-')) {
       const role = location.hash.replace('#preview-', '');
-      const demo = { admin: 'Admin Demo', auxiliar: 'María Gómez', driver: 'Conductor Demo' };
+      const demo = { admin: 'Admin Demo', auxiliar: 'María Gómez', driver: 'Conductor Demo', finanzas: 'Sofía Demo' };
       if (demo[role]) {
         state.profile = { role, full_name: demo[role], id: 'preview-' + role };
         dismissSplash();
@@ -138,6 +138,7 @@
 
   function checkWeekDrift() {
     if (!state.profile) return;
+    if (state.profile.role === 'finanzas') return;   // 0187: no tiene semana ni turnos
     if (state.currentWeek !== lastAutoWeek) return; // el usuario eligió otra
     const expected = Scheduler.defaultWeekISO(new Date());
     if (expected === state.currentWeek) return;
@@ -377,6 +378,23 @@
   async function enterApp() {
     $('#screen-login').classList.add('hidden');
     $('#app-shell').classList.remove('hidden');
+
+    // Finanzas (0187): pantalla propia y SOLO la Caja. Va antes de todo lo demás a
+    // propósito: este perfil no carga ajustes, reglas, turnos ni rutas. Sin esta
+    // rama, un perfil que no es jefe ni tripulante cae en el shell de conductor
+    // (el `else` de más abajo).
+    if (state.profile.role === 'finanzas') {
+      $('#app-shell').classList.add('hidden');
+      document.getElementById('auxiliar-root')?.classList.add('hidden');
+      document.getElementById('finanzas-root')?.classList.remove('hidden');
+      if (window.Finanzas) window.Finanzas.init(state.profile);
+      else {
+        const fu = document.getElementById('finanzas-ui');
+        if (fu) fu.textContent = 'Tu módulo todavía no está en esta versión de la app. Ciérrala y vuelve a abrirla.';
+      }
+      return;
+    }
+
     $('#role-label').textContent = state.profile.role === 'admin' ? 'Administrador' : 'Conductor';
     $('#role-label-mobile').textContent = state.profile.role === 'admin' ? 'Admin' : 'Conductor';
 
@@ -524,6 +542,9 @@
     if (name === 'encuesta') { if (typeof window.renderEncuesta === 'function') window.renderEncuesta(); }
     if (name === 'pines') { if (typeof window.renderPines === 'function') window.renderPines(); }
     else if (typeof window.stopPinesTimer === 'function') window.stopPinesTimer();
+    // Caja (0188): «Por pagar» y «Pedir pago» los pinta el mismo módulo.
+    if (name === 'caja' || name === 'caja-pedir') { if (typeof window.renderCaja === 'function') window.renderCaja(name); }
+    else if (typeof window.stopCajaTimer === 'function') window.stopCajaTimer();
     // Vuelos (0118 + 0122): su mapa se mueve cada 20 s; al salir se frena.
     if (name === 'vuelos') { if (typeof window.renderVuelos === 'function') window.renderVuelos(); }
     else if (typeof window.stopVuelosTimer === 'function') window.stopVuelosTimer();

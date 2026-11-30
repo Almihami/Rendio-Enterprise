@@ -891,7 +891,11 @@
     const password = $('#new-driver-password').value;
     const priority = parseInt($('#new-driver-priority').value, 10) || 1;
     const canCoord = $('#new-driver-can-coord').checked;
-    const asAdmin = ($('#new-driver-role')?.value || 'driver') === 'admin';
+    const rolNuevo = $('#new-driver-role')?.value || 'driver';
+    const asAdmin = rolNuevo === 'admin';
+    // 0187: «Finanzas» solo aparece en la lista con el interruptor CAJA encendido
+    // (la opción la agrega admin-caja.js).
+    const asFinanzas = rolNuevo === 'finanzas';
     // Opcional, pero sin él el botón de llamar de la app queda muerto.
     const phone = ($('#new-driver-phone')?.value || '').trim().replace(/[^\d+]/g, '');
 
@@ -914,17 +918,38 @@
     try {
       // Jefe: la cuenta nace como conductor y se promueve enseguida (usuarios.js).
       // Si la promoción falla, queda de conductor y se dice.
-      const { promoteError } = await usrCrearCuenta({
-        name, email, phone, password, role: asAdmin ? 'admin' : 'driver',
-        priority, canCoord,
+      const { created, promoteError } = await usrCrearCuenta({
+        name, email, phone, password, role: asAdmin ? 'admin' : asFinanzas ? 'finanzas' : 'driver',
+        // Finanzas no coordina turnos, y entra por primera vez cambiando la clave.
+        priority, canCoord: asFinanzas ? false : canCoord, forceChange: asFinanzas,
       });
-      if (promoteError) toast(`Se creó como conductor, pero no se pudo hacer administrador: ${promoteError.message}`);
+      if (promoteError) toast(`Se creó como conductor, pero no se pudo ${asFinanzas ? 'pasar a Finanzas' : 'hacer administrador'}: ${promoteError.message}`);
       // Refresca la lista de conductores en memoria para que aparezca al instante.
       state.drivers = await Api.listDrivers();
       // Mensaje copiable con las credenciales.
       const credLine = `${email} / ${password}`;
       setState(`✓ Creado. Credenciales: ${credLine}`, 'ok');
-      toast(`Conductor "${name}" creado. Pásale: ${credLine}`);
+      if (asFinanzas && promoteError && created && created.id) {
+        // La cuenta quedó de conductor. Se deja ESCRITO (el aviso dura poco) y con
+        // un botón para reintentar la conversión sin tener que crear otra cuenta.
+        setState(`✗ ${name} quedó como CONDUCTOR, no como Finanzas (${promoteError.message}). Credenciales: ${credLine} `, 'err');
+        const rb = document.createElement('button');
+        rb.type = 'button'; rb.className = 'set-btn ghost'; rb.textContent = 'Reintentar pasar a Finanzas';
+        rb.addEventListener('click', async () => {
+          rb.disabled = true;
+          try {
+            await window.ApiCaja.setFinanzas(created.id);
+            state.drivers = await Api.listDrivers();
+            setState(`✓ ${name} ya es de Finanzas. Credenciales: ${credLine}`, 'ok');
+            if (state.activeTab === 'workers') await renderWorkers();
+          } catch (e2) { rb.disabled = false; toast(`No se pudo: ${e2.message}`); }
+        });
+        stateEl.appendChild(rb);
+      } else {
+        toast(asFinanzas
+          ? `Cuenta de Finanzas de "${name}" creada. Pásale: ${credLine}`
+          : `Conductor "${name}" creado. Pásale: ${credLine}`);
+      }
       // Limpia el form (deja el toast/cred visible).
       $('#new-driver-name').value = '';
       $('#new-driver-email').value = '';

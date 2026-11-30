@@ -2971,6 +2971,10 @@
       + (act.phone && dig(act.phone) === dig(c.phone) ? '<span class="st st--ok">Hoy</span>' : '') + `<small>${esc(c.phone)}</small></button>`
       + (puedeQuitar ? `<button class="rv2-btn rv2-btn--sm" data-dquitar="${i}" aria-label="${esc('Quitar a ' + c.name + ' de los conductores de confianza')}">Quitar</button>` : '') + '</div>';
     const hay = !!(lista && lista.length);
+    // Caja (0188, 29-nov-2026): con el interruptor CAJA encendido y si quien abre la
+    // hoja dice de qué vuelta se trata (opts.caja), aparece «Valor a pagar». Apagado,
+    // la hoja queda idéntica a como estaba.
+    const cj = opts.caja && window.ApiCaja && typeof window.ApiCaja.on === 'function' && window.ApiCaja.on() ? opts.caja : null;
     openSheet(sheetHead(opts.titulo, opts.sub || '')
       + '<div class="rv2-sh-body"><div id="rv2-dlg" role="radiogroup" aria-label="A quién se delega" style="display:flex;flex-direction:column;gap:8px">'
       + (hay ? '<h3 class="rv2-cap">Conductores de confianza</h3>' + lista.map(fila).join('') : '')
@@ -2982,6 +2986,9 @@
       + (lista !== null ? '<label class="rv2-dlg-save"><input type="checkbox" id="rv2-dlg-g"> Guardarlo en mis conductores de confianza</label>' : '')
       + '</div>'
       + (lista === null ? '<p class="rv2-impact">La libreta todavía no está en esta base: escribe nombre y teléfono.</p>' : '')
+      + (cj ? '<h3 class="rv2-cap" style="margin-top:6px">Valor a pagar</h3>'
+        + '<input id="rv2-dlg-v" class="rv2-inp" type="text" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="40000" aria-label="Valor a pagar por esta vuelta">'
+        + '<small style="font-size:12px;line-height:1.45;color:var(--ink3)">Con el valor, el pago le queda pedido a finanzas a nombre de esta persona. Sin valor, la delegada sale avisada en Caja hasta que se lo pongas.</small>' : '')
       + '<p class="rv2-impact" id="rv2-dlg-msg" hidden></p></div></div>'
       + '<div class="rv2-sh-foot"><button class="rv2-btn" data-act="sclose">Cancelar</button>'
       + `<button class="rv2-btn rv2-btn--cta" id="rv2-dlg-ok" disabled>${opts.publicar ? 'Delegar y avisar' : 'Delegar en el tablero'}</button></div>`);
@@ -3028,15 +3035,40 @@
         }
       } catch (_) { /* la vuelta ya quedó delegada; la libreta es lo de menos */ }
     };
+    // Caja (0188): el valor va como un pedido de pago APARTE y DESPUÉS de delegar.
+    // No se guarda en la vuelta, porque esa fila se borra y se crea otra cuando se
+    // vuelve a publicar. Si pedir el pago falla, la vuelta ya quedó delegada: se
+    // avisa y no se deshace nada (y el control de Caja la deja a la vista).
+    const vi = cj ? $('#rv2-dlg-v') : null;
+    if (vi) vi.addEventListener('input', () => { const d = vi.value.replace(/\D/g, ''); if (d !== vi.value) vi.value = d; });
+    const pedirPago = async (v, monto) => {
+      if (!cj || !(monto > 0)) return;
+      try {
+        const r = await window.ApiCaja.requestDelegation({ name: v.name, phone: v.phone, amount: monto, day: cj.day, ref: cj.ref, label: cj.label });
+        toast(`Pago ${r && r.created === false ? 'actualizado' : 'pedido'} a finanzas: ${window.ApiCaja.money(monto)} a ${v.name}`);
+      } catch (e) {
+        toast('La vuelta quedó delegada, pero NO se pudo pedir el pago (' + ((e && e.message) || 'error') + '). Pídelo en Caja › Pedir pago.', false, 9000);
+      }
+    };
     okb.addEventListener('click', async () => {
       if (!valido()) return;
       const v = valor();
+      const monto = vi ? Number(vi.value.replace(/\D/g, '')) : 0;   // se lee antes de cerrar la hoja
       if (opts.publicar) {
         okb.disabled = true; okb.textContent = 'Delegando…';
-        try { await opts.publicar(v.name, v.phone); await libreta(v); closeSheet(); }
+        try { await opts.publicar(v.name, v.phone); await libreta(v); closeSheet(); pedirPago(v, monto); }
         catch (e) { msg.hidden = false; msg.textContent = 'No se pudo delegar: ' + ((e && e.message) || 'error') + '. No cambió nada.'; okb.disabled = false; okb.textContent = 'Delegar y avisar'; }
-      } else { await libreta(v); closeSheet(); if (opts.tablero) opts.tablero(v.name, v.phone); }
+      } else { await libreta(v); closeSheet(); if (opts.tablero) opts.tablero(v.name, v.phone); pedirPago(v, monto); }
     });
+  }
+  // Caja (0188): con qué se reconoce esta vuelta al pedir su pago. Publicada, por
+  // su fila («ra:<id>»); en borrador, por día, carro y minuto de salida. Delegarla
+  // otra vez con la misma clave actualiza el pedido en vez de duplicarlo. El día
+  // es el del arranque: una vuelta de la madrugada siguiente cuenta en su día.
+  function cajaDeLaVuelta(lane, r) {
+    const dia0 = rt.day || ui.dia; const m = Math.round(inicioDe(r).at || 0);
+    const day = dia0 && m >= 1440 ? sumarDias(dia0, Math.floor(m / 1440)) : dia0;
+    return { day, ref: lane.raId ? 'ra:' + lane.raId : `${dia0}|${r.vehicle}|${m}`, label: `${TYPE[r.type] || 'Vuelta'} de las ${hhmm(m)}` };
   }
   // La vuelta del tablero: publicando (vuelta ya publicada) o solo en el tablero.
   function delegarVuelta(laneId, publicando) {
@@ -3048,6 +3080,7 @@
       actual: lane.deleg ? { name: lane.delegName || '', phone: lane.delegPhone || '' } : null,
       publicar: publicando ? (name, phone) => publicarVuelta(laneId, '__deleg', { name, phone }, true) : null,
       tablero: publicando ? null : (name, phone) => { setVueltaDriver(laneId, '__deleg', false, { name, phone }); },
+      caja: cajaDeLaVuelta(lane, r),
     });
   }
   // 0129: «Guardar y publicar» desde la hoja de la vuelta. Cambia SOLO esa fila en

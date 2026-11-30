@@ -267,6 +267,15 @@
     if (role === 'admin' && created && created.id) {
       try { await Api.adminSetRole(created.id, 'admin'); } catch (e) { promoteError = e; }
     }
+    // Finanzas (0187 + 0188, 29-nov-2026): igual que un jefe, nace como conductor
+    // y se convierte en el mismo paso (admin_set_finanzas le quita la ficha de
+    // conductor). Si falla, queda de conductor y se devuelve el error para decirlo.
+    if (role === 'finanzas' && created && created.id) {
+      try {
+        if (!window.ApiCaja || !window.ApiCaja.setFinanzas) throw new Error('falta el módulo de Caja en esta versión');
+        await window.ApiCaja.setFinanzas(created.id);
+      } catch (e) { promoteError = e; }
+    }
     if (forceChange && created && created.id) {
       try { await Api.adminSetPassword(created.id, password, true); } catch (e) { forceError = e; }
     }

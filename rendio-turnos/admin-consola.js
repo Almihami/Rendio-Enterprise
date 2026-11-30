@@ -98,6 +98,23 @@
           { id: 'conjuntos', name: 'Conjuntos', icon: 'i-pin', desc: 'Los puntos de recogida del catálogo: agregar con pin en el mapa, renombrar, mover el pin de la portería y desactivar.', tab: 'conjuntos' },
         ] },
       ]
+    },
+    // Caja (0188, 29-nov-2026). El espacio solo se ve con el interruptor CAJA
+    // encendido: su botón nace oculto en index.html y lo muestra admin-caja.js.
+    caja: {
+      label: 'Caja', tag: 'caja',
+      sub: 'Los pagos de la empresa en un solo lugar: se piden aquí, finanzas los paga y deja el comprobante. Nada se pide por el grupo.',
+      groups: [
+        { id: 'pagos', name: 'Pagos', icon: 'g-review', desc: 'Pedir y hacer seguimiento', items: [
+          { id: 'porpagar', name: 'Por pagar', icon: 'i-doc', desc: 'Lo pendiente, lo pagado con su comprobante, lo anulado y el control de las delegadas sin valor.', star: true, tab: 'caja', need: 'renderCaja' },
+          { id: 'pedir', name: 'Pedir pago', icon: 'm-solic', desc: 'Un arreglo, un repuesto, un adelanto u otro pago: a quién, cuánto y a qué cuenta. Le llega a finanzas.', tab: 'caja-pedir', need: 'renderCaja' },
+        ] },
+        { id: 'data', name: 'Análisis', icon: 'g-data', desc: 'Reportes', items: [
+          { id: 'tablero', name: 'Tablero', icon: 'm-metricas', desc: 'Cuánto entra, cuánto cuesta operar y en qué se va.', soon: 'build', need: 'renderCaja' },
+          { id: 'libro', name: 'Libro del mes', icon: 'm-balance', desc: 'Todos los movimientos del mes con su soporte, para descargar en Excel.', soon: 'build', need: 'renderCaja' },
+          { id: 'banco', name: 'Banco', icon: 'i-shield', desc: 'Cruce del extracto del banco contra lo registrado.', soon: 'build', need: 'renderCaja' },
+        ] },
+      ]
     }
   };
   let cnWs = 'turnos';
