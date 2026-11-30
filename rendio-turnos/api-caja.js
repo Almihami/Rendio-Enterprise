@@ -288,7 +288,8 @@
       leerTodo(() => sb.from('payout_requests').select(PAGO).eq('kind', 'delegation').neq('status', 'cancelled').gte('service_date', m1).lte('service_date', d2)),
       leerTodo(() => sb.from('shifts').select('vehicle_id, opening_km, closing_km').eq('status', 'closed').gte('end_at', m1 + BOGOTA).lt('end_at', t2)),
       leerTodo(() => sb.from('billing_statements').select('status, amount_cop, discount_cop').gte('period_start', m1).lte('period_start', d2)),
-      leerTodo(() => sb.from('vehicles').select('id, internal_code, license_plate').is('deleted_at', null)),
+      // Con los retirados: un carro que ya no está también gastó en meses pasados.
+      leerTodo(() => sb.from('vehicles').select('id, internal_code, license_plate, deleted_at')),
     ]);
     const pago = (r) => ({ kind: r.kind, kindNote: r.kind_note || '', amount: Number(r.amount_cop) || 0, paidOn: r.paid_on || '',
       serviceDate: r.service_date || '', proof: !!r.proof_path, vehicle: r.vehicle_id || null,
@@ -299,7 +300,7 @@
       paid: pagados.map(pago), pending: pendientes.map(pago), deleg: delegadas.map(pago),
       shifts: turnos.map((r) => ({ vehicle: r.vehicle_id || null, km: r.closing_km != null && r.opening_km != null ? r.closing_km - r.opening_km : null })),
       statements: cuentas.map((r) => ({ status: r.status, amount: Math.max(0, (Number(r.amount_cop) || 0) - (Number(r.discount_cop) || 0)) })),
-      vehicles: carros.map((r) => ({ id: r.id, code: r.internal_code || '', plate: r.license_plate || '' })),
+      vehicles: carros.map((r) => ({ id: r.id, code: r.internal_code || '', plate: r.license_plate || '', retired: !!r.deleted_at })),
     };
   }
 

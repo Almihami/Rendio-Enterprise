@@ -12,7 +12,7 @@
 #caja-ui,#caja-pedir-ui{font-family:var(--font);color:var(--ink)}
 #caja-ui *,#caja-pedir-ui *{box-sizing:border-box}
 :is(#caja-ui,#caja-pedir-ui) .icon{width:15px;height:15px;flex:0 0 auto;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none}
-:is(#caja-ui,#caja-pedir-ui) .cj-wrap{max-width:1040px}
+:is(#caja-ui,#caja-pedir-ui) .cj-wrap{max-width:none}
 
 :is(#caja-ui,#caja-pedir-ui) .sh-phead{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:16px}
 :is(#caja-ui,#caja-pedir-ui) .sh-phead h1{font-size:26px;font-weight:800;letter-spacing:-.03em;line-height:1;display:flex;align-items:center;gap:11px;color:var(--ink);margin:0}
@@ -119,4 +119,15 @@
   #caja-ui .cj-anular{justify-content:flex-start}
   #caja-pedir-ui .cj-foot{justify-content:stretch}
   #caja-pedir-ui .cj-foot .set-btn{flex:1}
+}
+
+/* Pantalla ancha: el formulario usa las dos mitades en vez de dejar media pantalla vacía.
+   Izquierda: qué es, a quién y cuánto, y la cotización. Derecha: a dónde se le paga. */
+@media (min-width:1500px){
+  #caja-pedir-ui .cj-form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);max-width:none;align-items:start}
+  #caja-pedir-ui .cj-form > .cj-sec:nth-child(1){grid-column:1;grid-row:1}
+  #caja-pedir-ui .cj-form > .cj-sec:nth-child(2){grid-column:1;grid-row:2}
+  #caja-pedir-ui .cj-form > .cj-sec:nth-child(3){grid-column:2;grid-row:1 / span 3}
+  #caja-pedir-ui .cj-form > .cj-sec:nth-child(4){grid-column:1;grid-row:3}
+  #caja-pedir-ui .cj-form > .cj-foot{grid-column:1 / -1}
 }
