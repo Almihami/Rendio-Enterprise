@@ -8,7 +8,7 @@
 //
 // Contrato: window.ApiCaja = { on(), overview(), form(), request(o),
 //   requestDelegation(o), cancel(id, motivo), markPaid(o), delegationsCheck(desde,
-//   hasta), setFinanzas(id), financeAccounts(), upload(file, carpeta), signedUrl(path, seg),
+//   hasta), dashboardRows(mesDesde, mesHasta), setFinanzas(id), financeAccounts(), upload(file, carpeta), signedUrl(path, seg),
 //   money(n), fmtDay(iso), fmtDayLong(iso), todayISO(), KINDS, METHODS,
 //   kindLabel(r), methodLabel(m) }.
 //
@@ -254,7 +254,56 @@
     return data && data.signedUrl;
   }
 
-  window.ApiCaja = { on, overview, form, request, requestDelegation, cancel, markPaid, delegationsCheck,
+  // ── Tablero (solo el jefe) ────────────────────────────────────────────────
+  // Lo ya registrado, crudo, entre dos meses («AAAA-MM»). NO crea nada en la base:
+  // lee con los permisos de siempre del jefe (cobros, tanqueos, turnos, carros) y
+  // los pedidos de pago de la Caja. PostgREST corta en 1000 filas, así que cada
+  // lectura se trae por páginas. Devuelve null sin sesión.
+  async function leerTodo(armar) {
+    const out = [];
+    for (let desde = 0; desde < 20000; desde += 1000) {
+      const { data, error } = await armar().order('id').range(desde, desde + 999);
+      if (error) { if (isMissing(error)) return out; throw toError(error); }
+      out.push(...(data || []));
+      if (!data || data.length < 1000) break;
+    }
+    return out;
+  }
+  const BOGOTA = 'T00:00:00-05:00';
+  async function dashboardRows(ymDesde, ymHasta) {
+    if (!(await hasSession())) return null;
+    const sb = client();
+    const [y, m] = String(ymHasta).split('-').map(Number);
+    const sig = new Date(Date.UTC(y, m, 1));                       // primer día del mes siguiente
+    const d1 = ymDesde + '-01';
+    const d2 = ymHasta + '-' + String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0');
+    const m1 = ymHasta + '-01';
+    const t2 = sig.getUTCFullYear() + '-' + String(sig.getUTCMonth() + 1).padStart(2, '0') + '-01' + BOGOTA;
+    const PAGO = 'kind, kind_note, amount_cop, status, paid_on, service_date, proof_path, vehicle_id, pay_to, requested_at';
+    const [pagos, tanqueos, pagados, pendientes, delegadas, turnos, cuentas, carros] = await Promise.all([
+      leerTodo(() => sb.from('billing_payments').select('amount_cop, paid_on').gte('paid_on', d1).lte('paid_on', d2)),
+      leerTodo(() => sb.from('fuel_receipts').select('amount_cop, created_at, vehicle_id').gte('created_at', d1 + BOGOTA).lt('created_at', t2)),
+      leerTodo(() => sb.from('payout_requests').select(PAGO).eq('status', 'paid').gte('paid_on', d1).lte('paid_on', d2)),
+      leerTodo(() => sb.from('payout_requests').select(PAGO).eq('status', 'pending')),
+      leerTodo(() => sb.from('payout_requests').select(PAGO).eq('kind', 'delegation').neq('status', 'cancelled').gte('service_date', m1).lte('service_date', d2)),
+      leerTodo(() => sb.from('shifts').select('vehicle_id, opening_km, closing_km').eq('status', 'closed').gte('end_at', m1 + BOGOTA).lt('end_at', t2)),
+      leerTodo(() => sb.from('billing_statements').select('status, amount_cop, discount_cop').gte('period_start', m1).lte('period_start', d2)),
+      leerTodo(() => sb.from('vehicles').select('id, internal_code, license_plate').is('deleted_at', null)),
+    ]);
+    const pago = (r) => ({ kind: r.kind, kindNote: r.kind_note || '', amount: Number(r.amount_cop) || 0, paidOn: r.paid_on || '',
+      serviceDate: r.service_date || '', proof: !!r.proof_path, vehicle: r.vehicle_id || null,
+      name: (r.pay_to && r.pay_to.name) || '', requestedDay: dayOf(r.requested_at) });
+    return {
+      payments: pagos.map((r) => ({ amount: Number(r.amount_cop) || 0, day: r.paid_on || '' })),
+      fuel: tanqueos.map((r) => ({ amount: Number(r.amount_cop) || 0, day: dayOf(r.created_at), vehicle: r.vehicle_id || null })),
+      paid: pagados.map(pago), pending: pendientes.map(pago), deleg: delegadas.map(pago),
+      shifts: turnos.map((r) => ({ vehicle: r.vehicle_id || null, km: r.closing_km != null && r.opening_km != null ? r.closing_km - r.opening_km : null })),
+      statements: cuentas.map((r) => ({ status: r.status, amount: Math.max(0, (Number(r.amount_cop) || 0) - (Number(r.discount_cop) || 0)) })),
+      vehicles: carros.map((r) => ({ id: r.id, code: r.internal_code || '', plate: r.license_plate || '' })),
+    };
+  }
+
+  window.ApiCaja = { on, overview, form, request, requestDelegation, cancel, markPaid, delegationsCheck, dashboardRows,
     setFinanzas, financeAccounts, upload, signedUrl, fileInfo, money, fmtDay, fmtDayLong, todayISO, dayOf, timeOf,
     KINDS, METHODS, kindLabel, methodLabel };
 })();

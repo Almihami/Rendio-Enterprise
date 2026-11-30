@@ -1,0 +1,109 @@
+/* admin-caja-tablero.css — Admin › Caja › Tablero (30-nov-2026).
+   Scopeado a #caja-tablero-ui. Usa la paleta del admin (.admin-shell). Las dos
+   series de la gráfica (entra / sale) tienen sus propios colores, validados para
+   daltonismo sobre fondo blanco; los estados del cobro usan los colores de estado
+   del admin y siempre van con su nombre al lado. Sin animaciones. */
+
+#caja-tablero-ui{font-family:var(--font);color:var(--ink);--tb-in:#2a78d6;--tb-out:#eb6834;--tb-bar:#2a78d6;--tb-grid:#eef0f3}
+#caja-tablero-ui *{box-sizing:border-box}
+#caja-tablero-ui .tb-wrap{max-width:1100px}
+#caja-tablero-ui .icon{width:15px;height:15px;flex:0 0 auto;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none}
+
+/* Cabecera y mes */
+#caja-tablero-ui .tb-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:16px}
+#caja-tablero-ui .tb-head h1{font-size:26px;font-weight:800;letter-spacing:-.03em;line-height:1;margin:0}
+#caja-tablero-ui .tb-head p{font-size:13px;color:var(--ink2);margin:8px 0 0;line-height:1.5;max-width:620px}
+#caja-tablero-ui .tb-mes{display:flex;align-items:center;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:4px}
+#caja-tablero-ui .tb-mes b{font-size:14px;font-weight:800;min-width:132px;text-align:center;text-transform:capitalize}
+#caja-tablero-ui .tb-mes button{width:34px;height:34px;border-radius:9px;border:0;background:transparent;color:var(--ink);font-size:18px;line-height:1;cursor:pointer;font-family:var(--font)}
+#caja-tablero-ui .tb-mes button:hover:not(:disabled){background:var(--panel2,#f4f5f7)}
+#caja-tablero-ui .tb-mes button:disabled{color:var(--ink3);cursor:default}
+#caja-tablero-ui .tb-muestra{background:var(--amber-soft);color:var(--amber);border-radius:10px;padding:8px 12px;font-size:12.5px;font-weight:700;margin-bottom:12px}
+
+/* Cifras de arriba */
+#caja-tablero-ui .tb-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+#caja-tablero-ui .tb-kpi{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;min-width:0}
+#caja-tablero-ui .tb-kpi span{display:block;font-size:12px;font-weight:700;color:var(--ink2)}
+#caja-tablero-ui .tb-kpi b{display:block;font-size:26px;font-weight:800;letter-spacing:-.03em;line-height:1.15;margin-top:6px;white-space:nowrap}
+#caja-tablero-ui .tb-kpi em{display:block;font-style:normal;font-size:12px;color:var(--ink2);margin-top:5px;line-height:1.4}
+#caja-tablero-ui .tb-kpi em i{font-style:normal;font-weight:800}
+#caja-tablero-ui .tb-kpi em i.bien{color:var(--green)}
+#caja-tablero-ui .tb-kpi em i.mal{color:var(--red)}
+
+/* Tarjetas */
+#caja-tablero-ui .tb-grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:12px;margin-bottom:12px;align-items:start}
+#caja-tablero-ui .tb-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;min-width:0}
+#caja-tablero-ui .tb-card h2{font-size:15px;font-weight:800;letter-spacing:-.01em;margin:0}
+#caja-tablero-ui .tb-card .tb-sub{font-size:12.5px;color:var(--ink2);margin:4px 0 14px;line-height:1.45}
+#caja-tablero-ui .tb-ch{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+#caja-tablero-ui .tb-link{border:0;background:none;padding:0;color:var(--ink2);font-family:var(--font);font-size:12px;font-weight:700;text-decoration:underline;cursor:pointer;white-space:nowrap}
+#caja-tablero-ui .tb-vacio{font-size:13px;color:var(--ink3);padding:10px 0}
+
+/* Entra frente a sale: columnas agrupadas por mes, un solo eje */
+#caja-tablero-ui .tb-ley{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--ink2);margin-bottom:10px}
+#caja-tablero-ui .tb-ley span{display:inline-flex;align-items:center;gap:6px}
+#caja-tablero-ui .tb-ley i{width:10px;height:10px;border-radius:3px;display:inline-block}
+#caja-tablero-ui .tb-plot{position:relative;display:flex;gap:8px}
+#caja-tablero-ui .tb-eje{display:flex;flex-direction:column;justify-content:space-between;height:180px;font-size:11px;color:var(--ink3);font-variant-numeric:tabular-nums;text-align:right;min-width:44px}
+#caja-tablero-ui .tb-cols{position:relative;flex:1;min-width:0}
+#caja-tablero-ui .tb-lineas{position:absolute;left:0;right:0;top:0;height:180px;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none}
+#caja-tablero-ui .tb-lineas i{display:block;height:1px;background:var(--tb-grid)}
+#caja-tablero-ui .tb-lineas i:last-child{background:var(--line)}
+#caja-tablero-ui .tb-meses{position:relative;display:flex}
+#caja-tablero-ui .tb-m{flex:1;min-width:0;border:0;background:none;padding:0;font-family:var(--font);cursor:default;border-radius:8px}
+#caja-tablero-ui .tb-m:hover,#caja-tablero-ui .tb-m:focus-visible{background:rgba(33,29,24,.045);outline:0}
+#caja-tablero-ui .tb-m .tb-par{height:180px;display:flex;align-items:flex-end;justify-content:center;gap:2px}
+#caja-tablero-ui .tb-m .tb-par i{display:block;width:18px;max-width:38%;border-radius:4px 4px 0 0;min-height:0}
+#caja-tablero-ui .tb-m .tb-par i.in{background:var(--tb-in)}
+#caja-tablero-ui .tb-m .tb-par i.out{background:var(--tb-out)}
+#caja-tablero-ui .tb-m .tb-nom{display:block;font-size:12px;color:var(--ink2);padding:7px 0 2px;text-transform:lowercase}
+#caja-tablero-ui .tb-m.sel .tb-nom{color:var(--ink);font-weight:800}
+#caja-tablero-ui .tb-m .tb-dif{display:block;font-size:11px;color:var(--ink3);font-variant-numeric:tabular-nums;padding-bottom:4px}
+#caja-tablero-ui .tb-tip{position:absolute;z-index:3;top:-8px;transform:translate(-50%,-100%);background:var(--ink);color:#fff;border-radius:10px;padding:8px 11px;font-size:12px;line-height:1.5;white-space:nowrap;pointer-events:none;box-shadow:0 10px 24px rgba(0,0,0,.18)}
+#caja-tablero-ui .tb-tip b{display:block;text-transform:capitalize}
+#caja-tablero-ui .tb-tip i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}
+
+/* Barras ordenadas: en qué se fue, a quién se delegó */
+#caja-tablero-ui .tb-rank{display:flex;flex-direction:column;gap:11px}
+#caja-tablero-ui .tb-rk{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;align-items:baseline;font-size:13px}
+#caja-tablero-ui .tb-rk > span{min-width:0;overflow-wrap:anywhere}
+#caja-tablero-ui .tb-rk > span small{color:var(--ink3);font-size:12px}
+#caja-tablero-ui .tb-rk > b{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+#caja-tablero-ui .tb-rk > div{grid-column:1 / -1;height:8px;border-radius:4px;background:var(--tb-grid)}
+#caja-tablero-ui .tb-rk > div i{display:block;height:8px;border-radius:0 4px 4px 0;background:var(--tb-bar);min-width:2px}
+#caja-tablero-ui .tb-rk.gris > div i{background:#b9c0cb}
+
+/* Tablas */
+#caja-tablero-ui .tb-scroll{overflow-x:auto}
+#caja-tablero-ui table{width:100%;border-collapse:collapse;font-size:13px}
+#caja-tablero-ui th{font-size:11.5px;font-weight:700;color:var(--ink3);text-align:right;padding:0 0 8px 12px;white-space:nowrap}
+#caja-tablero-ui td{padding:9px 0 9px 12px;border-top:1px solid var(--tb-grid);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+#caja-tablero-ui th:first-child,#caja-tablero-ui td:first-child{text-align:left;padding-left:0}
+#caja-tablero-ui td:first-child b{font-weight:700}
+#caja-tablero-ui td:first-child small{display:block;color:var(--ink3);font-size:11.5px}
+
+/* Cobro a tripulantes: una sola barra partida, con su leyenda al lado */
+#caja-tablero-ui .tb-seg{display:flex;gap:2px;height:8px;margin:2px 0 12px}
+#caja-tablero-ui .tb-seg i{display:block;height:8px;border-radius:4px;min-width:3px}
+#caja-tablero-ui .tb-est{display:flex;flex-direction:column;gap:8px;font-size:13px}
+#caja-tablero-ui .tb-est > div{display:flex;align-items:center;gap:8px}
+#caja-tablero-ui .tb-est i{width:10px;height:10px;border-radius:3px;flex:0 0 auto}
+#caja-tablero-ui .tb-est b{margin-left:auto;font-variant-numeric:tabular-nums}
+#caja-tablero-ui .e-paid{background:var(--green)}
+#caja-tablero-ui .e-pend{background:var(--amber)}
+#caja-tablero-ui .e-mora{background:var(--red)}
+
+/* Avisos y lo que falta */
+#caja-tablero-ui .tb-avisos{display:flex;flex-direction:column;gap:8px;font-size:13px;line-height:1.45}
+#caja-tablero-ui .tb-avisos > div{display:flex;gap:9px;align-items:flex-start}
+#caja-tablero-ui .tb-avisos > div::before{content:'';width:7px;height:7px;border-radius:50%;background:var(--amber);margin-top:6px;flex:0 0 auto}
+#caja-tablero-ui .tb-falta{font-size:12.5px;color:var(--ink2);line-height:1.55;margin:0}
+#caja-tablero-ui .tb-falta b{color:var(--ink)}
+
+@media (max-width:860px){
+  #caja-tablero-ui .tb-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #caja-tablero-ui .tb-grid{grid-template-columns:minmax(0,1fr)}
+  #caja-tablero-ui .tb-kpi b{font-size:21px}
+  #caja-tablero-ui .tb-eje{min-width:34px}
+  #caja-tablero-ui .tb-m .tb-par i{width:12px}
+}

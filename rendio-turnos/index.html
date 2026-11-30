@@ -131,6 +131,7 @@
   <!-- Caja (0188): pedir pagos (jefe) y la app del perfil finanzas -->
   <link rel="stylesheet" href="admin-caja.css" />
   <link rel="stylesheet" href="finanzas.css" />
+  <link rel="stylesheet" href="admin-caja-tablero.css" />
   <link rel="stylesheet" href="admin-inspecciones.css" />
   <link rel="stylesheet" href="admin-whatsapp.css" />
   <link rel="stylesheet" href="admin-conjuntos.css" />
@@ -1365,6 +1366,8 @@
       <!-- Caja (0188): lo que hay por pagar y «Pedir un pago» -->
       <section data-panel="caja" class="hidden"><div id="caja-ui" data-theme="light"></div></section>
       <section data-panel="caja-pedir" class="hidden"><div id="caja-pedir-ui" data-theme="light"></div></section>
+      <!-- Caja › Tablero: cuánto entró, cuánto salió y en qué (solo lee lo ya registrado) -->
+      <section data-panel="caja-tablero" class="hidden"><div id="caja-tablero-ui" data-theme="light"></div></section>
 
       <!-- ===================== RUTAS: CONSOLA (hub por capas) ===================== -->
       <section data-panel="consola" class="hidden">
@@ -1773,6 +1776,7 @@
   <script src="admin-pines.js"></script>
   <script src="admin-encuesta.js"></script>
   <script src="admin-caja.js"></script>
+  <script src="admin-caja-tablero.js"></script>
   <script src="finanzas.js"></script>
   <script src="admin-acomodar.js"></script>
   <script src="admin-cadena.js"></script>

@@ -110,7 +110,7 @@
           { id: 'pedir', name: 'Pedir pago', icon: 'm-solic', desc: 'Un arreglo, un repuesto, un adelanto u otro pago: a quién, cuánto y a qué cuenta. Le llega a finanzas.', tab: 'caja-pedir', need: 'renderCaja' },
         ] },
         { id: 'data', name: 'Análisis', icon: 'g-data', desc: 'Reportes', items: [
-          { id: 'tablero', name: 'Tablero', icon: 'm-metricas', desc: 'Cuánto entra, cuánto cuesta operar y en qué se va.', soon: 'build', need: 'renderCaja' },
+          { id: 'tablero', name: 'Tablero', icon: 'm-metricas', desc: 'Cuánto entró, cuánto salió y en qué se fue, mes a mes y por carro. Sale de lo que ya quedó registrado.', tab: 'caja-tablero', need: 'renderCajaTablero' },
           { id: 'libro', name: 'Libro del mes', icon: 'm-balance', desc: 'Todos los movimientos del mes con su soporte, para descargar en Excel.', soon: 'build', need: 'renderCaja' },
           { id: 'banco', name: 'Banco', icon: 'i-shield', desc: 'Cruce del extracto del banco contra lo registrado.', soon: 'build', need: 'renderCaja' },
         ] },
