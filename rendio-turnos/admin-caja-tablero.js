@@ -88,7 +88,7 @@
     const veh = new Map(rows.vehicles.map((v) => [v.id, v]));
     const cars = [...carro.values()].filter((c) => c.fuel || c.repairs || c.km).map((c) => {
       const v = veh.get(c.id) || {}; const costo = c.fuel + c.repairs;
-      return Object.assign(c, { plate: v.plate || 'Carro retirado', code: v.code || '', perKm: c.km >= 50 && costo > 0 ? costo / c.km : null });
+      return Object.assign(c, { plate: v.plate || 'Carro retirado', code: v.code || '', retired: !!v.retired, perKm: c.km >= 50 && costo > 0 ? costo / c.km : null });
     }).sort((a, b) => (b.fuel + b.repairs) - (a.fuel + a.repairs));
 
     // Delegadas del mes, por persona.
@@ -225,7 +225,9 @@
       + (d.out.byCat.length ? rank(d.out.byCat) : '<p class="tb-vacio">Todavía no hay salidas registradas en ' + soloMes(d.ym) + '.</p>');
   }
   function carros(d) {
-    const fila = (c) => '<tr><td><b>' + esc(c.plate) + '</b>' + (c.code ? '<small>' + esc(c.code) + '</small>' : '') + '</td><td>' + money(c.fuel) + '</td><td>' + (c.repairs ? money(c.repairs) : '—') + '</td><td>'
+    // El código interno solo se muestra si dice algo distinto de la placa.
+    const bajo = (c) => [c.code && c.code !== c.plate ? c.code : '', c.retired ? 'retirado' : ''].filter(Boolean).join(' · ');
+    const fila = (c) => '<tr><td><b>' + esc(c.plate) + '</b>' + (bajo(c) ? '<small>' + esc(bajo(c)) + '</small>' : '') + '</td><td>' + money(c.fuel) + '</td><td>' + (c.repairs ? money(c.repairs) : '—') + '</td><td>'
       + (c.km ? String(Math.round(c.km)).replace(/\B(?=(\d{3})+(?!\d))/g, '.') : '—') + '</td><td>' + (c.perKm == null ? '—' : money(c.perKm)) + '</td></tr>';
     return '<h2>Por carro</h2><p class="tb-sub">Gasolina, pagos de Caja ligados al carro y kilómetros de los turnos cerrados en ' + soloMes(d.ym) + '.</p>'
       + (d.cars.length ? '<div class="tb-scroll"><table><thead><tr><th>Carro</th><th>Gasolina</th><th>Arreglos y otros pagos</th><th>Km</th><th>Por km</th></tr></thead><tbody>'
@@ -239,8 +241,8 @@
     const g = d.deleg;
     const items = g.top.map((p) => ({ label: p.name, small: pl(p.count, 'vuelta', 'vueltas'), amount: p.amount }));
     if (g.resto.personas) items.push({ label: pl(g.resto.personas, 'persona más', 'personas más'), small: pl(g.resto.count, 'vuelta', 'vueltas'), amount: g.resto.amount, gris: true });
-    return '<h2>Delegadas</h2><p class="tb-sub">' + (g.count ? pl(g.count, 'vuelta delegada', 'vueltas delegadas') + ' en ' + soloMes(d.ym) + ' · ' + money(g.total) : 'Las de ' + soloMes(d.ym) + ', por persona.')
-      + (g.sinValor ? (g.count ? ' · ' : ' ') + (g.sinValor === 1 ? 'falta 1 sin valor' : 'faltan ' + g.sinValor + ' sin valor') : '') + '</p>'
+    return '<h2>Delegadas</h2><p class="tb-sub">' + (g.count ? pl(g.count, 'vuelta delegada', 'vueltas delegadas') + ' en ' + soloMes(d.ym) + ' · ' + money(g.total) : 'Las de ' + soloMes(d.ym) + ', por persona')
+      + (g.sinValor ? ' · ' + (g.sinValor === 1 ? 'falta 1 sin valor' : 'faltan ' + g.sinValor + ' sin valor') : '') + '</p>'
       + (items.length ? rank(items) : '<p class="tb-vacio">Ninguna delegada con valor en ' + soloMes(d.ym) + '.</p>');
   }
   function cobro(d) {
