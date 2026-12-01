@@ -14,6 +14,11 @@
 // aparecer el código, los tres avisos, lo que lee la app) corre con traslados de
 // mentira dentro de un SAVEPOINT que SIEMPRE se deshace: no deja ganador, ni
 // avisos, ni reservas.
+//
+// EN PRODUCCIÓN ese sorteo de mentira NO se corre (ya pasó en dev): para probarlo
+// hay que sacar del juego los traslados reales de hoy dentro de la transacción, y
+// con la operación andando eso los deja bloqueados unos segundos. En producción
+// solo van las comprobaciones rápidas. (--sin-simulacro hace lo mismo en dev.)
 import pg from 'pg';
 import { readFileSync } from 'node:fs';
 
@@ -27,6 +32,7 @@ if (ref !== esperado || !(process.env.SUPABASE_URL || '').includes(esperado)) {
   process.exit(2);
 }
 const aplicar = process.argv.includes('--aplicar');
+const sinSimulacro = prod || process.argv.includes('--sin-simulacro');
 const c = new pg.Client({ host: prod ? 'aws-1-us-west-2.pooler.supabase.com' : 'aws-1-us-east-1.pooler.supabase.com',
   port: 5432, user: 'postgres.' + ref, password: process.env.SUPABASE_DB_PASSWORD, database: 'postgres',
   ssl: { rejectUnauthorized: false }, statement_timeout: 120000 });
@@ -50,6 +56,7 @@ const yo = async () => { await c.query('RESET ROLE'); await q(`SELECT set_config
 
 try {
   const antes = await huella();
+  const t0 = Date.now();
   const conNumero = (await q(`SELECT count(*)::int n FROM public.reservations
     WHERE meet_code = ANY($1) AND cancelled_at IS NULL AND required_arrival_at > now() - interval '12 hours'`, [RES]))[0].n;
   await c.query('BEGIN');
@@ -92,10 +99,36 @@ try {
       AND NOT public.raffle_code_visible(r.id)`, [RES]))[0].n;
   console.log(`  · traslados vigentes que tenían uno de los tres números: ${conNumero}`);
   t('a ninguno que aún no lo ha visto le queda uno de los tres números', quedan === 0, quedan + ' quedan');
+  // Los que ya lo tienen en pantalla se quedan con él (no se le cambia el código a
+  // alguien a quien el conductor ya va a recoger). No ganan: para que los jefes sepan.
+  const aLaVista = await q(`SELECT pf.full_name nombre, r.meet_code codigo, coalesce(r.status_h2a::text, r.status_a2h::text) estado,
+      to_char(r.required_arrival_at AT TIME ZONE 'America/Bogota', 'DD-Mon HH24:MI') hora
+    FROM public.reservations r
+    JOIN public.auxiliar_profiles ap ON ap.id = r.auxiliar_profile_id
+    JOIN public.profiles pf ON pf.id = ap.profile_id
+    WHERE r.meet_code = ANY($1) AND r.cancelled_at IS NULL AND r.required_arrival_at > now() - interval '12 hours'
+      AND coalesce(r.status_h2a::text, r.status_a2h::text, '') <> 'delivered'
+      AND public.raffle_code_visible(r.id)
+    ORDER BY r.required_arrival_at`, [RES]);
+  console.log(`  · con uno de los tres números YA en pantalla (se quedan con él, no ganan): ${aLaVista.length}`);
+  for (const x of aLaVista) console.log(`      ${x.nombre} · código ${x.codigo} · ${x.estado} · ${x.hora}`);
+  // Lo que le contesta la base a la app de un tripulante de verdad (solo lee).
+  const [uno] = await q(`SELECT p.id FROM public.profiles p JOIN public.auxiliar_profiles ap ON ap.profile_id = p.id
+    WHERE p.role = 'auxiliar' AND p.deleted_at IS NULL AND p.is_active IS DISTINCT FROM false ORDER BY p.created_at LIMIT 1`);
+  if (uno) {
+    await c.query('SAVEPOINT lee_app');
+    await como(uno.id);
+    const sA = (await q(`SELECT public.raffle_state() s`))[0].s;
+    await yo();
+    await c.query('ROLLBACK TO SAVEPOINT lee_app');
+    t('la app de un tripulante lee: 14, 77 y 00 por salir, y él no ha ganado',
+      !!sA && !sA.mine && (sA.codes || []).map(x => x.code + ':' + x.won).join(' ') === '14:false 77:false 00:false', JSON.stringify(sA));
+  }
 
   // ── El sorteo completo, con traslados de mentira (se deshace siempre) ──────
-  console.log('\n3 · El sorteo completo, de mentira (se deshace)');
+  console.log(sinSimulacro ? '\n3 · El sorteo completo de mentira: NO se corre aquí (ya pasó en dev)' : '\n3 · El sorteo completo, de mentira (se deshace)');
   await c.query('SAVEPOINT prueba');
+  if (!sinSimulacro) {
   const [sorteo] = await q(`SELECT r.id, r.organization_id org FROM public.raffles r WHERE r.key = 'navidad-2026' ORDER BY r.created_at LIMIT 1`);
   const gente = await q(`SELECT ap.id aux, p.id perfil, p.full_name nombre
     FROM public.auxiliar_profiles ap JOIN public.profiles p ON p.id = ap.profile_id
@@ -225,6 +258,7 @@ try {
       t('el segundo aviso dice «Queda el 00»', /^Queda el 00\./.test(txt2 || ''), txt2);
     }
   }
+  }
   await c.query('ROLLBACK TO SAVEPOINT prueba');
 
   console.log('\n4 · Nada más se movió');
@@ -238,6 +272,7 @@ try {
 
   const fin = aplicar && !fallas.length ? 'COMMIT' : 'ROLLBACK';
   await c.query(fin);
+  console.log(`  · la transacción duró ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   console.log(fallas.length
     ? `\n✗ ${fallas.length} comprobación(es) fallaron: ${fin}.`
     : `\n✓ Todo bien. ${fin === 'COMMIT' ? 'APLICADA en ' + amb + '.' : 'En seco: se deshizo (usa --aplicar).'}`);
