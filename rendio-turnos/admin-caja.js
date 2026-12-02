@@ -42,9 +42,15 @@
     const req = ++st.req;
     if (!esJefe()) { st.data = null; st.err = 'Solo el jefe ve la Caja.'; paintLista(); return Promise.resolve(); }
     const d = new Date(HOY() + 'T12:00:00Z');
-    const desde = new Date(d.getTime() - 14 * 86400000).toISOString().slice(0, 10);
+    let desde = new Date(d.getTime() - 14 * 86400000).toISOString().slice(0, 10);
     const hasta = new Date(d.getTime() + 2 * 86400000).toISOString().slice(0, 10);
-    return Promise.all([A().overview(), A().delegationsCheck(desde, hasta).catch(() => null),
+    // El control de delegadas no mira antes de CAJA_CONTROL_DESDE (config.js): lo
+    // delegado antes se pagó por el grupo de WhatsApp y no tiene pedido aquí, así
+    // que saldría como «falta el valor» y alguien podría pedirlo y pagarlo dos veces.
+    const inicio = String((window.RENDIO_CONFIG && window.RENDIO_CONFIG.CAJA_CONTROL_DESDE) || '');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(inicio) && inicio > desde) desde = inicio;
+    const control = desde <= hasta ? A().delegationsCheck(desde, hasta).catch(() => null) : Promise.resolve([]);
+    return Promise.all([A().overview(), control,
       A().financeAccounts().catch(() => null)]).then(([v, c, ctas]) => {
       if (req !== st.req) return;
       st.data = v == null ? null : v; st.check = c; st.cuentas = ctas; st.err = '';

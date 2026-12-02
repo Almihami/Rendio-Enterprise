@@ -18,4 +18,7 @@ window.RENDIO_CONFIG = {
   // «Caja» del jefe con su Tablero, el valor en la hoja de delegar y la cuenta de
   // Finanzas en Personal. En false lo esconde todo sin tocar la base.
   CAJA: true,
+  // 1-dic-2026 · El control «Delegadas que no cuadran» (Caja › Por pagar) cuenta
+  // desde este día. Lo delegado antes ya se pagó por el grupo de WhatsApp.
+  CAJA_CONTROL_DESDE: '2026-12-02',
 };
