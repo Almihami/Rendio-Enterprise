@@ -17,8 +17,10 @@
 // tiene las horas, no la tarifa), las deudas y pagos fijos, y lo que se pague por
 // fuera de la Caja. Por eso «Diferencia» NO es la utilidad de la empresa.
 //
-// Lee con los permisos de siempre del jefe (ApiCaja.dashboardRows). El perfil
-// finanzas no tiene esta pantalla. Solo se registra con el interruptor CAJA.
+// Lee con los permisos de siempre del jefe (ApiCaja.dashboardRows). Desde el
+// 1-dic-2026 el perfil finanzas también la ve, en su pestaña «Resumen»
+// (finanzas.js la trae a su pantalla y lee con finanzas_dashboard_rows, 0191).
+// Solo se registra con el interruptor CAJA.
 // Contrato: window.renderCajaTablero().
 // =============================================================================
 (function () {
@@ -284,7 +286,11 @@
     else if (a === 'mes') irA(b.getAttribute('data-m'));
     else if (a === 'tabla') { st.tabla = !st.tabla; pintar(); }
     else if (a === 'retry') cargar();
-    else if (a === 'porpagar' && typeof setTab === 'function') setTab('caja');
+    else if (a === 'porpagar') {
+      // Dentro de la app de finanzas, «ver» es su pestaña «Por pagar».
+      if (window.Finanzas && typeof window.Finanzas.ir === 'function' && window.Finanzas.ir('pend')) return;
+      if (typeof setTab === 'function') setTab('caja');
+    }
   }
   // El detalle de un mes sale al pasar el cursor o al llegar con el teclado.
   function verDetalle(ev) {

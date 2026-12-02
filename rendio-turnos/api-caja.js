@@ -280,17 +280,27 @@
     const m1 = ymHasta + '-01';
     const t2 = sig.getUTCFullYear() + '-' + String(sig.getUTCMonth() + 1).padStart(2, '0') + '-01' + BOGOTA;
     const PAGO = 'kind, kind_note, amount_cop, status, paid_on, service_date, proof_path, vehicle_id, pay_to, requested_at';
-    const [pagos, tanqueos, pagados, pendientes, delegadas, turnos, cuentas, carros] = await Promise.all([
-      leerTodo(() => sb.from('billing_payments').select('amount_cop, paid_on').gte('paid_on', d1).lte('paid_on', d2)),
-      leerTodo(() => sb.from('fuel_receipts').select('amount_cop, created_at, vehicle_id').gte('created_at', d1 + BOGOTA).lt('created_at', t2)),
-      leerTodo(() => sb.from('payout_requests').select(PAGO).eq('status', 'paid').gte('paid_on', d1).lte('paid_on', d2)),
-      leerTodo(() => sb.from('payout_requests').select(PAGO).eq('status', 'pending')),
-      leerTodo(() => sb.from('payout_requests').select(PAGO).eq('kind', 'delegation').neq('status', 'cancelled').gte('service_date', m1).lte('service_date', d2)),
-      leerTodo(() => sb.from('shifts').select('vehicle_id, opening_km, closing_km').eq('status', 'closed').gte('end_at', m1 + BOGOTA).lt('end_at', t2)),
-      leerTodo(() => sb.from('billing_statements').select('status, amount_cop, discount_cop').gte('period_start', m1).lte('period_start', d2)),
-      // Con los retirados: un carro que ya no está también gastó en meses pasados.
-      leerTodo(() => sb.from('vehicles').select('id, internal_code, license_plate, deleted_at')),
-    ]);
+    // Finanzas (0191): la RLS no le deja leer mensualidades, tanqueos, turnos ni
+    // carros; la base le entrega lo mismo en una sola función, sin nombres.
+    let rol = ''; try { rol = state.profile.role; } catch (e) { /* sin sesión */ }
+    const leer = rol === 'finanzas'
+      ? sb.rpc('finanzas_dashboard_rows', { p_desde: d1, p_hasta: d2 }).then(({ data, error }) => {
+        if (error) throw toError(error);
+        const x = data || {};
+        return [x.payments, x.fuel, x.paid, x.pending, x.deleg, x.shifts, x.statements, x.vehicles].map((a) => a || []);
+      })
+      : Promise.all([
+        leerTodo(() => sb.from('billing_payments').select('amount_cop, paid_on').gte('paid_on', d1).lte('paid_on', d2)),
+        leerTodo(() => sb.from('fuel_receipts').select('amount_cop, created_at, vehicle_id').gte('created_at', d1 + BOGOTA).lt('created_at', t2)),
+        leerTodo(() => sb.from('payout_requests').select(PAGO).eq('status', 'paid').gte('paid_on', d1).lte('paid_on', d2)),
+        leerTodo(() => sb.from('payout_requests').select(PAGO).eq('status', 'pending')),
+        leerTodo(() => sb.from('payout_requests').select(PAGO).eq('kind', 'delegation').neq('status', 'cancelled').gte('service_date', m1).lte('service_date', d2)),
+        leerTodo(() => sb.from('shifts').select('vehicle_id, opening_km, closing_km').eq('status', 'closed').gte('end_at', m1 + BOGOTA).lt('end_at', t2)),
+        leerTodo(() => sb.from('billing_statements').select('status, amount_cop, discount_cop').gte('period_start', m1).lte('period_start', d2)),
+        // Con los retirados: un carro que ya no está también gastó en meses pasados.
+        leerTodo(() => sb.from('vehicles').select('id, internal_code, license_plate, deleted_at')),
+      ]);
+    const [pagos, tanqueos, pagados, pendientes, delegadas, turnos, cuentas, carros] = await leer;
     const pago = (r) => ({ kind: r.kind, kindNote: r.kind_note || '', amount: Number(r.amount_cop) || 0, paidOn: r.paid_on || '',
       serviceDate: r.service_date || '', proof: !!r.proof_path, vehicle: r.vehicle_id || null,
       name: (r.pay_to && r.pay_to.name) || '', requestedDay: dayOf(r.requested_at) });
