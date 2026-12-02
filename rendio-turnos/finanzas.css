@@ -103,3 +103,14 @@
 #finanzas-ui .fz-tabs .icon{width:22px;height:22px}
 #finanzas-ui .fz-tabs button.on{color:var(--orange)}
 #finanzas-ui .fz-tabs i{position:absolute;top:0;left:calc(50% + 8px);font-style:normal;font-family:var(--mono);font-size:10.5px;font-weight:700;background:var(--orange);color:#fff;border-radius:999px;padding:1px 6px;min-width:18px;text-align:center}
+
+/* 1-dic-2026 · Resumen (tercera pestaña), avisos e instalar */
+#finanzas-ui .fz-tabs{grid-template-columns:repeat(3,1fr)}
+#finanzas-ui .fz-aviso{display:flex;align-items:center;gap:10px;background:var(--blue-soft);border:1px solid #C9DAF5;border-radius:14px;padding:11px 12px;font-size:13.5px;line-height:1.4;color:var(--ink)}
+#finanzas-ui .fz-aviso > .icon{color:var(--blue)}
+#finanzas-ui .fz-aviso span{flex:1;min-width:0}
+#finanzas-ui .fz-aviso.bloq{background:var(--amber-soft);border-color:#F0D6A8}
+#finanzas-ui .fz-aviso.bloq > .icon{color:var(--amber)}
+#finanzas-ui .fz-mini{flex:0 0 auto;min-height:36px;padding:0 14px;border-radius:999px;border:0;background:var(--blue);color:#fff;font-size:13.5px;font-weight:800}
+#finanzas-ui .fz-menu button small{margin-left:auto;padding-left:12px;font-size:12px;font-weight:600;color:var(--ink3)}
+#finanzas-ui #caja-tablero-ui{padding-top:4px}

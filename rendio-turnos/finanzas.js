@@ -5,9 +5,10 @@
 // toda la información de la ruta, sino solo lo que le compete» … «normalmente
 // entrará desde un celular, para adjuntar el pago».
 //
-// QUÉ VE. Solo la Caja: lo que hay por pagar, a quién, cuánto y a qué cuenta; y
-// lo que ya pagó, con su comprobante. No hay rutas, ni tripulantes, ni mapa, ni
-// chats: esta pantalla no carga nada de eso y la base tampoco se lo entrega.
+// QUÉ VE. Solo la Caja: lo que hay por pagar, a quién, cuánto y a qué cuenta;
+// lo que ya pagó, con su comprobante; y el Resumen (el Tablero del jefe: entró,
+// salió, por carro). No hay rutas, ni tripulantes, ni mapa, ni chats: esta
+// pantalla no carga nada de eso y la base tampoco se lo entrega.
 //
 // QUÉ HACE. Paga en su banco como siempre y aquí adjunta el comprobante. LA APP
 // NO MUEVE PLATA.
@@ -22,7 +23,8 @@
   'use strict';
 
   const st = { profile: null, tab: 'pend', step: 'list', sel: '', data: undefined, err: '', req: 0, bound: false,
-    timer: null, busy: false, msg: '', file: null, fileUrl: '', paidFrom: '', paidOn: '', cash: false, menu: false };
+    timer: null, busy: false, msg: '', file: null, fileUrl: '', paidFrom: '', paidOn: '', cash: false, menu: false,
+    push: '', instalo: false };
   const A = () => window.ApiCaja || null;
   const root = () => document.getElementById('finanzas-ui');
   const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -32,6 +34,82 @@
   const esMuestra = () => String((st.profile && st.profile.id) || '').indexOf('preview-') === 0;
   const money = (n) => (A() ? A().money(n) : '$ ' + n);
   const SALIO = 'rendio.finanzas.salio_de';
+
+  // ── Notificaciones e instalar (1-dic-2026) ─────────────────────────────────
+  // Harold: «debe tener la posibilidad de activar notificaciones, porque es
+  // necesario, y poder instalar, según el SO que tenga». Usa lo de ui-push.js
+  // (pushStatus, pushRowTap, rendioInstall): el mismo camino del conductor y del
+  // jefe. Cada pago nuevo le llega como «Pago por hacer» (0191).
+  //   · iPhone: los avisos solo llegan con la app en la pantalla de inicio; antes
+  //     de eso se le ofrece instalarla (el paso a paso de Safari).
+  //   · Android y computador: «Instalar» abre el instalador del navegador; si el
+  //     navegador no lo ofrece, se le dice dónde está en el menú.
+  const AVISO_TXT = { on: 'Activas · probar', off: 'Apagadas', blocked: 'Bloqueadas', install: 'Instala la app', na: 'No disponibles' };
+  const instalada = () => { try { return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; } catch (e) { return false; } };
+  const sistema = () => {
+    const ua = navigator.userAgent || '';
+    if (/iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return 'ios';
+    return /Android/i.test(ua) ? 'android' : 'pc';
+  };
+  const puedeInstalar = () => !st.instalo && !instalada() && !!window.rendioInstall;
+  async function leerAvisos() {
+    let s = 'na';
+    try { if (typeof pushStatus === 'function') s = await pushStatus(); } catch (e) { s = 'na'; }
+    if (s !== st.push) { st.push = s; if (st.step === 'list') paint(); }
+  }
+  async function tocarAvisos() {
+    st.menu = false; paint();
+    if (typeof pushRowTap !== 'function') { say('Cierra la app y vuelve a abrirla para activar los avisos.'); return; }
+    try { await pushRowTap(); } catch (e) { /* pushRowTap ya dice qué pasó */ }
+    leerAvisos();
+  }
+  function instalar() {
+    st.menu = false; paint();
+    const so = sistema();
+    let hay = false;
+    try { hay = !!deferredInstallPrompt; } catch (e) { hay = false; }   // ui-push.js
+    if (window.rendioInstall && (hay || so === 'ios')) { window.rendioInstall.prompt(); return; }
+    const t = so === 'android'
+      ? 'En Chrome: toca el menú ⋮ (arriba a la derecha) y elige «Instalar aplicación» o «Agregar a la pantalla principal».'
+      : so === 'ios'
+        ? 'En Safari: toca Compartir y luego «Agregar a inicio».'
+        : 'En Chrome o Edge: toca el ícono de instalar al final de la barra de direcciones, o el menú ⋮ › «Instalar Rendio».';
+    if (typeof window.toast === 'function') window.toast(t, 7000);
+  }
+  // Una sola franja arriba de «Por pagar», la que más falta haga.
+  function avisoApp() {
+    const s = st.push; const so = sistema();
+    let ic = 'i-bell'; let txt = ''; let btn = ''; let act = '';
+    if (s === 'install') {
+      ic = 'i-phone'; txt = '<b>Instala Rendio en tu iPhone</b> para que te avise cada pago nuevo.'; btn = 'Cómo'; act = 'instalar';
+    } else if (s === 'off') {
+      txt = '<b>Activa las notificaciones</b> para que te avise cada pago nuevo.'; btn = 'Activar'; act = 'avisos';
+    } else if (s === 'blocked') {
+      txt = 'Las notificaciones de Rendio están <b>bloqueadas</b>. '
+        + (so === 'pc' ? 'Permítelas en el candado de la barra de direcciones' : 'Actívalas en Ajustes › Notificaciones › Rendio')
+        + ' y vuelve a abrir la app.';
+    } else if (puedeInstalar()) {
+      ic = 'i-download'; txt = '<b>Instala Rendio</b> en tu ' + (so === 'pc' ? 'computador' : 'celular') + ' para abrirla como una app.'; btn = 'Instalar'; act = 'instalar';
+    }
+    if (!txt) return '';
+    return '<div class="fz-aviso' + (s === 'blocked' ? ' bloq' : '') + '">' + svg(ic) + '<span>' + txt + '</span>'
+      + (btn ? '<button class="fz-mini" data-fz="' + act + '">' + esc(btn) + '</button>' : '') + '</div>';
+  }
+
+  // ── Resumen (el Tablero del jefe, 1-dic-2026) ──────────────────────────────
+  // Es la MISMA pantalla (admin-caja-tablero.js): el nodo #caja-tablero-ui se
+  // trae aquí, porque este perfil nunca abre la consola del jefe. Lee sus datos
+  // con finanzas_dashboard_rows (0191), sin nombres de tripulantes ni conductores.
+  let tbNode = null;
+  function montarTablero() {
+    const r = root(); const slot = r && r.querySelector('[data-fz-slot="tb"]'); if (!slot) return;
+    if (!tbNode) tbNode = document.getElementById('caja-tablero-ui');
+    if (!tbNode || typeof window.renderCajaTablero !== 'function') {
+      slot.outerHTML = vacio('El resumen no está en esta versión', 'Cierra la app y vuelve a abrirla.');
+      return;
+    }
+    slot.replaceWith(tbNode);
+  }
 
   // ── Datos de muestra (solo #preview-finanzas en localhost) ─────────────────
   function muestra() {
@@ -108,6 +186,8 @@
       + '<div class="fz-top-r"><span class="fz-rol">Finanzas</span>'
       + '<button class="fz-ic" data-fz="menu" aria-label="Mi cuenta">' + svg('i-user') + '</button></div></header>'
       + (st.menu ? '<div class="fz-menu">'
+        + '<button data-fz="avisos">' + svg('i-bell') + 'Notificaciones<small>' + esc(AVISO_TXT[st.push] || '…') + '</small></button>'
+        + (puedeInstalar() ? '<button data-fz="instalar">' + svg('i-download') + 'Instalar la app</button>' : '')
         + (typeof window.openCambiarMiClave === 'function' ? '<button data-fz="clave">' + svg('i-lock') + 'Cambiar mi clave</button>' : '')
         + '<button data-fz="salir">' + svg('i-exit') + 'Salir</button></div>' : '');
   }
@@ -115,7 +195,8 @@
     const n = st.data ? grupos(st.data.pending).length : 0;
     return '<nav class="fz-tabs"><button data-fz="tab" data-tab="pend" class="' + (st.tab === 'pend' ? 'on' : '') + '">' + svg('i-list')
       + 'Por pagar' + (n ? '<i>' + n + '</i>' : '') + '</button>'
-      + '<button data-fz="tab" data-tab="paid" class="' + (st.tab === 'paid' ? 'on' : '') + '">' + svg('i-check') + 'Pagados</button></nav>';
+      + '<button data-fz="tab" data-tab="paid" class="' + (st.tab === 'paid' ? 'on' : '') + '">' + svg('i-check') + 'Pagados</button>'
+      + '<button data-fz="tab" data-tab="res" class="' + (st.tab === 'res' ? 'on' : '') + '">' + svg('i-chart') + 'Resumen</button></nav>';
   }
   function tarjeta(g) {
     return '<button class="fz-card' + (esHoy(g) ? ' hoy' : '') + '" data-fz="open" data-key="' + esc(g.key) + '">'
@@ -204,12 +285,13 @@
       + '<button class="fz-btn" data-fz="marcar"' + (listo && !st.busy ? '' : ' disabled') + '>' + (st.busy ? 'Guardando…' : 'Marcar pagado') + '</button>';
   }
   function cuerpo() {
+    if (st.tab === 'res' && st.step === 'list') return '<div data-fz-slot="tb"></div>';
     if (st.data === undefined) return '<div class="fz-empty"><span>Cargando…</span></div>';
     if (st.data === null) return vacio('No se pudo cargar', st.err || 'Puede que la Caja todavía no esté lista en esta base, o que la sesión se haya cerrado.', true);
     const g = st.step === 'list' ? null : grupo();
     if (st.step === 'detail' && g) return pantallaDetalle(g);
     if (st.step === 'proof' && g) return pantallaComprobante(g);
-    return st.tab === 'paid' ? listaPagados() : listaPend();
+    return st.tab === 'paid' ? listaPagados() : avisoApp() + listaPend();
   }
   function paint() {
     const r = root(); if (!r) return;
@@ -217,6 +299,7 @@
     r.innerHTML = '<div class="fz-app">' + (enLista ? cabeza() : '')
       + (esMuestra() ? '<div class="fz-demo">Vista de muestra: estos datos no son reales y nada se guarda.</div>' : '')
       + '<main class="fz-body' + (enLista ? '' : ' in') + '">' + cuerpo() + '</main>' + (enLista ? tabs() : '') + '</div>';
+    if (enLista && st.tab === 'res') montarTablero();
   }
 
   // ── Acciones ───────────────────────────────────────────────────────────────
@@ -278,7 +361,13 @@
     else if (a === 'salir') salir();
     else if (a === 'clave') { st.menu = false; paint(); try { window.openCambiarMiClave({}); } catch (e) { say('No se pudo abrir'); } }
     else if (a === 'refresh') { st.data = undefined; paint(); load(); }
-    else if (a === 'tab') { st.tab = b.getAttribute('data-tab') === 'paid' ? 'paid' : 'pend'; paint(); }
+    else if (a === 'tab') {
+      const t = b.getAttribute('data-tab');
+      st.tab = t === 'paid' || t === 'res' ? t : 'pend'; paint(); window.scrollTo(0, 0);
+      if (st.tab === 'res' && typeof window.renderCajaTablero === 'function') window.renderCajaTablero();
+    }
+    else if (a === 'avisos') tocarAvisos();
+    else if (a === 'instalar') instalar();
     else if (a === 'open') { st.sel = b.getAttribute('data-key'); st.step = 'detail'; paint(); window.scrollTo(0, 0); }
     else if (a === 'back') {
       if (st.step === 'proof') { st.step = 'detail'; soltarArchivo(); } else { st.step = 'list'; st.sel = ''; }
@@ -312,11 +401,24 @@
     if (!st.bound) {
       st.bound = true;
       r.addEventListener('click', onClick); r.addEventListener('change', onChange); r.addEventListener('input', onInput);
-      document.addEventListener('visibilitychange', () => { if (!document.hidden && st.profile && st.step === 'list') load(true); });
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden || !st.profile) return;
+        leerAvisos();                                  // pudo activarlas en los ajustes del teléfono
+        if (st.step === 'list' && st.tab !== 'res') load(true);
+      });
+      window.addEventListener('appinstalled', () => { st.instalo = true; if (st.step === 'list') paint(); });
     }
     st.step = 'list'; st.sel = ''; st.tab = 'pend'; st.data = undefined; st.menu = false; soltarArchivo();
-    paint(); load(); startTimer();
+    paint(); load(); startTimer(); leerAvisos();
   }
 
-  window.Finanzas = { init };
+  // Para el Tablero: «ver» lo pendiente lleva a la pestaña «Por pagar». Devuelve
+  // false si esta app no está abierta (el jefe en su consola).
+  function ir(tab) {
+    if (!st.profile || !root() || !root().offsetParent) return false;
+    st.tab = tab === 'paid' || tab === 'res' ? tab : 'pend'; st.step = 'list'; st.sel = ''; paint(); window.scrollTo(0, 0);
+    return true;
+  }
+
+  window.Finanzas = { init, ir };
 })();
