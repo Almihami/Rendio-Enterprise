@@ -23,4 +23,7 @@ window.RENDIO_CONFIG = {
   // el dueño lo revise. Encenderlo DESPUÉS de aplicar las dos migraciones.
   CAJA: true,
   // RUTAS_CAMBIAR_PEDIDO: true,
+  // 1-dic-2026 · El control «Delegadas que no cuadran» (Caja › Por pagar) cuenta
+  // desde este día. Lo delegado antes ya se pagó por el grupo de WhatsApp.
+  CAJA_CONTROL_DESDE: '2026-12-02',
 };
