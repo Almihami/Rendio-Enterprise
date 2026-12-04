@@ -19,6 +19,7 @@
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { prerutaCorrer } from "./nucleo.js";
 import { crearSolver, origen, zonaEfectiva } from "./fuentes.gen.js";
+import { soloLaLista } from "./texto.js";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -66,15 +67,6 @@ async function tomarFoto(db: SupabaseClient, dia: string): Promise<Foto> {
   foto.holidays = await lee("holidays", db.from("holidays").select("day, name"));
   foto.publicado = await lee("route_published_days", db.from("route_published_days").select("day, published_at, source").eq("day", dia));
   return foto;
-}
-
-// El texto que se guarda es solo la lista, como la escribe el jefe: sin el
-// encabezado del arnés («──── PROGRAMACIÓN …» y «N carros…»).
-function soloLaLista(texto: string): string {
-  const l = String(texto || "").split("\n");
-  let i = 0;
-  while (i < l.length && (!l[i].trim() || /^─+ PROGRAMACIÓN/.test(l[i]) || /^\d+ carros?, /.test(l[i]))) i++;
-  return l.slice(i).join("\n").replace(/\s+$/, "") + "\n";
 }
 
 Deno.serve(async (req: Request) => {
