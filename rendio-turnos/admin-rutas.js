@@ -150,7 +150,7 @@
     // null = un solo tiempo, como antes. No aplica con TomTom (ya trae la hora).
     rt.FRANJAS = null;
     try { const fr = typeof s.route_band_factors === 'string' ? JSON.parse(s.route_band_factors) : s.route_band_factors; if (Array.isArray(fr) && fr.length) rt.FRANJAS = fr; } catch (_) { rt.FRANJAS = null; }
-    rt._hora = null;
+    rt._hora = null; rt._tipo = null;
     // EL BARRIDO. Dictado por Julián el 21-ago-2026: "que hagan un barrido desde
     // lo más lejano hasta el aeropuerto siempre... llega hasta donde Javier,
     // desde ahí solo coja El Porvenir, Llanogrande o el aeropuerto". O sea: una
@@ -528,10 +528,20 @@
   }
   // Factor de la franja horaria en la que se está calculando (rt._hora, en
   // minutos; lo fija quien evalúa una vuelta). Sin franjas o sin hora, 1.
+  //
+  // POR TIPO DE VUELTA (25-nov-2026). Las marcas de 19-nov→25-nov dicen que la
+  // franja no es la misma de ida que de vuelta: casa→JMC calza con lo de antes,
+  // pero JMC→casa tarda más de lo que el modelo calcula en casi todo el día
+  // (12–15 ×1,23 y 15–19 ×1,48 sobre OSRM). Una franja puede traer `tipo`
+  // ('sal' | 'lle'); rt._tipo lo fija quien fija rt._hora. Manda la franja de su
+  // tipo y, si no hay, la que no dice tipo: un ajuste viejo (sin `tipo`) da
+  // exactamente lo mismo que antes.
   function rtFranjaF() {
     if (!rt.FRANJAS || rt._hora == null) return 1;
     const h = (((rt._hora % 1440) + 1440) % 1440) / 60;
-    const f = rt.FRANJAS.find(x => h >= Number(x.from) && h < Number(x.to));
+    const en = (x) => h >= Number(x.from) && h < Number(x.to);
+    const f = (rt._tipo && rt.FRANJAS.find(x => x.tipo === rt._tipo && en(x)))
+      || rt.FRANJAS.find(x => !x.tipo && en(x));
     return f && Number(f.f) > 0 ? Number(f.f) : 1;
   }
   // Como rtToHM pero sin darle la vuelta al reloj: 1450 → «24:10» (lo de después
@@ -583,7 +593,7 @@
     const lane = rtLaneOf(laneId);
     if (lane.type === 'lle') return rtCarComputeLle(lane);
     const pub = rtHorasPub(laneId);
-    rt._hora = rtToMin(lane.start);         // franja horaria de esta vuelta (rtFranjaF)
+    rt._hora = rtToMin(lane.start); rt._tipo = 'sal';   // franja horaria de esta vuelta (rtFranjaF)
     let t = rtToMin(lane.start), prev = lane.origin, stops = [], pax = 0, hardDL = Infinity;
     let prevKey = null, eta = Math.round(t);
     rt.order[laneId].forEach(id => {
@@ -624,7 +634,7 @@
   function rtCarComputeLle(lane) {
     const ideal = rtToMin(lane.landing) + rtDeplaneOf(rt.order[lane.id], rtToMin(lane.landing)); // cuándo sale la gente del terminal (en tierra, 0092: sin desembarque)
     const inicio = rtToMin(lane.start);
-    rt._hora = Math.max(inicio, ideal);     // franja horaria de esta vuelta (rtFranjaF)
+    rt._hora = Math.max(inicio, ideal); rt._tipo = 'lle';   // franja horaria de esta vuelta (rtFranjaF)
     // Publicada y sin tocar (rtHorasPub): sale de JMC a la hora guardada, que es
     // la que tienen el conductor y el tripulante (el jefe puede ponerla a mano).
     const pub = !!rtHorasPub(lane.id);
@@ -720,7 +730,15 @@
     // acomoda el día, sin caché una sola sesión de planeación gastaría miles.
     // El tráfico previsto para una hora dada no cambia entre un clic y otro:
     // mismos puntos + misma hora = misma respuesta, se reusa por 10 minutos.
-    if (window.Api && Api.trafficMatrix) {
+    // OTRO DÍA CON FRANJAS MEDIDAS (25-nov-2026): no se le pide nada a TomTom. Su
+    // matriz es de UNA hora (la de la primera vuelta, o la de ahora si el tablero
+    // está vacío) y con ella rtLegMin se salta las franjas: un día entero quedaba
+    // con el tráfico de las 3 a. m. o el de las 9 p. m. de la víspera. Las franjas
+    // salen de las marcas de los conductores, hora por hora. Para HOY (re-optimizar
+    // en caliente, choque en la vía) TomTom en vivo sigue mandando.
+    const hoyBog = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+    const otroDiaConFranjas = !!(rt.FRANJAS && rt.day && rt.day !== hoyBog);
+    if (window.Api && Api.trafficMatrix && !otroDiaConFranjas) {
       try {
         const departAt = rtDepartAtISO();
         // Vivo vs histórico: el histórico dice "esta vía suele estar así a esta
@@ -1076,7 +1094,11 @@
   // la espera máxima de una llegada (15 min). Cada intento se hace sobre una
   // copia y se deshace entero si algo no cumple.
   function rtRepasoV2({ lanes, order, unassigned, fallidos, libreDe, conApoyo }) {
-    const ESPERA_MAX = 15;
+    // ESPERA_MAX y rt.MAX_EARLY se aflojan SOLO en el último paso (colocar con aviso)
+    // y SOLO para la persona que se está metiendo; a los demás los cuidan siempre
+    // ESPERA_OTROS y EARLY_OTROS. Fuera de ese paso valen lo mismo: nada cambia.
+    let ESPERA_MAX = 15;
+    const ESPERA_OTROS = 15, EARLY_OTROS = rt.MAX_EARLY;
     let flex = 0;                              // minutos del colchón que se pueden gastar (ver rt.BUFFER_FLEX)
     const M = rtToMin, ceil5 = (m) => Math.ceil(m / 5) * 5;
     const dlDe = (id) => M(rt.aux[id].dl);
@@ -1112,10 +1134,10 @@
           if (listo <= M(l.start)) return true;                   // llega antes: nada cambia de aquí en adelante
           const ideal = rtCarCompute(l.id).hardDL;
           const ini = rtRedondea5Arr(listo);
-          if (ini - ideal > ESPERA_MAX) return false;
+          if (ini - ideal > ESPERA_OTROS) return false;
           l.start = rtToHM24(ini);
           const c = rtCarCompute(l.id);
-          if (c.wait > ESPERA_MAX || esperaLle(l) > ESPERA_MAX) return false;
+          if (c.wait > ESPERA_OTROS || esperaLle(l) > ESPERA_OTROS) return false;
           fin = c.arrival + 2; pos = posDe(l);
         } else {
           const mismo = (l.origin || null) === (pos || null);
@@ -1130,7 +1152,7 @@
           if (d2 >= fin && d2 !== ini) l.start = rtToHM24(d2);
           const c = rtCarCompute(l.id);
           if (c.holg < (holg0[l.id] != null ? holg0[l.id] : 0)) return false;
-          if (rt.MAX_EARLY && madrugaDe(c) > rt.MAX_EARLY) return false;
+          if (EARLY_OTROS && madrugaDe(c) > EARLY_OTROS) return false;
           const finAhora = c.arrival + rt.TURNAROUND;
           if (finAhora <= finAntes) return true;
           fin = finAhora; pos = 'airport';
@@ -1171,7 +1193,7 @@
         lane.landing = rtToHM24(dlMin);
         const plan = rtHomesPlan(ids);
         order[lane.id] = plan.ord;
-        rt._hora = dlMin + 20;
+        rt._hora = dlMin + 20; rt._tipo = 'lle';
         const ideal = dlMin + rtDeplaneOf(ids, dlMin);
         const listo = libre + (pos && pos !== 'airport' ? rtLegMin(pos, 'airport') : 0);
         const ini = rtRedondea5Arr(Math.max(ideal, listo));
@@ -1195,7 +1217,7 @@
       if (ini < ideal) {                                         // el vuelo de él sale después: la vuelta lo espera
         const c0 = rtCarCompute(lane.id);
         const nuevoIni = rtRedondea5Arr(ideal);
-        if (nuevoIni - c0.hardDL > ESPERA_MAX) return null;      // los que ya iban esperarían de más
+        if (nuevoIni - c0.hardDL > ESPERA_OTROS) return null;    // los que ya iban esperarían de más
         lane.start = rtToHM24(nuevoIni);
         if (dl > M(lane.landing)) lane.landing = rtToHM24(dl);
       } else if (ini - ideal > ESPERA_MAX) return null;
@@ -1203,6 +1225,7 @@
       order[lane.id] = plan.ord;
       const r = rtCarCompute(lane.id);
       if (r.wait > ESPERA_MAX || esperaLle(lane) > ESPERA_MAX) return null;
+      if (previo.some(x => Math.max(M(lane.start), saleDeUno(x)) - saleDeUno(x) > ESPERA_OTROS)) return null;
       const cc = delCarro(lane.car), k = cc.findIndex(l => l.id === lane.id);
       if (!encadenar(cc, k + 1, r.arrival + 2, plan.last)) return null;
       return Math.max(0, M(lane.start) - ideal) * 10000 + 500;
@@ -1226,6 +1249,7 @@
       const techo = rtTechoEspera(r.hardDL);
       if (r.holg < Math.min(-flex, holg0[lane.id] != null ? holg0[lane.id] : 0)) return null;
       if (rt.MAX_EARLY && madrugaDe(r) > rt.MAX_EARLY) return null;
+      if (EARLY_OTROS && r.stops.some(x => x.id !== id && dlDe(x.id) - x.eta > EARLY_OTROS)) return null;
       if (techo && rtEsperaDe('sal', order[lane.id]) > techo) return null;
       holg0[lane.id] = Math.min(holg0[lane.id] != null ? holg0[lane.id] : 0, r.holg);
       if (!encadenar(cc, k + 1, r.arrival + rt.TURNAROUND, 'airport')) return null;
@@ -1348,6 +1372,170 @@
         apoyo = { car: car.id, vueltas: suyas.length, tramos: tramos.map(t => ({ desde: rtToHM24(t.desde), hasta: rtToHM24(t.hasta), vueltas: t.vueltas, pax: t.pax })) };
       }
     }
+
+    // COLOCAR CON AVISO (26-nov-2026, Harold: «métetelos en la ruta y coloca que no hay
+    // carro, o dónde se supone que se puede colocar; ¿de qué sirve el optimizador si no
+    // puede hacer eso?»). Lo que quedó por fuera se prueba otra vez aflojando los topes
+    // SOLO para esa persona: todo el colchón de entrega, recogerla hasta 90 min antes y
+    // dejarla esperar hasta 40 min en JMC. A los demás los siguen cuidando los topes de
+    // siempre (ESPERA_OTROS, EARLY_OTROS, encadenar). La vuelta donde entra lleva escrito
+    // qué regla se rompe y por cuánto (lane.avisos): el jefe decide. Quien ni así cabe
+    // queda sin carro, pero con dónde iría y cuántos minutos le faltan (rt.sugerencias).
+    const infracciones = () => {
+      const v = {};
+      lanes.forEach(l => {
+        const c = rtCarCompute(l.id);
+        if (l.type === 'sal') {
+          c.stops.forEach(s => { const md = Math.round(dlDe(s.id) - s.eta); if (EARLY_OTROS && md > EARLY_OTROS) v[s.id + '|mad'] = md; });
+          if (c.holg < 0) v[l.id + '|col'] = Math.round(c.holg);
+        } else {
+          order[l.id].forEach(id => { const w = Math.round(Math.max(M(l.start), saleDeUno(id)) - saleDeUno(id)); if (w > ESPERA_OTROS) v[id + '|esp'] = w; });
+        }
+      });
+      return v;
+    };
+    const nom = (id) => String((rt.aux[id] && rt.aux[id].n) || 'Tripulante').split(' ')[0];
+    const sugerir = (id) => {
+      const a = rt.aux[id], dl = dlDe(id);
+      let mejor = null;
+      rt.cars.forEach(car => {
+        const cc = delCarro(car.id);
+        for (let i = 0; i <= cc.length; i++) {
+          const prev = cc[i - 1], next = cc[i];
+          const libre = prev ? finDe(prev) : libreDe(car), pos = prev ? posDe(prev) : null;
+          if (prev && libre > dl + 120) continue;
+          if (next && M(next.start) < dl - 240) continue;
+          const lane = { id: '__sugerir', car: car.id, vuelta: 99, type: a.type, start: '00:00', origin: a.type === 'lle' ? 'airport' : pos };
+          lanes.push(lane); order[lane.id] = [id];
+          let falta = null, txt = '';
+          const quien = car.apoyo ? 'El carro de apoyo' : 'El ' + car.id;
+          const donde = pos === 'airport' ? ' en JMC' : (pos ? ' en ' + ((rt.aux[pos] && rt.aux[pos].zona) || 'otra casa') : '');
+          try {
+            if (a.type === 'sal') {
+              lane.start = rtToHM24(Math.max(0, dl - 45));
+              let ini = rtRedondea5(rtCarCompute(lane.id).depart);
+              if (ini < libre) ini = ceil5(libre);
+              lane.start = rtToHM24(ini);
+              const r = rtCarCompute(lane.id);
+              const sinColchon = Math.max(0, Math.round(-r.holg));
+              const tarde = Math.max(0, sinColchon - rt.AIRPORT_BUFFER);
+              const choque = next ? Math.max(0, Math.round(r.arrival + rt.TURNAROUND - M(next.start))) : 0;
+              falta = sinColchon + choque;
+              txt = `${quien} queda libre ${rtToHM24(libre)}${donde}: la recogería ${rtToHM24(r.stops[0].cita != null ? r.stops[0].cita : rtCita(r.stops[0].eta))} y llegaría a JMC ${rtToHM24(r.arrival)}`
+                + (tarde ? `, ${tarde} min después de la presentación` : sinColchon ? `, ${rt.AIRPORT_BUFFER - sinColchon} min antes de la presentación (sin colchón)` : '')
+                + (choque ? `; su vuelta de las ${next.start} saldría ${choque} min tarde` : '');
+            } else {
+              rt._hora = dl + 20; rt._tipo = 'lle';
+              const ideal = dl + rtDeplaneOf([id], dl);
+              const listo = libre + (pos && pos !== 'airport' ? rtLegMin(pos, 'airport') : 0);
+              lane.landing = rtToHM24(dl);
+              lane.start = rtToHM24(rtRedondea5Arr(Math.max(ideal, listo)));
+              const r = rtCarCompute(lane.id);
+              const espera = Math.max(0, Math.round(listo - ideal));
+              let choque = 0;
+              if (next) { rt._hora = r.arrival; rt._tipo = next.type; choque = Math.max(0, Math.round(r.arrival + 2 + (next.type === 'lle' ? rtLegMin(id, 'airport') : 0) - M(next.start))); }
+              falta = Math.max(0, espera - ESPERA_OTROS) + choque;
+              txt = `${quien} llega a JMC ${rtToHM24(listo)}${donde ? ' (viene de' + donde.replace(/^ en/, '') + ')' : ''}: esperaría ${espera} min`
+                + (choque ? `; su vuelta de las ${next.start} saldría ${choque} min tarde` : '');
+            }
+          } catch (e) { falta = null; }
+          lanes.pop(); delete order[lane.id];
+          if (falta != null && (!mejor || falta < mejor.falta)) mejor = { falta, txt };
+        }
+      });
+      // Subirla a una vuelta ya armada de su mismo tipo, cerca de su hora: dice a
+      // quién perjudica (que ese es el motivo por el que no entró).
+      lanes.filter(L => L.type === a.type).forEach(L => {
+        const car = rt.cars.find(c => c.id === L.car) || {};
+        const previo = order[L.id].slice(), start0 = L.start, landing0 = L.landing;
+        if (rtPaxOf(previo) + (a.pax || 1) > rtCapOf(car)) return;
+        const quien = car.apoyo ? 'el carro de apoyo' : 'el ' + car.id;
+        const con = previo.map(nom).join(', ');
+        let falta = null, txt = '';
+        try {
+          const c0 = rtCarCompute(L.id);
+          const hora0 = a.type === 'sal' ? c0.hardDL : M(L.landing || L.start);
+          if (Math.abs(hora0 - dl) > 75) return;
+          const cc = delCarro(L.car), k = cc.findIndex(l => l.id === L.id), prev = cc[k - 1], next = cc[k + 1];
+          const partes = [];
+          if (a.type === 'sal') {
+            order[L.id] = rtBestOrder(previo.concat([id]), L.origin);
+            const libre = prev ? finDe(prev) : libreDe(car);
+            let ini = rtRedondea5(rtCarCompute(L.id).depart);
+            if (ini < libre) ini = ceil5(libre);
+            L.start = rtToHM24(ini);
+            const r = rtCarCompute(L.id);
+            const sinColchon = Math.max(0, Math.round(-r.holg));
+            const otros = r.stops.filter(s => s.id !== id).map(s => ({ id: s.id, md: Math.round(dlDe(s.id) - s.eta) })).sort((x, y) => y.md - x.md);
+            const yo = r.stops.find(s => s.id === id);
+            const madYo = yo ? Math.round(dl - yo.eta) : 0;
+            const choque = next ? Math.max(0, Math.round(r.arrival + rt.TURNAROUND - M(next.start))) : 0;
+            const madOtros = otros.length ? otros[0].md : 0;
+            falta = sinColchon + Math.max(0, madOtros - (EARLY_OTROS || 999)) + Math.max(0, madYo - 90) + choque;
+            if (sinColchon > rt.AIRPORT_BUFFER) partes.push(`llegarían ${sinColchon - rt.AIRPORT_BUFFER} min después de la presentación`);
+            else if (sinColchon) partes.push(`llegarían ${rt.AIRPORT_BUFFER - sinColchon} min antes de la presentación (sin colchón)`);
+            if (EARLY_OTROS && madOtros > EARLY_OTROS) partes.push(`a ${nom(otros[0].id)} la recogerían ${madOtros} min antes`);
+            if (madYo > (EARLY_OTROS || 999)) partes.push(`a ${nom(id)} la recogerían ${madYo} min antes`);
+            if (choque) partes.push(`su vuelta de las ${next.start} saldría ${choque} min tarde`);
+            txt = `Cabe con ${con} en ${quien} (sale ${rtToHM24(ini)})` + (partes.length ? ', pero ' + partes.join('; ') : '');
+          } else {
+            const sale = dl + rtDeplaneOf([id], dl);
+            const ini = Math.max(M(L.start), rtRedondea5Arr(sale));
+            if (L.landing && dl > M(L.landing)) L.landing = rtToHM24(dl);
+            L.start = rtToHM24(ini);
+            order[L.id] = rtHomesPlan(previo.concat([id])).ord;
+            const r = rtCarCompute(L.id);
+            const esperaYo = Math.max(0, Math.round(ini - sale));
+            const otros = previo.map(x => ({ id: x, w: Math.round(Math.max(ini, saleDeUno(x)) - saleDeUno(x)) })).sort((x, y) => y.w - x.w);
+            const wOtros = otros.length ? otros[0].w : 0;
+            let choque = 0;
+            if (next) { rt._hora = r.arrival; rt._tipo = next.type; choque = Math.max(0, Math.round(r.arrival + 2 + (next.type === 'lle' ? rtLegMin(order[L.id][order[L.id].length - 1], 'airport') : 0) - M(next.start))); }
+            falta = Math.max(0, esperaYo - ESPERA_OTROS) + Math.max(0, wOtros - ESPERA_OTROS) + choque;
+            if (esperaYo > ESPERA_OTROS) partes.push(`${nom(id)} esperaría ${esperaYo} min`);
+            if (wOtros > ESPERA_OTROS) partes.push(`${nom(otros[0].id)} esperaría ${wOtros} min`);
+            if (choque) partes.push(`su vuelta de las ${next.start} saldría ${choque} min tarde`);
+            txt = `Cabe con ${con} en ${quien} (sale de JMC ${rtToHM24(ini)})` + (partes.length ? ', pero ' + partes.join('; ') : '');
+          }
+        } catch (e) { falta = null; }
+        order[L.id] = previo; L.start = start0; L.landing = landing0;
+        if (falta != null && (!mejor || falta < mejor.falta)) mejor = { falta, txt };
+      });
+      return mejor ? mejor.txt : 'Ningún carro la alcanza ese día';
+    };
+    rt.sugerencias = {};
+    if (unassigned.length) {
+      const antes = infracciones();
+      const sueltos = unassigned.slice().sort((a, b) => dlDe(a) - dlDe(b));
+      const early0 = rt.MAX_EARLY;
+      ESPERA_MAX = 40; flex = rt.AIRPORT_BUFFER; if (rt.MAX_EARLY) rt.MAX_EARLY = Math.max(rt.MAX_EARLY, 90);
+      const apoyoCar = rt.cars.find(c => c.apoyo);
+      try {
+        sueltos.forEach(id => {
+          if (!unassigned.includes(id)) return;
+          const tr = { type: rt.aux[id].type, ids: [id], dlMin: dlDe(id) };
+          colocarViaje(tr, null);
+          if (unassigned.includes(id) && apoyoCar) colocarViaje(tr, apoyoCar.id);
+        });
+      } finally { ESPERA_MAX = 15; flex = 0; rt.MAX_EARLY = early0; }
+      const despues = infracciones();
+      lanes.forEach(l => {
+        const metidos = order[l.id].filter(id => sueltos.includes(id));
+        if (!metidos.length) return;
+        const av = [];
+        if (l.type === 'sal') {
+          const h = despues[l.id + '|col'];
+          if (h != null && !(antes[l.id + '|col'] <= h)) av.push(h < -rt.AIRPORT_BUFFER ? `Llega a JMC ${-h - rt.AIRPORT_BUFFER} min después de la presentación` : `Llega a JMC ${rt.AIRPORT_BUFFER + h} min antes de la presentación (sin colchón)`);
+        }
+        order[l.id].forEach(id => {
+          const md = despues[id + '|mad'], es = despues[id + '|esp'];
+          if (md != null && !(antes[id + '|mad'] >= md)) av.push(`${nom(id)}: la recogen ${md} min antes de la presentación`);
+          if (es != null && !(antes[id + '|esp'] >= es)) av.push(`${nom(id)}: espera ${es} min en JMC`);
+        });
+        av.unshift(`${metidos.map(nom).join(' y ')} ${metidos.length > 1 ? 'entraron' : 'entró'} sin carro libre`);
+        l.avisos = av;
+      });
+      unassigned.forEach(id => { rt.sugerencias[id] = sugerir(id); });
+    }
     // Numerar las vueltas de cada carro en el orden en que ruedan.
     const renom = {};
     rt.cars.forEach(car => delCarro(car.id).forEach((l, i) => { renom[l.id] = { id: `${car.id}·V${i + 1}`, vuelta: i + 1 }; }));
@@ -1365,6 +1553,7 @@
   //   libre: { carro: minuto } desde cuándo está libre cada carro (después de lo que
   //          ya hizo o está haciendo). Sin él, desde su avail0, como siempre.
   function rtSolveDay(opts = {}) {
+    rt.sugerencias = {};   // 26-nov: dónde iría cada sin carro (lo llena rtRepasoV2)
     const soloIds = opts.solo instanceof Set ? opts.solo : null;
     const libreDe = (c) => Math.max(rtToMin(c.avail0 || '00:00'), (opts.libre && opts.libre[c.id]) || 0);
     // TABLERO GENERAL: salidas y llegadas conviven — el carro que deja en el
@@ -1504,7 +1693,7 @@
     const oleadas = [];
     while (pend.length) {
       const base = pend.shift();
-      rt._hora = horaDe(base.type, base.dlMin);
+      rt._tipo = base.type; rt._hora = horaDe(base.type, base.dlMin);
       const g = { type: base.type, dlMin: base.dlMin, ids: base.ids.slice() };
       // El corte natural está donde se ABRE UN HUECO entre hora y hora, no a una
       // distancia fija de la primera. Mirando el día: 3:30 · 3:30 · 3:40 · 3:50 ·
@@ -1560,7 +1749,7 @@
     //    para no separar a dos personas de la misma puerta en carros distintos).
     const trips = [];
     oleadas.forEach(w => {
-      rt._hora = horaDe(w.type, w.dlMin);
+      rt._tipo = w.type; rt._hora = horaDe(w.type, w.dlMin);
       // Un viaje cabe si NO se pasa del cupo y NO se pasa del techo de espera.
       // El techo importa aquí y no solo al fusionar: una oleada de 4 personas
       // regadas por todo Rionegro cabe de sobra en el carro y aun así deja al
@@ -1608,13 +1797,13 @@
     // salida —que cabía de sobra ANTES— salía sin carro. 10-nov: 13 sin carro.
     const fallidos = [];
     if (rt.V2) {
-      const arranca = (tr) => { rt._hora = horaDe(tr.type, tr.dlMin); return tr.type === 'lle' ? tr.dlMin + rtDeplaneOf(tr.ids, tr.dlMin) : tr.dlMin - rt.AIRPORT_BUFFER - rtTripDur(tr.ids, null); };
+      const arranca = (tr) => { rt._tipo = tr.type; rt._hora = horaDe(tr.type, tr.dlMin); return tr.type === 'lle' ? tr.dlMin + rtDeplaneOf(tr.ids, tr.dlMin) : tr.dlMin - rt.AIRPORT_BUFFER - rtTripDur(tr.ids, null); };
       trips.forEach(tr => { tr._ini = arranca(tr); });
       trips.sort((a, b) => (a._ini - b._ini) || (a.dlMin - b.dlMin));
     }
     trips.forEach(tr => {
       let best = null;
-      rt._hora = horaDe(tr.type, tr.dlMin);
+      rt._tipo = tr.type; rt._hora = horaDe(tr.type, tr.dlMin);
       if (tr.type === 'lle') {
         // LLEGADA: hay que ESTAR en MDE cuando salgan (aterriza + desembarque;
         // los de tierra, 0092, a su hora).

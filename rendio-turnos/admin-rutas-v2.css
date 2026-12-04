@@ -696,3 +696,6 @@
 /* Quien no tiene vuelta, en su hora y en rojo (antes solo estaba en Avisos). */
 #routes-v2 .rv2-row--sinv { border-color: #F0C2BB; box-shadow: inset 4px 0 0 var(--red); background: color-mix(in srgb, var(--red-soft) 40%, var(--panel)); cursor: default; }
 #routes-v2 .rv2-row--sinv .drv.sinv { color: var(--red-ink); font-weight: 700; }
+/* 26-nov: dónde iría el que no tiene carro, y la vuelta donde entró aflojando un tope */
+#routes-v2 .rv2-sugerencia { display: block; margin-top: 6px; font-size: 12.5px; line-height: 1.35; color: var(--red-ink); }
+#routes-v2 .rv2-forzada { display: block; margin-top: 2px; font-weight: 600; }
