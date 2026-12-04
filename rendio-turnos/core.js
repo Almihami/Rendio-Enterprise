@@ -612,6 +612,12 @@
     if (tab === 'routes' && cad && window.RendioCadena && typeof window.RendioCadena.abrir === 'function') {
       setTimeout(() => { try { window.RendioCadena.abrir(cad); } catch (e) { /* */ } }, 0);
     }
+    // «🗺️ PreRuta de mañana · borrador de las 7:45 p. m.» (0192): `#/rutas?preruta=AAAA-MM-DD`
+    // abre Asignación y la hoja PreRuta con el borrador de ese día (admin-whatsapp.js).
+    const pre = params.get('preruta');
+    if (tab === 'routes' && pre && window.RendioWhatsApp && typeof window.RendioWhatsApp.abrir === 'function') {
+      setTimeout(() => { try { window.RendioWhatsApp.abrir({ dia: pre, fuente: 'pre' }); } catch (e) { /* */ } }, 0);
+    }
     const xl = params.get('excel');
     if (tab === 'routes' && xl && window.RendioRutaJulian && typeof window.RendioRutaJulian.ofrecer === 'function') {
       setTimeout(() => { try { window.RendioRutaJulian.ofrecer(xl); } catch (e) { /* */ } }, 0);

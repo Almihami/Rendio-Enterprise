@@ -296,15 +296,15 @@ console.log('\n── El botón y el modal ──');
   const btn = q('#rt-waBtn');
   t('el botón está en la barra de Asignación, antes de «Optimizar»',
     btn && btn.closest('#routes-ui .sub') && btn.nextElementSibling && btn.nextElementSibling.id === 'rt-optBtn');
-  t('tooltip «Copiar plan para WhatsApp» y ícono SVG en línea', btn?.getAttribute('title') === 'Copiar plan para WhatsApp'
-    && btn.getAttribute('aria-label') === 'Copiar plan para WhatsApp' && btn.querySelector('svg path'));
+  t('se llama «PreRuta» (0192): tooltip, aria-label e ícono SVG en línea', btn?.getAttribute('title') === 'PreRuta: la ruta en formato de WhatsApp'
+    && btn.getAttribute('aria-label') === 'PreRuta' && btn.querySelector('svg path'));
   btn.focus();
   click(btn);
   const ovl = q('#rwa-ovl');
   t('al tocarlo abre el modal', ovl && ovl.classList.contains('show') && ovl.parentElement === w.document.body);
-  t('es un diálogo modal con título', q('#rwa-ovl [role="dialog"]')?.getAttribute('aria-modal') === 'true' && q('#rwa-titulo')?.textContent === 'Plan para WhatsApp');
+  t('es un diálogo modal con título', q('#rwa-ovl [role="dialog"]')?.getAttribute('aria-modal') === 'true' && q('#rwa-titulo')?.textContent === 'PreRuta');
   const ta = q('#rwa-ta');
-  t('textarea de solo lectura con el texto exacto', ta && ta.readOnly && ta.value === RW.texto());
+  t('textarea con el texto exacto, y se puede editar (0192)', ta && !ta.readOnly && ta.value === RW.texto());
   t('subtítulo con la fecha y las vueltas', /viernes.*9 de octubre/i.test(q('#rwa-sub').textContent) && /6 vueltas/.test(q('#rwa-sub').textContent), q('#rwa-sub').textContent);
   const sr = q('#rwa-sinRutear');
   t('aviso de sin rutear: cuántos y quiénes, en orden de hora', sr && /2 sin carro/.test(sr.textContent)
@@ -330,7 +330,7 @@ console.log('\n── El botón y el modal ──');
   q('#rwa-ok').textContent = '';
   click(q('#rwa-copiar')); await wait();
   t('sin clipboard: selecciona todo y execCommand("copy") → «Copiado»', cmd === 'copy' && selLen === RW.texto().length && q('#rwa-ok').textContent === 'Copiado', `${cmd} ${selLen}`);
-  t('el textarea vuelve a quedar de solo lectura', q('#rwa-ta').readOnly === true);
+  t('el textarea sigue editable después de copiar', q('#rwa-ta').readOnly === false);
   // Clipboard que rechaza (sin permiso) y execCommand que no copia
   Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('NotAllowedError'); } } });
   w.document.execCommand = () => false;
@@ -417,6 +417,80 @@ console.log('\n── Día vacío, sin carros, plan sin armar ──');
   // Alguien que no está ni en una vuelta ni en el pool no desaparece.
   rt.pool = [];
   t('quien no está en ningún carro sale aunque el pool lo haya perdido', RW.texto().includes('Jolene Capron (Olivar Apartamentos) (QUIZÁS NO HAYA CARRO)'));
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+console.log('\n── PreRuta (0192): el borrador automático, editable ──');
+{
+  const { w, q, qa, click, RW, rt, rtCfg } = B;
+  const Api = w.__ApiStub;
+  const escribir = (ta, v) => { ta.value = v; ta.dispatchEvent(new w.Event('input', { bubbles: true })); };
+  const BORR = 'PreRuta · vie 9 oct\n\n3:10 Ana (Mota)\n3:15 Luis (Viverdi)\nDeben estar 3:40\n⚠ Luis entró sin carro libre\n\n5:02 Fabiana (P57502)';
+  const fila = (id, slot, extra = {}) => ({ id, day: '2026-10-09', slot, estado: 'ok', texto: BORR, resumen: { pedidos: 5, vueltas: 3, sinCarro: 1, avisos: 1 }, created_at: '2026-10-09T01:15:00Z', ...extra });
+  RW.cerrar(); cargarDia(rt, rtCfg);
+  let pedidos = [];
+  Api.listPrerutas = async (d) => { pedidos.push(d); return [fila('p2', '20:15'), fila('p1', '19:45', { texto: 'viejo' })]; };
+
+  click(q('#rt-waBtn')); await wait();
+  t('al abrir pide las corridas del día del tablero', pedidos.join() === rt.day, pedidos.join());
+  const seg = () => qa('#rwa-seg [data-rwa-fuente]');
+  t('con plan en el tablero Y borrador: deja elegir, y arranca en lo del tablero', !q('#rwa-seg').hidden && seg().map((b) => b.textContent).join(' | ') === 'Borrador de las 8:15 p. m. | Lo del tablero'
+    && seg()[1].classList.contains('on') && q('#rwa-ta').value === RW.texto(), seg().map((b) => b.textContent).join(' | '));
+  click(seg()[0]);
+  t('«Borrador de las 8:15 p. m.» muestra el último borrador, tal cual', q('#rwa-ta').value === BORR && seg()[0].getAttribute('aria-pressed') === 'true');
+  t('dice de qué hora es y qué trae', /borrador de las 8:15 p\. m\./.test(q('#rwa-sub').textContent) && /Borrador de las 8:15 p\. m\. · 5 pedidos · 3 vueltas · 1 sin carro libre\./.test(q('#rwa-preNota').textContent), q('#rwa-preNota')?.textContent);
+  t('y que el tablero no se toca solo', /el tablero no se toca solo/.test(q('#rwa-preNota').textContent));
+  t('la casilla de carros es solo de lo del tablero', q('#rwa-chkWrap').hidden === true);
+  t('sin tocar nada no ofrece deshacer; sí quitar los avisos', q('#rwa-restablecer').hidden && !q('#rwa-sinAvisos').hidden);
+
+  escribir(q('#rwa-ta'), BORR + '\n6:00 Nuevo (Olivar)');
+  const pref = 'https://wa.me/?text=';
+  t('al editar: WhatsApp lleva lo editado y aparece «Deshacer mis cambios»', decodeURIComponent(q('#rwa-wa').getAttribute('href').slice(pref.length)).endsWith('6:00 Nuevo (Olivar)') && !q('#rwa-restablecer').hidden);
+  let copiado = null;
+  Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: async (x) => { copiado = x; } } });
+  click(q('#rwa-copiar')); await wait();
+  t('Copiar copia lo editado', copiado === BORR + '\n6:00 Nuevo (Olivar)');
+  RW.cerrar(); RW.abrir({ fuente: 'pre' }); await wait();
+  t('cerrar y volver a abrir conserva lo editado', q('#rwa-ta').value.endsWith('6:00 Nuevo (Olivar)') && !q('#rwa-restablecer').hidden);
+  click(q('#rwa-sinAvisos'));
+  t('«Quitar los avisos ⚠» saca esas líneas y nada más', !/⚠/.test(q('#rwa-ta').value) && q('#rwa-ta').value.includes('Deben estar 3:40\n\n5:02 Fabiana') && q('#rwa-sinAvisos').hidden, q('#rwa-ta').value);
+  click(q('#rwa-restablecer'));
+  t('«Deshacer mis cambios» vuelve al borrador como llegó', q('#rwa-ta').value === BORR && q('#rwa-restablecer').hidden);
+
+  // Pasar al tablero = dejar el texto en «Pegar la ruta» de ese día y abrir esa hoja.
+  t('sin el módulo de «Pegar la ruta» no ofrece pasar al tablero', q('#rwa-tablero').hidden === true);
+  let abiertas = 0; w.RendioRutaJulian = { abrir: () => { abiertas++; } };
+  RW.cerrar(); RW.abrir({ fuente: 'pre' }); await wait();
+  escribir(q('#rwa-ta'), BORR.replace('3:10 Ana', '3:05 Ana'));
+  t('con el borrador del día del tablero ofrece «Pasar al tablero»', q('#rwa-tablero').hidden === false);
+  click(q('#rwa-tablero'));
+  t('…deja el texto EDITADO en «Pegar la ruta» de ese día, cierra y abre esa hoja', w.localStorage.getItem('rendio.rutaJulian.' + rt.day) === BORR.replace('3:10 Ana', '3:05 Ana') && abiertas === 1 && !q('#rwa-ovl').classList.contains('show'));
+  RW.abrir({ fuente: 'tab' }); await wait();
+  t('lo del tablero nunca ofrece «Pasar al tablero»', q('#rwa-ta').value === RW.texto() && q('#rwa-tablero').hidden === true);
+  RW.cerrar();
+
+  // El aviso trae OTRO día: se ve el borrador de ese día y no se ofrece pasarlo.
+  pedidos = [];
+  Api.listPrerutas = async (d) => { pedidos.push(d); return [fila('q2', '20:15')]; };
+  RW.abrir({ dia: '2026-12-04', fuente: 'pre' }); await wait();
+  t('el aviso abre el borrador del día que trae (aunque el tablero esté en otro)', pedidos.join() === '2026-12-04' && q('#rwa-ta').value === BORR && q('#rwa-seg').hidden && /4 de diciembre/.test(q('#rwa-sub').textContent), q('#rwa-sub').textContent);
+  t('…y dice que para pasarlo hay que abrir ese día', q('#rwa-tablero').hidden && /abre ese día en Asignación/.test(q('#rwa-preOtro')?.textContent || ''));
+  RW.cerrar();
+  Api.listPrerutas = async () => [];
+  RW.abrir({ dia: '2026-12-05', fuente: 'pre' }); await wait();
+  t('un día sin borrador lo dice, con las horas en que se arma', /Todavía no hay borrador automático/.test(q('#rwa-vacio')?.textContent || '') && /7:45, 8:15, 9:00 y 11:00 p\. m\./.test(q('#rwa-vacio').textContent) && q('#rwa-copiar').disabled, q('#rwa-vacio')?.textContent);
+  RW.cerrar();
+  Api.listPrerutas = async () => [{ ...fila('p9', '23:00'), estado: 'publicado', texto: null }, fila('p3', '21:00')];
+  RW.abrir({ fuente: 'pre' }); await wait();
+  t('con el día ya publicado muestra el último borrador y avisa que no se arman más', q('#rwa-ta').value === BORR && /ya está publicado/.test(q('#rwa-prePub')?.textContent || '') && /borrador de las 9:00 p\. m\./.test(q('#rwa-sub').textContent));
+  RW.cerrar();
+  Api.listPrerutas = async () => null;   // sin 0192 o sin red
+  RW.abrir(); await wait();
+  t('si no se pueden leer los borradores, queda lo del tablero como siempre', q('#rwa-ta').value === RW.texto() && q('#rwa-seg').hidden);
+  RW.cerrar();
+  delete Api.listPrerutas; delete w.RendioRutaJulian;
+  t('core.js: el aviso `#/rutas?preruta=AAAA-MM-DD` abre la hoja con ese día', /params\.get\('preruta'\)/.test(read('core.js')) && /RendioWhatsApp\.abrir\(\{ dia: pre, fuente: 'pre' \}\)/.test(read('core.js')));
+  t('api.js lee route_prerutas del día, la más nueva primero', /from\('route_prerutas'\)[\s\S]{0,220}\.eq\('day', day\)\.order\('created_at', \{ ascending: false \}\)/.test(read('api.js')) && /saveRoutePlan, listPrerutas,/.test(read('api.js')));
 }
 
 // ══════════════════════════════════════════════════════════════════════════

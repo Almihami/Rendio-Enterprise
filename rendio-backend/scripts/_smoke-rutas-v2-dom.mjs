@@ -693,7 +693,7 @@ console.log('\n── F · teclado, WhatsApp, llegadas en el detalle ──');
   // WhatsApp
   click(q('#rv2-wa'));
   t('WhatsApp sin el módulo: «Aún no disponible»', b.toastV2() === 'Aún no disponible');
-  t('el botón es solo el logo, con tooltip y aria-label', q('#rv2-wa').getAttribute('title') === 'Copiar plan para WhatsApp' && q('#rv2-wa').getAttribute('aria-label') === 'Copiar plan para WhatsApp' && txt(q('#rv2-wa')) === '' && !!q('#rv2-wa svg path'));
+  t('el botón es solo el logo, con tooltip y aria-label', q('#rv2-wa').getAttribute('title') === 'PreRuta: la ruta en formato de WhatsApp' && q('#rv2-wa').getAttribute('aria-label') === 'PreRuta' && txt(q('#rv2-wa')) === '' && !!q('#rv2-wa svg path'));
   t('…a la izquierda de Re-optimizar', q('#rv2-wa').nextElementSibling === q('#rv2-reopt'));
   let abierto = 0; w.RendioWhatsApp = { abrir: () => { abierto++; } };
   click(q('#rv2-wa'));

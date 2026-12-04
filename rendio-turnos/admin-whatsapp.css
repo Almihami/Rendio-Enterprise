@@ -74,3 +74,11 @@
   #rwa-ovl .rwa-ok:empty{display:none}
   #rwa-ovl .rwa-btn{flex:1 1 0}
 }
+
+/* 0192 · PreRuta: elegir entre el borrador automático y lo del tablero, y los enlaces de la barra. */
+#rwa-ovl .rwa-seg{display:flex;gap:6px;padding:10px 18px 0;flex-wrap:wrap}
+#rwa-ovl .rwa-segb{font:inherit;font-size:12.5px;font-weight:700;padding:7px 12px;border-radius:999px;border:1.5px solid var(--line2);background:var(--panel);color:var(--ink2);cursor:pointer;min-height:36px}
+#rwa-ovl .rwa-segb.on{border-color:var(--ink);background:var(--ink);color:var(--panel)}
+#rwa-ovl .rwa-link{font:inherit;font-size:12.5px;font-weight:700;padding:6px 2px;border:0;background:none;color:var(--ink2);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+#rwa-ovl .rwa-link:hover{color:var(--ink)}
+@media (max-width: 768px){#rwa-ovl .rwa-seg{padding-left:16px;padding-right:16px}}
