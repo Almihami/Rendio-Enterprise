@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import { cargarFuentes } from './preruta/fuentes-node.mjs';
 import * as gen from '../supabase/functions/preruta/fuentes.gen.js';
 import { prerutaCorrer } from '../supabase/functions/preruta/nucleo.js';
+import { soloLaLista } from '../supabase/functions/preruta/texto.js';
 
 const RT = new URL('../../rendio-turnos/', import.meta.url).pathname;
 let ok = 0, bad = 0;
@@ -48,5 +49,29 @@ if (a && b) {
   t('el resumen cuenta pedidos, salidas, llegadas y vueltas', b.resumen.pedidos === 3 && b.resumen.salidas === 2 && b.resumen.llegadas === 1 && b.resumen.vueltas >= 2, b.resumen);
   t('las recogidas van de 5 en 5', b.texto.split('\n').filter((l) => /^\d{1,2}:\d{2} /.test(l) && !/\(AV9314\)/.test(l)).every((l) => Number(l.split(' ')[0].split(':')[1]) % 5 === 0), b.texto);
 }
+console.log('\n── El texto que se guarda ──');
+{
+  const crudo = '──────── PROGRAMACIÓN 2026-12-04 ────────\n3 carros, 4 puestos cada uno · tiempos por carretera (osrm)\n\n2:40 Ana (Mota)\nDebe estar 3:00\n⚠ Ana entró sin carro libre\n\n5:02 Caro (AV9314)\n\nSIN CARRO (3)\n\n13:10 Dani (Urbanización Uno) — debe estar\n14:12 Vale (Solare) — aterriza\n15:00 Tito (Tierra) — sale del terminal\n\n';
+  const limpio = soloLaLista(crudo);
+  t('sin el encabezado del arnés: empieza en la primera recogida', limpio.startsWith('2:40 Ana (Mota)\nDebe estar 3:00\n⚠ Ana entró sin carro libre\n\n5:02 Caro (AV9314)\n'), limpio);
+  t('los sin carro llevan la hora al final del renglón', limpio.endsWith('SIN CARRO (3)\n\n• Dani (Urbanización Uno) — debe estar 13:10\n• Vale (Solare) — aterriza 14:12\n• Tito (Tierra) — sale del terminal 15:00\n'), limpio);
+  t('un texto sin «SIN CARRO» no cambia más que el encabezado', soloLaLista('──────── PROGRAMACIÓN 2026-12-04 ────────\n2 carros, 4 puestos cada uno · x\n\n2:40 Ana (Mota) — debe estar\nDebe estar 3:00\n') === '2:40 Ana (Mota) — debe estar\nDebe estar 3:00\n');
+  // «Pegar la ruta» (el lector real de la app) no arma una vuelta con los sin carro.
+  let leer = null;
+  try {
+    const { createRequire } = await import('node:module');
+    const { JSDOM } = createRequire(import.meta.url)('jsdom');
+    const dom = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only', url: 'http://localhost/' });
+    dom.window.eval(readFileSync(RT + 'admin-ruta-julian.js', 'utf8'));
+    leer = dom.window.RendioRutaJulian._leer;
+  } catch (e) { console.log('  · (sin jsdom: no se prueba el lector de «Pegar la ruta»)', e.message); }
+  if (leer) {
+    const r = leer(limpio, '2026-12-04'), gente = r.bloques.flatMap((x) => x.lineas.map((y) => y.quien));
+    t('«Pegar la ruta» lee las 2 vueltas y deja por fuera a los sin carro', gente.join() === 'Ana,Caro' && r.raras.length === 0, { gente, raras: r.raras });
+    const mal = leer(crudo, '2026-12-04').bloques.flatMap((x) => x.lineas.map((y) => y.quien));
+    t('(con el texto crudo del arnés sí los habría metido: por eso se cambia)', mal.some((x) => /^Dani/.test(x)) && mal.some((x) => /^Vale/.test(x)), mal);
+  }
+}
+
 console.log(`\n${ok} bien · ${bad} mal`);
 process.exit(bad ? 1 : 0);
