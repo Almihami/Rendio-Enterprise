@@ -12,8 +12,10 @@
 //   · texto({ carros })  → string con el plan cargado en Asignación, o '' si no
 //                          hay plan. `carros: true` antepone «[R01] » a la primera
 //                          línea de cada vuelta (= plan-a-whatsapp.mjs --carros).
-//   · abrir()            → modal con el texto (solo lectura), «Copiar» y
-//                          «Abrir WhatsApp». Sin plan, el modal dice por qué.
+//   · abrir({dia, fuente}) → la hoja «PreRuta» (0192): el borrador automático del día
+//                          y/o lo que hay en el tablero, en texto EDITABLE, con
+//                          «Copiar», «Abrir WhatsApp» y «Pasar al tablero». Sin
+//                          nada que mostrar, dice por qué.
 //   · cerrar()
 //   · plan()             → el plan con la MISMA forma del JSON de plan-del-dia.mjs
 //                          (null si no hay). La prueba se lo pasa al generador
@@ -333,13 +335,17 @@
     ovl.innerHTML = `<div class="rwa-box" role="dialog" aria-modal="true" aria-labelledby="rwa-titulo">
       <div class="rwa-h">
         <span class="rwa-hic">${RWA_ICONO}</span>
-        <div class="rwa-ht"><b id="rwa-titulo">Plan para WhatsApp</b><span id="rwa-sub"></span></div>
+        <div class="rwa-ht"><b id="rwa-titulo">PreRuta</b><span id="rwa-sub"></span></div>
         <button type="button" class="rwa-x" data-rwa-cerrar aria-label="Cerrar" title="Cerrar">${RWA_X}</button>
       </div>
+      <div class="rwa-seg" id="rwa-seg" role="group" aria-label="Qué texto ver" hidden></div>
       <div class="rwa-b" id="rwa-cuerpo"></div>
       <div class="rwa-f">
         <label class="rwa-chk" id="rwa-chkWrap"><input type="checkbox" id="rwa-carros"> Marcar el carro de cada vuelta</label>
+        <button type="button" class="rwa-link" id="rwa-sinAvisos" hidden>Quitar los avisos ⚠</button>
+        <button type="button" class="rwa-link" id="rwa-restablecer" hidden>Deshacer mis cambios</button>
         <span class="rwa-ok" id="rwa-ok" role="status" aria-live="polite"></span>
+        <button type="button" class="rwa-btn ghost" id="rwa-tablero" hidden>Pasar al tablero</button>
         <button type="button" class="rwa-btn ghost" id="rwa-copiar">${RWA_COPIA}Copiar</button>
         <a class="rwa-btn wa" id="rwa-wa" target="_blank" rel="noopener noreferrer">${RWA_ICONO}Abrir WhatsApp</a>
       </div>
@@ -348,10 +354,17 @@
     ovl.addEventListener('click', (e) => {
       if (e.target === ovl || e.target.closest('[data-rwa-cerrar]')) { rwaCerrar(); return; }
       if (e.target.closest('#rwa-copiar')) { rwaAccionCopiar(); return; }
+      const seg = e.target.closest('[data-rwa-fuente]');
+      if (seg) { rwaFuente = seg.getAttribute('data-rwa-fuente'); rwaPintar(); return; }
+      if (e.target.closest('#rwa-sinAvisos')) { rwaQuitarAvisos(); return; }
+      if (e.target.closest('#rwa-restablecer')) { if (rwaVista) delete rwaEditado[rwaVista.llave]; rwaPintar(); return; }
+      if (e.target.closest('#rwa-tablero')) { rwaPasarAlTablero(); return; }
       const wa = e.target.closest('#rwa-wa');
       if (wa && wa.getAttribute('aria-disabled') === 'true') e.preventDefault();
     });
     ovl.addEventListener('change', (e) => { if (e.target && e.target.id === 'rwa-carros') rwaPintar(); });
+    // 0192: el texto se puede cambiar; lo cambiado se recuerda mientras no cambie el original.
+    ovl.addEventListener('input', (e) => { if (e.target && e.target.id === 'rwa-ta') rwaAlEscribir(); });
     // Escape cierra; Tab no se escapa del modal.
     ovl.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.preventDefault(); rwaCerrar(); return; }
@@ -373,45 +386,152 @@
     return `<div class="rwa-nota warn" id="rwa-sinRutear"><b>${orden.length} sin carro.</b> Van en el mensaje con «QUIZÁS NO HAYA CARRO»: revísalos antes de mandar.<ul>${filas}${resto}</ul></div>`;
   }
 
+  // ════════════════════════════════════════════════════════════════════
+  // PRERUTA (0192, 3-dic-2026) — el borrador que el optimizador arma solo
+  // ════════════════════════════════════════════════════════════════════
+  // Harold: «en este botón, también el borrador en formato WhatsApp para que
+  // Julián pueda editarlo si quiere; cambiar el nombre y poner PreRuta». El
+  // servidor corre el optimizador a las 7:45, 8:15, 9:00 y 11:00 p. m. con los
+  // pedidos de mañana y guarda el texto (route_prerutas). Aquí se muestra el
+  // último, se puede cambiar, copiar, mandar a WhatsApp o pasar al tablero por
+  // «Pegar la ruta» (el mismo camino de siempre: nada entra al tablero solo).
+  // Lo que ya hacía este botón —el texto de lo que hay en el tablero— sigue
+  // aquí: con los dos a la mano, se elige arriba cuál ver.
+  const rwaPre = { dia: null, filas: null, cargando: false };
+  let rwaFuente = null;          // 'pre' | 'tab' (null = la que toque)
+  let rwaDiaPedido = null;       // el día que trae el aviso (#/rutas?preruta=AAAA-MM-DD)
+  let rwaVista = null;           // lo que está pintado: { fuente, llave, original }
+  const rwaEditado = {};         // llave → { original, texto } como lo dejó el jefe
+  const rwaDiaTablero = () => ((typeof rt !== 'undefined' && rt && rt.day) || null);
+  const rwaDia = () => rwaDiaPedido || rwaDiaTablero();
+  const rwaHora12 = (hm) => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(hm || '')); if (!m) return '';
+    const h = +m[1]; return `${h % 12 === 0 ? 12 : h % 12}:${m[2]} ${h < 12 ? 'a. m.' : 'p. m.'}`;
+  };
+  function rwaHoraFila(f) {
+    const deSlot = rwaHora12(f && f.slot);
+    if (deSlot) return deSlot;
+    try { return rwaHora12(new Date(f.created_at).toLocaleTimeString('en-GB', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit' })); } catch (_) { return ''; }
+  }
+  const rwaFilas = () => (rwaPre.dia === rwaDia() && Array.isArray(rwaPre.filas) ? rwaPre.filas : []);
+  const rwaBorrador = () => rwaFilas().find((f) => f.estado === 'ok' && f.texto) || null;
+  const rwaYaPublicado = () => { const f = rwaFilas()[0]; return !!(f && f.estado === 'publicado'); };
+  async function rwaCargarPre() {
+    const dia = rwaDia();
+    if (!dia || typeof Api === 'undefined' || !Api || typeof Api.listPrerutas !== 'function') return;
+    rwaPre.cargando = dia;
+    let filas = null;
+    try { filas = await Api.listPrerutas(dia); } catch (_) { filas = null; }
+    if (rwaPre.cargando !== dia) return;       // pidieron otro día mientras tanto
+    rwaPre.cargando = false; rwaPre.dia = dia; rwaPre.filas = Array.isArray(filas) ? filas : [];
+    const ovl = document.getElementById('rwa-ovl');
+    if (ovl && ovl.classList.contains('show')) rwaPintar();
+  }
+  function rwaResumenPre(f) {
+    const r = (f && f.resumen) || {}, n = (x) => Number(x) || 0, out = [];
+    if (n(r.pedidos)) out.push(`${n(r.pedidos)} pedido${n(r.pedidos) === 1 ? '' : 's'}`);
+    if (n(r.vueltas)) out.push(`${n(r.vueltas)} vuelta${n(r.vueltas) === 1 ? '' : 's'}`);
+    if (n(r.sinCarro)) out.push(`${n(r.sinCarro)} sin carro libre`);
+    return out.join(' · ');
+  }
+  const RWA_RE_AVISO = /^\s*⚠/;
+  const rwaTexto0 = () => { const ta = document.getElementById('rwa-ta'); return ta ? ta.value : ''; };
+  // Lo que cambia con cada tecla: el enlace de WhatsApp y los botones (el textarea no se repinta).
+  function rwaSincronizar() {
+    const ovl = document.getElementById('rwa-ovl'); if (!ovl) return;
+    const txt = rwaTexto0(), copiar = ovl.querySelector('#rwa-copiar'), wa = ovl.querySelector('#rwa-wa');
+    const editado = !!(rwaVista && rwaEditado[rwaVista.llave] && rwaEditado[rwaVista.llave].texto !== rwaVista.original);
+    copiar.disabled = !txt;
+    if (txt) { wa.setAttribute('href', 'https://wa.me/?text=' + encodeURIComponent(txt)); wa.removeAttribute('aria-disabled'); wa.classList.remove('off'); }
+    else { wa.removeAttribute('href'); wa.setAttribute('aria-disabled', 'true'); wa.classList.add('off'); }
+    ovl.querySelector('#rwa-sinAvisos').hidden = !txt.split('\n').some((l) => RWA_RE_AVISO.test(l));
+    ovl.querySelector('#rwa-restablecer').hidden = !editado;
+    const J = window.RendioRutaJulian;
+    ovl.querySelector('#rwa-tablero').hidden = !(txt && rwaVista && rwaVista.fuente === 'pre' && rwaDia() === rwaDiaTablero() && J && typeof J.abrir === 'function');
+  }
+  function rwaAlEscribir() {
+    if (!rwaVista) return;
+    const txt = rwaTexto0();
+    if (txt === rwaVista.original) delete rwaEditado[rwaVista.llave];
+    else rwaEditado[rwaVista.llave] = { original: rwaVista.original, texto: txt };
+    rwaSincronizar();
+  }
+  function rwaQuitarAvisos() {
+    const ta = document.getElementById('rwa-ta'); if (!ta) return;
+    ta.value = ta.value.split('\n').filter((l) => !RWA_RE_AVISO.test(l)).join('\n');
+    rwaAlEscribir();
+    rwaAviso('Avisos quitados del texto', true);
+  }
+  // «Pasar al tablero»: el texto (como lo dejó) queda en «Pegar la ruta» de ese día y se
+  // abre esa hoja. De ahí en adelante es lo de siempre: leer, revisar y pasar.
+  function rwaPasarAlTablero() {
+    const dia = rwaDia(), txt = rwaTexto0(), J = window.RendioRutaJulian;
+    if (!dia || !txt || !J || typeof J.abrir !== 'function') return;
+    try { localStorage.setItem('rendio.rutaJulian.' + dia, txt); } catch (_) { rwaAviso('No se pudo pasar: copia el texto y pégalo en «Pegar la ruta».', false); return; }
+    rwaCerrar();
+    try { J.abrir(); } catch (e) { /* la hoja avisa */ }
+  }
+
   function rwaPintar() {
     const ovl = rwaMontar();
+    const dia = rwaDia();
+    const enTablero = !rwaDiaPedido;   // sin día pedido se habla del tablero (aunque todavía no tenga día)
     const conCarro = !!(ovl.querySelector('#rwa-carros') || {}).checked;
-    const r = rwaLeer();
-    const txt = r.plan ? rwaFormatear(r.plan, { carros: conCarro }) : '';
+    const r = enTablero ? rwaLeer() : { plan: null, motivo: 'otro-dia', sinRutear: [], hotel: [], total: 0 };
+    const txtTab = r.plan ? rwaFormatear(r.plan, { carros: conCarro }) : '';
+    const pre = rwaBorrador();
+    // Cuál se ve: la que eligió; si no, lo del tablero cuando ya hay plan y, si no, el borrador.
+    let fuente = rwaFuente;
+    if ((fuente === 'pre' && !pre) || (fuente === 'tab' && !txtTab)) fuente = null;
+    if (!fuente) fuente = txtTab ? 'tab' : (pre ? 'pre' : 'tab');
     const cuerpo = ovl.querySelector('#rwa-cuerpo');
-    const copiar = ovl.querySelector('#rwa-copiar');
-    const wa = ovl.querySelector('#rwa-wa');
     const sub = ovl.querySelector('#rwa-sub');
-    ovl.querySelector('#rwa-chkWrap').hidden = !txt;
+    const seg = ovl.querySelector('#rwa-seg');
+    ovl.querySelector('#rwa-chkWrap').hidden = !(fuente === 'tab' && txtTab);
     rwaAviso('');
 
-    if (!txt) {
-      const motivo = r.motivo === 'sin-armar'
-        ? `Hay ${r.total} traslado${r.total === 1 ? '' : 's'} pero todavía no van en ningún carro. Pulsa «Optimizar» (o arrástralos a los carros) y vuelve a abrir esto.`
-        : (RWA_MOTIVO[r.motivo] || RWA_MOTIVO['sin-traslados']);
-      sub.textContent = rwaFecha(typeof rt !== 'undefined' && rt ? rt.day : '');
-      cuerpo.innerHTML = `<div class="rwa-vacio" id="rwa-vacio"><b>No hay plan para copiar</b><p>${rwaEsc(motivo)}</p></div>`;
-      copiar.disabled = true;
-      wa.removeAttribute('href');
-      wa.setAttribute('aria-disabled', 'true');
-      wa.classList.add('off');
+    seg.hidden = !(pre && txtTab);
+    seg.innerHTML = seg.hidden ? '' : [['pre', `Borrador de las ${rwaHoraFila(pre)}`], ['tab', 'Lo del tablero']]
+      .map(([k, t]) => `<button type="button" class="rwa-segb${fuente === k ? ' on' : ''}" data-rwa-fuente="${k}" aria-pressed="${fuente === k}">${rwaEsc(t)}</button>`).join('');
+
+    const original = fuente === 'pre' ? pre.texto : txtTab;
+    if (!original) {
+      const buscando = rwaPre.cargando && rwaPre.cargando === dia;
+      const motivo = buscando ? 'Buscando el borrador de este día…'
+        : !enTablero ? (rwaYaPublicado() ? 'Este día ya está publicado: no se arman borradores.' : 'Todavía no hay borrador automático para este día. Se arma solo a las 7:45, 8:15, 9:00 y 11:00 p. m. de la víspera.')
+          : r.motivo === 'sin-armar'
+            ? `Hay ${r.total} traslado${r.total === 1 ? '' : 's'} pero todavía no van en ningún carro. Pulsa «Optimizar» (o arrástralos a los carros) y vuelve a abrir esto.`
+            : (RWA_MOTIVO[r.motivo] || RWA_MOTIVO['sin-traslados']);
+      sub.textContent = rwaFecha(dia || '');
+      cuerpo.innerHTML = `<div class="rwa-vacio" id="rwa-vacio"><b>${buscando ? 'Un momento' : 'No hay plan para copiar'}</b><p>${rwaEsc(motivo)}</p></div>`;
+      rwaVista = null;
+      rwaSincronizar();
       return;
     }
 
-    const nV = r.plan.vueltas.length;
-    sub.textContent = [rwaFecha(r.plan.dia), `${nV} vuelta${nV === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
     const notas = [];
-    if (r.sinRutear.length) notas.push(rwaListaSinRutear(r.sinRutear));
-    if (r.hotel.length) {
-      notas.push(`<div class="rwa-nota" id="rwa-hotel">De reserva en hotel: <b>${rwaEsc(r.hotel.join(', '))}</b>. El mensaje ya dice a qué hotel va o de cuál sale; el carro está programado como si fuera a JMC (queda a 1–2 km).</div>`);
+    if (fuente === 'pre') {
+      const res = rwaResumenPre(pre);
+      sub.textContent = [rwaFecha(dia), `borrador de las ${rwaHoraFila(pre)}`].filter(Boolean).join(' · ');
+      notas.push(`<div class="rwa-nota" id="rwa-preNota"><b>Borrador de las ${rwaEsc(rwaHoraFila(pre))}</b>${res ? ' · ' + rwaEsc(res) : ''}. Lo armó el optimizador con los pedidos que había a esa hora. Puedes cambiarlo aquí antes de copiarlo${enTablero ? ' o de pasarlo al tablero' : ''}: el tablero no se toca solo.</div>`);
+      if (rwaYaPublicado()) notas.push('<div class="rwa-nota warn" id="rwa-prePub"><b>Este día ya está publicado.</b> No se arman más borradores; este es el último que quedó.</div>');
+      else if (!enTablero) notas.push('<div class="rwa-nota" id="rwa-preOtro">Para pasarlo al tablero, abre ese día en Asignación y vuelve a tocar PreRuta.</div>');
+    } else {
+      const nV = r.plan.vueltas.length;
+      sub.textContent = [rwaFecha(r.plan.dia), `${nV} vuelta${nV === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
+      if (r.sinRutear.length) notas.push(rwaListaSinRutear(r.sinRutear));
+      if (r.hotel.length) {
+        notas.push(`<div class="rwa-nota" id="rwa-hotel">De reserva en hotel: <b>${rwaEsc(r.hotel.join(', '))}</b>. El mensaje ya dice a qué hotel va o de cuál sale; el carro está programado como si fuera a JMC (queda a 1–2 km).</div>`);
+      }
     }
+    const llave = fuente === 'pre' ? 'pre:' + pre.id : 'tab:' + dia + ':' + (conCarro ? 1 : 0);
+    const ed = rwaEditado[llave];
+    if (ed && ed.original !== original) delete rwaEditado[llave];   // el original cambió: lo editado ya no aplica
+    rwaVista = { fuente, llave, original };
     cuerpo.innerHTML = notas.join('')
-      + '<textarea class="rwa-ta" id="rwa-ta" readonly spellcheck="false" aria-label="Texto del plan para WhatsApp"></textarea>';
-    cuerpo.querySelector('#rwa-ta').value = txt;
-    copiar.disabled = false;
-    wa.setAttribute('href', 'https://wa.me/?text=' + encodeURIComponent(txt));
-    wa.removeAttribute('aria-disabled');
-    wa.classList.remove('off');
+      + '<textarea class="rwa-ta" id="rwa-ta" spellcheck="false" aria-label="Texto de la ruta para WhatsApp (se puede editar)"></textarea>';
+    cuerpo.querySelector('#rwa-ta').value = rwaEditado[llave] ? rwaEditado[llave].texto : original;
+    rwaSincronizar();
   }
 
   function rwaAviso(msg, ok) {
@@ -436,13 +556,11 @@
     } catch (_) { /* sin permiso: respaldo */ }
     if (!ta) return false;
     try {
-      // iOS no selecciona un textarea de solo lectura: se suelta un instante.
-      ta.readOnly = false;
       ta.focus();
       ta.select();
       try { ta.setSelectionRange(0, ta.value.length); } catch (_) {}
       return !!(document.execCommand && document.execCommand('copy'));
-    } catch (_) { return false; } finally { ta.readOnly = true; }
+    } catch (_) { return false; }
   }
 
   async function rwaAccionCopiar() {
@@ -452,13 +570,20 @@
     rwaAviso(ok ? 'Copiado' : 'No se pudo copiar: el texto quedó seleccionado, cópialo a mano.', ok);
   }
 
-  function rwaAbrir() {
+  // opts (0192): { dia: 'AAAA-MM-DD', fuente: 'pre' | 'tab' }. Sin nada, el día del tablero.
+  function rwaAbrir(opts) {
+    const o = opts && typeof opts === 'object' && typeof opts.preventDefault !== 'function' ? opts : {};
+    rwaDiaPedido = /^\d{4}-\d{2}-\d{2}$/.test(o.dia || '') && o.dia !== rwaDiaTablero() ? o.dia : null;
+    rwaFuente = o.fuente === 'pre' || o.fuente === 'tab' ? o.fuente : null;
     const ovl = rwaMontar();
     rwaFocoPrevio = document.activeElement;
+    if (rwaPre.dia !== rwaDia()) { rwaPre.filas = null; rwaPre.dia = null; }
+    rwaPre.cargando = rwaDia() && typeof Api !== 'undefined' && Api && typeof Api.listPrerutas === 'function' ? rwaDia() : false;
     rwaPintar();
     ovl.classList.add('show');
     const copiar = ovl.querySelector('#rwa-copiar');
     (copiar && !copiar.disabled ? copiar : ovl.querySelector('.rwa-x')).focus();
+    rwaCargarPre();   // siempre se vuelve a leer: en la noche llega un borrador nuevo cada rato
   }
 
   function rwaCerrar() {
@@ -482,5 +607,6 @@
     cerrar: rwaCerrar,
     plan: () => rwaLeer().plan,
     formatear: rwaFormatear,
+    _pre: rwaPre,   // 0192: las corridas leídas (la prueba las mira)
   };
 })();

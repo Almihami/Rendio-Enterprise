@@ -4852,6 +4852,18 @@
     } catch (_) { return null; }
   }
 
+  // 0192 · PreRuta: las corridas automáticas del optimizador para ese día (la más
+  // nueva primero). Solo las lee un jefe (RLS). null = no se pudo leer (sin 0192 o sin
+  // red): la hoja sigue mostrando lo del tablero, como antes.
+  async function listPrerutas(day) {
+    if (!day) return null;
+    const { data, error } = await sb.from('route_prerutas')
+      .select('id, day, slot, estado, texto, resumen, detalle, created_at')
+      .eq('day', day).order('created_at', { ascending: false }).limit(8);
+    if (error) return null;
+    return data || [];
+  }
+
   async function getPublishedPlan(day, opts) {
     const d0 = day + 'T00:00:00-05:00', d1 = day + 'T23:59:59-05:00';
     const estados = (opts && Array.isArray(opts.estados) && opts.estados.length) ? opts.estados : ['planned', 'in_progress'];
@@ -5376,7 +5388,7 @@
     getMyAuxHeader, notesUser,
     privateBusyAt, decidePrivate, adminChangeReservation, listPrivateRequests, listVehiclesBasic,
     cancelMyReservation, adminCancelReservation, confirmReservationReady, listReservationsAdmin, listRatings,
-    saveRoutePlan, listMyVueltasForDriver, listMyVueltasHistory, getMadrugadaSiguiente, driverSetStopStatus, auxiliarUserIdsForReservations,
+    saveRoutePlan, listPrerutas, listMyVueltasForDriver, listMyVueltasHistory, getMadrugadaSiguiente, driverSetStopStatus, auxiliarUserIdsForReservations,
     driverBoardWithCode, driverMarkAirportArrival, driverAirportNoShow, driverAirportUndo, driverNearStop, driverRouteStarted,
     sendDriverLocation, listLiveOperation, listDispatchAlerts, getSupportDuty, setSupportDuty, mySupportDuty, listSupportTrips,
     listReservationMessages, sendReservationMessage, markReservationMessagesRead, countUnreadMessages,
