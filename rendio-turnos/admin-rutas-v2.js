@@ -314,6 +314,7 @@
       id: lane.id, lane, vuelta: lane.vuelta, vehicle: car.id, cap: rtCapOf(car), type,
       depart: start + retraso, pickup, arrival, end, pres, margin, wait, retraso,
       stops, pax: c.pax, driverId, shift, status, fija, fin, etaSource: rt.etaSource || null,
+      avisos: !fija && Array.isArray(lane.avisos) && lane.avisos.length ? lane.avisos : null,   // 26-nov: entró aflojando un tope (rtRepasoV2)
       propio: lane.drv !== undefined,   // conductor puesto solo a esta vuelta (rtDriverOf)
       delegada: lane.deleg === true,    // 0126: la hace alguien de afuera (sin conductor a propósito)
       delegName: lane.deleg ? (lane.delegName || null) : null,   // 0131: a quién
@@ -792,7 +793,12 @@
       const cuando = (a.type === 'lle' ? `${a.reserva ? 'Termina la asignación' : (a.tierra ? 'Sale del terminal' : 'Aterriza')} ${a.dl}` : `Presentación ${a.dl}`)
         + (resTxt(a) ? ` · ${resTxt(a)}` : '')
         + (rtToMin(a.dl) < rtCut() ? ` (madrugada, turno PM del ${rtDiaAnterior()})` : '');
-      out.push({ k: 'unrouted', html: `<b>${esc(a.n)}</b> no tiene carro<small>${a.type === 'lle' ? 'Llegada' : 'Salida'} · ${esc(cuando)} · ${esc(lugar(id))}</small>`, btn: 'Ubicar', act: `data-act="route" data-crew="${esc(id)}"` });
+      const sug = rt.sugerencias && rt.sugerencias[id];
+      out.push({ k: 'unrouted', html: `<b>${esc(a.n)}</b> no tiene carro<small>${a.type === 'lle' ? 'Llegada' : 'Salida'} · ${esc(cuando)} · ${esc(lugar(id))}</small>${sug ? `<small>Dónde iría: ${esc(sug)}</small>` : ''}`, btn: 'Ubicar', act: `data-act="route" data-crew="${esc(id)}"` });
+    });
+    // 26-nov: vueltas donde el optimizador metió a alguien aflojando un tope.
+    D.routes.filter((r) => r.avisos && !ocultaFila(r)).forEach((r) => {
+      out.push({ k: 'risk', html: `<b>${esc(r.vehicle)}</b> de las ${hhmm(r.pickup)}: ${esc(r.avisos[0])}<small>${esc(r.avisos.slice(1).join(' · ') || 'Revísala antes de publicar')}</small>`, btn: 'Ver', act: `data-act="ver" data-id="${esc(r.id)}"` });
     });
     // 0137: lo que ya bajó de la lista (terminada, pasó su hora) no pide nada.
     D.routes.filter((r) => r.status === 'risk' && !ocultaFila(r)).sort((a, b) => a.arrival - b.arrival).forEach((r) => {
@@ -1074,7 +1080,7 @@
     }).join('');
     const aria = `${r.vehicle}, ${TYPE[r.type]}, ${horaLeida(r)}${r.status === 'risk' ? ', llega tarde' : ''}, ${r.stops.map((s) => nombre(s.crewId)).join(', ')}`;
     return `<div class="rv2-row" role="button" tabindex="0" data-id="${esc(r.id)}" data-s="${r.status}"${fin ? ` data-fin="${fin}"` : ''}${ui.sel === r.id ? ' aria-current="true"' : ''} aria-label="${esc(aria)}">` +
-      `<div class="when">${L ? vistaHTML(L) : `<b class="mono">${horas(r)}</b><small>${sub}</small>`}${estado}</div>` +
+      `<div class="when">${L ? vistaHTML(L) : `<b class="mono">${horas(r)}</b><small>${sub}</small>`}${estado}${r.avisos ? r.avisos.map((t) => `<small class="late rv2-forzada">⚠ ${esc(t)}</small>`).join('') : ''}</div>` +
       `<div class="main"><div class="l1"><span class="rv2-pill ${r.type}">${TYPE[r.type]}</span><b class="car">${hl(r.vehicle)}</b>` +
       (r.delegada
         ? `<span class="drv deleg" title="La hace alguien de afuera: ningún conductor la ve">Delegada${r.delegName ? ' · ' + hl(r.delegName) : ''}</span>`
@@ -1576,6 +1582,7 @@
       '<span class="drv sinv" title="No va en ninguna vuelta: si nadie la ubica, se queda sin carro. El sistema la repone sola si viaja en las próximas horas.">No tiene carro</span></div>' +
       `<div class="people"><span class="rv2-p is-fijo${lle ? ' rv2-p--lle' : ''}"><span class="mono">${esc(lle ? dlVivo(a, p.pickup) : (a.dl || ''))}</span>` +
       `<span class="nm">${hl(a.n || 'Tripulante')}</span>${o.par ? `<span class="org">(${hl(o.par)})</span>` : ''}<span class="pl">${lle ? '→ ' : ''}${hl(a.zona || '—')}</span></span></div>` +
+      (rt.sugerencias && rt.sugerencias[p.crewId] ? `<small class="rv2-sugerencia">Dónde iría: ${esc(rt.sugerencias[p.crewId])}</small>` : '') +
       `<div class="rj-acts"><button class="rv2-btn rv2-btn--sm rv2-btn--cta" data-act="route" data-crew="${esc(p.crewId)}" aria-label="Ubicar a ${esc(a.n || 'Tripulante')} en una vuelta">Ubicar</button></div></div></div>`;
   }
   function filaPegada(p) {
