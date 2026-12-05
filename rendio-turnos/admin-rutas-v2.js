@@ -1534,8 +1534,43 @@
       toast(r && r.unchanged ? `${nm} ya iba en esa vuelta.`
         : `${nm} pasó a la vuelta de las ${r && r.start_at ? hmIso(r.start_at) : ''}${r && r.driver_name ? ' con ' + String(r.driver_name).split(' ')[0] : ''} · ya se avisó${r && r.pax > 4 ? ` · ojo: van ${r.pax}` : ''}.`, true);
     } catch (e) {
-      toast('No se pudo pasar: ' + ((e && e.message) || 'error') + '. No cambió nada.');
+      // 5-dic-2026: con el tablero sin cambios pendientes no hay nada que perder: se
+      // vuelve a leer el día (casi siempre falla porque la pantalla estaba vieja y esa
+      // vuelta ya no existe así) para que el siguiente intento sea sobre lo de verdad.
+      let releido = false;
+      if (!sucio) { try { const dia = rt.day; if (dia) { await cargarDia(dia); releido = true; } } catch (_) { /* sin red: queda como estaba */ } }
+      toast('No se pudo pasar: ' + ((e && e.message) || 'error') + '. No cambió nada.' + (releido ? ' Ya se volvió a leer el día: inténtalo otra vez.' : ''), false, 9000);
     } finally { pasando = false; }
+  }
+  // ── 5-dic-2026 · «Con sólo una confirmación ya lo haga» (Julián) ─────────────
+  // Ese día pasó a Leslie de una llegada publicada a otra y le tocó: arrastrar →
+  // «Publicar cambios» → «Publicar de nuevo» → rechazo («alguien más las cambió»: era
+  // el sistema, que había tocado esas vueltas mientras tanto) → releer → repetir, tres
+  // veces. Ahora, con el día publicado y el tablero SIN cambios pendientes, pasar a
+  // alguien de una LLEGADA publicada a otra (o ubicar a quien no tiene vuelta) se
+  // guarda YA con admin_pasar_reserva (0167/0171: trabaja sobre lo que hay en la base,
+  // corre la hora del combo si hace falta y avisa): una pregunta y listo.
+  // Las SALIDAS siguen en el tablero (Publicar): ahí la app recalcula la hora de
+  // recogida de cada casa y esa cuenta la hace el tablero, no la base. Con cambios sin
+  // publicar, o en un día sin publicar, todo sigue como antes.
+  function pasoDirecto(crewId, fromId, toId) {
+    if (!pasable() || !publicado() || conCambios()) return null;
+    const a = aux(crewId) || {};
+    if (a.type !== 'lle' || !a.reservationId || a.guest) return null;
+    const lt = rtLaneOf(toId), fila = D && D.byId[toId];
+    if (!lt || !lt.raId || !fila || fila.fija || finFila(fila) === 'sinmarcar') return null;
+    if (fromId) { const lf = rtLaneOf(fromId); if (!lf || !lf.raId) return null; }
+    return { rid: a.reservationId, ra: lt.raId, nm: a.n || 'Tripulante', lane: lt, fila };
+  }
+  function pasarYa(d, efecto) {
+    const dd = rtDriverOf(d.lane);
+    const quien = d.lane.deleg ? 'delegada' : dd ? 'con ' + String(conductor(dd).name || '').split(' ')[0] : (d.lane.tomar ? 'en espera' : 'sin conductor');
+    const txt = `¿Pasar a ${d.nm} a la llegada de ${d.lane.car} (${horaLeida(d.fila)}, ${quien})?`
+      + (efecto ? `\n${efecto.charAt(0).toUpperCase() + efecto.slice(1)}.` : '')
+      + '\nSe guarda ya, sin Publicar, y se les avisa.';
+    if (typeof window.confirm === 'function' && !window.confirm(txt)) return;
+    ui.moving = null;
+    return doPasar(d.rid, d.ra, d.nm);
   }
   // 17-nov-2026 (Harold: «Las llegadas de las 23, ¿por qué no aparecen en el
   // sistema?»). Un Publicar les había borrado la vuelta y la lista, que se arma con
@@ -1982,7 +2017,8 @@
     const st = r.stops.find((s) => s.crewId === crew);
     el.dtop.innerHTML = `<div class="rv2-mvhead"><div><h3>Mover a ${esc(a.n)} a…</h3><p>${esc(lugar(crew))} · ${a.type === 'lle' ? horaTxt(a) : 'presentación'} ${esc(a.dl)} · hoy en ${esc(r.vehicle)} (${hhmm(st ? st.time : null)})</p></div>` +
       `<button class="rv2-btn rv2-btn--sm" data-act="mvcancel">Cancelar</button></div>${impactoDe(crew, r)}`;
-    el.dbot.innerHTML = `<h3 class="rv2-cap">${ui.todas ? 'Todas las vueltas con cupo' : 'Vueltas con cupo cerca de esa hora'}</h3>` +
+    const yaSeGuarda = ops.length && !!pasoDirecto(crew, r.id, ops[0].lane.id);   // 5-dic: llegadas publicadas, tablero limpio
+    el.dbot.innerHTML = `<h3 class="rv2-cap">${ui.todas ? 'Todas las vueltas con cupo' : 'Vueltas con cupo cerca de esa hora'}${yaSeGuarda ? ' · se guarda ya, sin Publicar' : ''}</h3>` +
       `<div class="rv2-mvopts" id="rv2-mvopts">${ops.length ? ops.map((o) => optHTML(o, `data-act="moveto" data-crew="${esc(crew)}" data-from="${esc(r.id)}" data-to="${esc(o.lane.id)}"`)).join('')
         : `<p class="rv2-impact">No hay ${a.type === 'lle' ? 'llegadas' : 'salidas'} con cupo ${ui.todas ? 'ese día' : 'cerca de esa hora'}.</p>`}</div>` +
       (ui.todas ? '' : '<button class="rv2-linkbtn" data-act="mvtodas">Ver todas las vueltas con cupo</button>') +
@@ -2142,6 +2178,10 @@
 
   function moveCrew(crewId, fromId, toId, efecto) {
     const to = rtLaneOf(toId); if (!to) return;
+    // 5-dic-2026: llegada publicada → otra llegada publicada, con el tablero limpio:
+    // se guarda ya, con una sola confirmación (ver pasoDirecto).
+    const directo = pasoDirecto(crewId, fromId || null, toId);
+    if (directo) return pasarYa(directo, efecto);
     snapshot('mover');
     aplicarMovida(crewId, fromId, toId);
     ui.moving = null;

@@ -2000,6 +2000,94 @@ console.log('\n── 17-nov · «Llegadas en espera»: una casilla con solo lle
   t('sin errores de consola', b.errors.length === 0, b.errors.slice(0, 3).join(' | '));
 }
 
+// ══════════════════════════════════════════════════════════════════════════
+console.log('\n── 5-dic · llegada publicada → otra llegada publicada: se guarda YA, con una sola confirmación ──');
+{
+  // Julián, 5-dic: «hay que confirmarle varias veces… con sólo una confirmación ya lo haga».
+  let dice = true;
+  const b = await boot({ publicado: true, confirm: () => dice });
+  const { w, T, V2, q, confirms } = b;
+  const rt = T().rt;
+  const llam = [];
+  w.Api.pasarReserva = async (rid, ra) => { llam.push([rid, ra]); return { id: ra, start_at: `${rt.day}T10:55:00-05:00`, driver_name: 'Julián David López', pax: 3 }; };
+  const lanesDe = (tipo) => rt.lanes.filter((l) => (l.type || 'sal') === tipo && l.raId && (rt.order[l.id] || []).length && !(rt.rv2Fijas && rt.rv2Fijas[l.id]));
+  const cabe = (l, crew) => (rt.order[l.id] || []).length < 4 && !!rt.aux[crew] && !!rt.aux[crew].reservationId && !rt.aux[crew].guest;
+  const boton = () => txt(q('#rv2-publishLabel')) || txt(q('#rv2-publish'));
+  // El día de prueba nace con el tablero distinto de lo publicado; en la operación, recién leído, es igual.
+  const limpio = async () => { T().rt.firmaPublicada = T().rtFirmaPlan(); V2().render(); await wait(10); };
+  await limpio();
+  const lle = lanesDe('lle');
+  const par = (() => { for (const f of lle) for (const d of lle) { const c = (rt.order[f.id] || [])[0]; if (f.id !== d.id && cabe(d, c)) return { f, d, c }; } return null; })();
+  t('el día de prueba trae dos llegadas publicadas del tablero', !!par, `llegadas publicadas: ${lle.length}`);
+  if (par) {
+    const { f, d, c } = par; const rid = rt.aux[c].reservationId, nm = rt.aux[c].n;
+    t('el tablero está publicado y sin cambios pendientes', /publicado/i.test(boton() || ''), boton());
+    // 1 · dice que no → no pasa nada
+    dice = false; confirms.length = 0;
+    V2()._mover(c, f.id, d.id, 'a tiempo · deja 11:25'); await wait(60);
+    t('pregunta UNA vez: «¿Pasar a … a la llegada de …? … Se guarda ya, sin Publicar…»', confirms.length === 1 && confirms[0].includes(`¿Pasar a ${nm} a la llegada de ${d.car}`) && /A tiempo · deja 11:25\./.test(confirms[0]) && /Se guarda ya, sin Publicar, y se les avisa\./.test(confirms[0]), JSON.stringify(confirms));
+    t('si dice que no, no se manda nada y la persona sigue donde estaba', llam.length === 0 && (rt.order[f.id] || []).includes(c) && /publicado/i.test(boton() || ''), JSON.stringify(llam));
+    // 2 · dice que sí → una llamada a la base, sin Publicar
+    dice = true; confirms.length = 0;
+    let leidas0 = 0; const gp0 = w.Api.getPublishedPlan; w.Api.getPublishedPlan = async (...a) => { leidas0++; return gp0(...a); };
+    V2()._mover(c, f.id, d.id, 'a tiempo · deja 11:25'); await wait(120);
+    w.Api.getPublishedPlan = gp0;
+    t('si dice que sí: UNA confirmación y admin_pasar_reserva(su pedido, la vuelta de destino)', confirms.length === 1 && llam.length === 1 && llam[0][0] === rid && llam[0][1] === d.raId, JSON.stringify({ confirms: confirms.length, llam }));
+    t('avisa «… pasó a la vuelta de las 10:55 con Julián · ya se avisó»', new RegExp(`${nm} pasó a la vuelta de las 10:55 con Julián · ya se avisó`).test(txt(q('#rv2-toast')) || ''), txt(q('#rv2-toast')));
+    t('no fue una movida del tablero (sin «Deshacer») y el día se volvió a leer de la base', !/Deshacer|quedó en/.test(txt(q('#rv2-toast')) || '') && leidas0 > 0, `${txt(q('#rv2-toast'))} · lecturas ${leidas0}`);
+    // 3 · arrastrando la cajita pasa lo mismo
+    await limpio();
+    { const rt2 = T().rt; const lle2 = rt2.lanes.filter((l) => l.type === 'lle' && l.raId && (rt2.order[l.id] || []).length);
+      const chip = [...w.document.querySelectorAll('#rv2-list .rv2-row[data-id] [data-drag]')].find((x) => { const a = rt2.aux[x.dataset.drag]; return a && a.type === 'lle' && a.reservationId && !a.guest && x.dataset.from && lle2.some((l) => l.id === x.dataset.from); });
+      if (chip) { const dt = { setData() {}, effectAllowed: '' };
+        const ev = (tipo, el2) => { const e = new w.Event(tipo, { bubbles: true, cancelable: true }); e.dataTransfer = dt; el2.dispatchEvent(e); };
+        ev('dragstart', chip); await wait(10);
+        const drop = [...w.document.querySelectorAll('#rv2-list .rv2-row[data-id].is-drop')].find((r) => lle2.some((l) => l.id === r.dataset.id));
+        if (drop) { llam.length = 0; confirms.length = 0; ev('dragover', drop); ev('drop', drop); await wait(120);
+          t('arrastrar la cajita a otra llegada publicada: una confirmación y se guarda', confirms.length === 1 && llam.length === 1 && llam[0][0] === rt2.aux[chip.dataset.drag].reservationId && llam[0][1] === rt2.lanes.find((l) => l.id === drop.dataset.id).raId, JSON.stringify({ confirms, llam })); }
+        else { ev('dragend', chip); t('hay otra llegada publicada donde soltarla', false, 'ninguna quedó marcada'); } }
+      else t('hay una cajita de llegada publicada para arrastrar', false, 'no la encontré'); }
+    // 4 · si la base dice que no (pantalla vieja: «Esa vuelta no existe») → relee el día y lo dice
+    await limpio();
+    { const rt3 = T().rt; const lle3 = rt3.lanes.filter((l) => l.type === 'lle' && l.raId && (rt3.order[l.id] || []).length);
+      const p3 = (() => { for (const f3 of lle3) for (const d3 of lle3) { const c3 = (rt3.order[f3.id] || [])[0]; if (f3.id !== d3.id && cabe(d3, c3)) return { f3, d3, c3 }; } return null; })();
+      if (p3) { let leidas = 0; const g0 = w.Api.getPublishedPlan; w.Api.getPublishedPlan = async (...a) => { leidas++; return g0(...a); };
+        w.Api.pasarReserva = async () => { const e = new Error('Esa vuelta no existe'); e.code = 'P0002'; throw e; };
+        V2()._mover(p3.c3, p3.f3.id, p3.d3.id, ''); await wait(150);
+        t('si la base lo rechaza: «No se pudo pasar: Esa vuelta no existe. No cambió nada. Ya se volvió a leer el día…»', /No se pudo pasar: Esa vuelta no existe\. No cambió nada\. Ya se volvió a leer el día: inténtalo otra vez\./.test(txt(q('#rv2-toast')) || '') && leidas > 0, `${txt(q('#rv2-toast'))} · lecturas ${leidas}`);
+        w.Api.getPublishedPlan = g0; w.Api.pasarReserva = async (rid2, ra2) => { llam.push([rid2, ra2]); return { id: ra2, start_at: `${rt3.day}T10:55:00-05:00`, driver_name: 'Julián David López', pax: 3 }; }; }
+      else t('queda un par de llegadas para probar el rechazo', false, ''); }
+    // 5 · las SALIDAS siguen en el tablero (Publicar): ahí las horas las calcula el tablero
+    await limpio();
+    { const rt4 = T().rt; const sal = rt4.lanes.filter((l) => (l.type || 'sal') === 'sal' && l.raId && (rt4.order[l.id] || []).length && !(rt4.rv2Fijas && rt4.rv2Fijas[l.id]));
+      const p4 = (() => { for (const f4 of sal) for (const d4 of sal) { const c4 = (rt4.order[f4.id] || [])[0]; if (f4.id !== d4.id && cabe(d4, c4)) return { f4, d4, c4 }; } return null; })();
+      if (p4) { llam.length = 0; confirms.length = 0;
+        V2()._mover(p4.c4, p4.f4.id, p4.d4.id, 'a tiempo · recoge 4:35'); await wait(80);
+        t('mover una SALIDA sigue como antes: queda en el tablero, sin preguntar ni guardar', llam.length === 0 && confirms.length === 0 && (T().rt.order[p4.d4.id] || []).includes(p4.c4) && /Publicar cambios/.test(boton() || ''), JSON.stringify({ llam, confirms, boton: boton() }));
+        // 6 · con cambios sin publicar en el tablero, una llegada también va por el tablero (no se pierde lo pendiente)
+        const lle5 = T().rt.lanes.filter((l) => l.type === 'lle' && l.raId && (T().rt.order[l.id] || []).length);
+        const p5 = (() => { for (const f5 of lle5) for (const d5 of lle5) { const c5 = (T().rt.order[f5.id] || [])[0]; if (f5.id !== d5.id && cabe(d5, c5)) return { f5, d5, c5 }; } return null; })();
+        if (p5) { llam.length = 0; confirms.length = 0;
+          V2()._mover(p5.c5, p5.f5.id, p5.d5.id, ''); await wait(80);
+          t('con cambios sin publicar, mover una llegada queda en el tablero (no pisa lo pendiente)', llam.length === 0 && confirms.length === 0 && (T().rt.order[p5.d5.id] || []).includes(p5.c5), JSON.stringify({ llam, confirms })); }
+        else t('queda un par de llegadas para probar con el tablero sucio', false, ''); }
+      else t('el día de prueba trae dos salidas publicadas', false, `salidas: ${sal.length}`); }
+  }
+  delete w.Api.pasarReserva;
+  t('sin errores de consola', b.errors.length === 0, b.errors.slice(0, 3).join(' | '));
+}
+{
+  // Día SIN publicar: mover una llegada es del tablero, como siempre.
+  const b = await boot({ publicado: false });
+  const { w, T, V2, confirms } = b; const rt = T().rt; const llam = [];
+  w.Api.pasarReserva = async (rid, ra) => { llam.push([rid, ra]); return {}; };
+  const lle = rt.lanes.filter((l) => l.type === 'lle' && (rt.order[l.id] || []).length);
+  const par = (() => { for (const f of lle) for (const d of lle) { const c = (rt.order[f.id] || [])[0]; if (f.id !== d.id && (rt.order[d.id] || []).length < 4) return { f, d, c }; } return null; })();
+  if (par) { confirms.length = 0; V2()._mover(par.c, par.f.id, par.d.id, ''); await wait(60);
+    t('día sin publicar: mover una llegada no pregunta ni guarda nada en la base', llam.length === 0 && confirms.length === 0 && (rt.order[par.d.id] || []).includes(par.c), JSON.stringify({ llam, confirms })); }
+  else t('día sin publicar con dos llegadas', true);
+}
+
 console.log(`\n${ok}/${ok + bad} pasaron${bad ? ' · ' + bad + ' FALLARON' : ''}`);
 console.log('NO cubierto: layout real (puntos de quiebre, cajón, tarjetas, barra fija del celular: ver _capturas-rutas-v2.mjs y revisar en un teléfono), la base real (RLS, saveRoutePlan/getPublishedPlan en producción), TomTom/OSRM reales, el mapa Leaflet real, el push real y el módulo de WhatsApp.');
 process.exit(bad ? 1 : 0);
