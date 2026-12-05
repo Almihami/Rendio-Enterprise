@@ -17,14 +17,20 @@
 //      sale «Tu código ¡ganó!». Esta sí sale con un viaje en curso: es justo
 //      cuando el conductor va por él y el código le aparece.
 //
+//   2b. «YA HAY GANADOR» PARA LOS DEMÁS (0193, pedido del jefe 4-dic-2026). En la
+//      franja, un letrero que corre sin parar: «Laura Restrepo ganó con el 14 ★ …».
+//      Y al abrir la app, UNA vez por cuenta y por número, el telón con «Ya hay
+//      ¡ganador!» y el nombre completo. Solo con lo que manda la base (0193); con
+//      una base sin 0193 no llega el nombre y no sale ninguna de las dos cosas.
+//
 //   3. EL AVISO «ME ESTÁ SALIENDO». La base ya marca al ganador sola cuando el
 //      conductor va por él. Por si acaso (una llegada que ya tenía conductor desde
 //      antes), cuando la app está pintando un código que es uno de los números
 //      vivos, se lo dice a la base (ApiSorteo.claim), que decide.
 //
 // NO INVENTA NADA: sin respuesta de la base (sin 0189, sin sesión, sin señal) no
-// hay franja. Nunca muestra quién ganó ni cuándo sale cada número: la base no lo
-// manda.
+// hay franja. Nunca muestra cuándo sale cada número: la base no lo manda. Quién
+// ganó, sí (0193).
 //
 // «UNA VEZ» de la celebración: en la cuenta (0180, clave navidad-2026-gano) y en
 // el teléfono de respaldo, igual que el anuncio.
@@ -97,7 +103,7 @@
     const sh = SH();
     const cur = sh && typeof sh.current === 'function' ? safe(() => sh.current(), null) : null;
     if (cur && cur.id === 'home' && typeof sh.render === 'function') safe(() => sh.render(), null);
-    revisarGanador();
+    revisarTodo();
   }
 
   // ── 1. La franja de Inicio ────────────────────────────────────────────────
@@ -113,6 +119,32 @@
     if (n === 1) return { n, chip: 'Queda 1', titulo: 'Solo falta el ' + vivos[0].code };
     return { n, chip: 'Quedan ' + n, titulo: idos.length === 1 ? 'El ' + idos[0].code + ' ya tiene ganador' : 'Quedan ' + n + ' números por salir' };
   }
+  // El nombre como se lee en un letrero: si la base lo trae todo en mayúsculas o
+  // todo en minúsculas, se pasa a «Laura Restrepo»; si no, va tal cual.
+  const MENORES = ['de', 'del', 'la', 'las', 'los', 'y', 'e'];
+  function nombreBonito(n) {
+    const s = String(n || '').trim().replace(/\s+/g, ' ');
+    if (!s || (s !== s.toUpperCase() && s !== s.toLowerCase())) return s;
+    return s.toLowerCase().split(' ')
+      .map((w, i) => (i > 0 && MENORES.includes(w)) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+  }
+  // Los números ya ganados que traen nombre (0193), en el orden del sorteo.
+  function ganadores(s) { return s && Array.isArray(s.codes) ? s.codes.filter(x => x && x.won && x.name) : []; }
+
+  // El letrero que corre (pedido del jefe, 4-dic: «un mensaje infinito… como una
+  // vuelta»; el movimiento llama más la atención que una ficha apagada). Va dos
+  // veces la misma tira y se corre la mitad: empalma sin salto. Cada mitad lleva
+  // el nombre las veces necesarias para llenar el ancho. ~6 s por nombre.
+  function letreroHTML(lista) {
+    if (!lista.length) return '';
+    const uno = lista.map(x => '<span class="rx-sr-tki">' + ESTRELLA + '<b>' + esc(nombreBonito(x.name)) + '</b>'
+      + '<span>ganó con el</span><em>' + esc(x.code) + '</em></span>').join('');
+    const veces = Math.max(2, Math.ceil(4 / lista.length));
+    const mitad = '<span class="rx-sr-tkg">' + uno.repeat(veces) + '</span>';
+    return '<span class="rx-sr-tk" aria-hidden="true"><span class="rx-sr-tkr" style="--tk:' + (lista.length * veces * 6) + 's">'
+      + mitad + mitad + '</span></span>';
+  }
+
   function franjaHTML(c) {
     const s = C.st;
     if (!s || !Array.isArray(s.codes) || !s.codes.length) return '';
@@ -121,8 +153,10 @@
     const fichas = s.codes.map(x =>
       '<span class="rx-sr-fp' + (x.won ? ' off' : '') + '"><b>' + esc(x.code[0]) + '</b><b>' + esc(x.code[1]) + '</b>'
       + (x.won ? '<i>' + ic('Check', 11) + '</i>' : '') + '</span>').join('');
+    const lista = ganadores(s);
     const voz = 'Sorteo de Navidad. ' + tx.titulo + '. '
-      + s.codes.map(x => 'El ' + x.code + (x.won ? ' ya tiene ganador' : ' sigue por salir')).join('. ') + '.';
+      + s.codes.map(x => 'El ' + x.code + (x.won ? ' ya tiene ganador' : ' sigue por salir')).join('. ') + '.'
+      + (lista.length ? ' ' + lista.map(x => nombreBonito(x.name) + ' ganó con el ' + x.code).join('. ') + '.' : '');
     const cuerpo = '<span class="rx-sr-fglow" aria-hidden="true"></span>'
       + '<span class="rx-sr-fh"><span class="rx-sr-fe">' + ESTRELLA + 'Sorteo de Navidad</span>'
       +   '<span class="rx-sr-fc">' + esc(tx.chip) + '</span></span>'
@@ -131,7 +165,8 @@
       +   (tx.n === 0
             ? '<span class="rx-sr-fg">Gracias por participar</span>'
             : '<span class="rx-sr-fv">Ver cómo ' + ic('ArrowRight', 15) + '</span>')
-      + '</span>';
+      + '</span>'
+      + letreroHTML(lista);
     // Terminado ya no abre nada: es un aviso, no un botón.
     return tx.n === 0
       ? '<div class="rx-sr-franja rx-in" style="--d:' + d + '" role="group" aria-label="' + esc(voz) + '">' + cuerpo + '</div>'
@@ -256,12 +291,12 @@
   }
 
   let celebrando = false;
-  function vestir(el, code) {
+  function vestir(el, etiqueta) {
     const bg = el.parentNode;
     el.classList.add('rx-nv');
     if (bg && bg.classList) bg.classList.add('rx-nv-bg');
     el.removeAttribute('aria-labelledby');
-    el.setAttribute('aria-label', 'Tu código ' + code + ' ganó el sorteo de Navidad');
+    el.setAttribute('aria-label', etiqueta);
     // En teléfonos angostos o bajitos la tarjeta se encoge entera, nunca se corta.
     const fit = el.querySelector('.rx-nv-fit');
     if (fit && bg) {
@@ -300,7 +335,7 @@
       const ok = await cargarImg();
       const m2 = C.st && C.st.mine;
       if (!ok || !m2 || ganoVisto(m2) || !puedeCelebrar()) { celebrando = false; return false; }
-      const el = SH().sheet(ganadorHTML(m2.code), { after: (s) => vestir(s, m2.code), onClose() { celebrando = false; } });
+      const el = SH().sheet(ganadorHTML(m2.code), { after: (s) => vestir(s, 'Tu código ' + m2.code + ' ganó el sorteo de Navidad'), onClose() { celebrando = false; } });
       if (!el) { celebrando = false; return false; }
       marcarGano(m2);          // se marca al aparecer, como el anuncio
       return true;
@@ -310,6 +345,115 @@
       return false;
     }
   }
+
+  // ── 2b. «Ya hay ganador» para los demás (0193) ────────────────────────────
+  // El jefe, 4-dic: «que apenas abran la aplicación les salga a cada uno de los
+  // tripulantes que ya hay un ganador… con el nombre completo de la persona que
+  // ganó». El mismo telón, UNA vez por cuenta y por número (clave
+  // navidad-2026-ganador-<n>, en la cuenta y en el teléfono de respaldo). Si se
+  // juntan varios sin ver (no abrió la app en días) sale solo el último y se
+  // marcan todos. No le sale a quien ganó ese número (tiene su propio telón, y
+  // va primero), ni con un viaje en curso: ahí lo que importa es el código y el
+  // conductor; sale al terminar el viaje.
+  const K_OTRO = (code) => 'navidad-2026-ganador-' + code;
+  function llaveOtro(x) { const id = quien(); return id ? LS + K_OTRO(x.code) + '.' + id : null; }
+  function otroVisto(x) {
+    const p = perfil();
+    if (!p) return true;
+    if (p.announcements_seen && p.announcements_seen[K_OTRO(x.code)]) return true;
+    const k = llaveOtro(x);
+    return k ? safe(() => !!localStorage.getItem(k), false) : false;
+  }
+  function pendientesOtros() {
+    const s = C.st;
+    const mio = s && s.mine ? s.mine.code : null;
+    return ganadores(s).filter(x => x.code !== mio && !otroVisto(x));
+  }
+  function marcarOtros(lista) {
+    const id = quien();
+    if (!id) return;
+    lista.forEach(x => { const k = llaveOtro(x); if (k) safe(() => localStorage.setItem(k, new Date().toISOString()), null); });
+    const A = window.Api;
+    if (!A || typeof A.markAnnouncementSeen !== 'function' || id.startsWith('preview-')) return;
+    // Una por una (la base guarda una clave por llamada).
+    lista.reduce((p, x) => p.then(() => A.markAnnouncementSeen(K_OTRO(x.code))).then((visto) => {
+      const q = perfil();
+      // Se SUMA a lo que ya había: si la respuesta trajera solo una parte, no se
+      // pierde la marca de los otros números.
+      if (q && String(q.id) === id) {
+        q.announcements_seen = Object.assign({}, q.announcements_seen,
+          (visto && typeof visto === 'object') ? visto : null, { [K_OTRO(x.code)]: new Date().toISOString() });
+      }
+    }), Promise.resolve()).catch((e) => { console.warn('[AuxSorteo] no se pudo guardar «ya hay ganador» visto en la cuenta:', e && e.message); });
+  }
+  function enCurso() {
+    const a = AX();
+    const viajes = safe(() => (a && typeof a.upcoming === 'function' && a.upcoming()) || [], []);
+    return viajes.some(t => t && (t.status === 'onway' || t.status === 'onboard'
+      || t.stopStatus === 'arrived' || (t._info && t._info.stop_status === 'arrived')));
+  }
+  // Lo que queda, con las mismas palabras del aviso de la base (raffle_left_text).
+  function quedan(s) {
+    const v = s.codes.filter(y => !y.won).map(y => y.code);
+    if (!v.length) return 'Ya salieron todos los premios. ¡Gracias por participar!';
+    const lista = v.length === 1 ? 'Queda el ' + v[0] : 'Quedan el ' + v.slice(0, -1).join(', el ') + ' y el ' + v[v.length - 1];
+    return lista + '. Revisa tu código en cada traslado.';
+  }
+  function otroHTML(x, s) {
+    const c = String(x.code || '');
+    const copos = COPOS.map(([k, cx, cy, sz, o, t, d]) =>
+      `<span class="rx-nv-copo ${k}" aria-hidden="true" style="left:${cx}px;top:${cy}px;--s:${sz}px;--o:${o};--t:${t}s;--dl:${d}s"></span>`).join('');
+    return '<div class="rx-nv-fit" data-nv-card><div class="rx-nv-card rx-sr-otro">'
+      + '<span class="rx-nv-glow" aria-hidden="true"></span>'
+      + `<img class="rx-nv-telon" src="${IMG[0]}" alt="" aria-hidden="true" width="${ANCHO}" height="${ALTO}">`
+      + copos
+      + '<div class="rx-nv-in">'
+      +   '<div class="rx-nv-fichas" aria-hidden="true">'
+      +     '<span class="rx-nv-f" style="--k:0"><b>' + esc(c[0] || '') + '</b></span>'
+      +     '<span class="rx-nv-f" style="--k:1"><b>' + esc(c[1] || '') + '</b></span>'
+      +     '<span class="rx-nv-regalo"><span>' + ic('Gift', 20) + '</span></span>'
+      +     DESTELLO
+      +   '</div>'
+      +   '<h2 class="rx-nv-t">'
+      +     '<span class="rx-nv-t1 rx-nv-r" style="--d:0">Ya hay</span>'
+      +     '<span class="rx-nv-t3 rx-nv-r" style="--d:1">¡ganador!</span>'
+      +   '</h2>'
+      +   '<p class="rx-sr-on rx-nv-r" style="--d:3"><b>' + esc(nombreBonito(x.name)) + '</b>ganó con el ' + esc(c) + '</p>'
+      +   '<p class="rx-sr-op rx-nv-r" style="--d:4">' + esc(quedan(s)) + '</p>'
+      +   '<button type="button" class="rx-btn pri rx-nv-ok rx-nv-r" style="--d:5" data-sr="cerrar">Entendido</button>'
+      + '</div>'
+      + '<span class="rx-nv-pano l" aria-hidden="true"></span><span class="rx-nv-pano r" aria-hidden="true"></span>'
+      + `<img class="rx-nv-cenefa" src="${IMG[1]}" alt="" aria-hidden="true" width="${ANCHO}" height="${ALTO}">`
+      + '<button type="button" class="rx-nv-x" data-sr="cerrar" aria-label="Cerrar">' + ic('X', 20) + '</button>'
+      + '</div></div>';
+  }
+  async function revisarOtros() {
+    if (celebrando || !pendientesOtros().length || !puedeCelebrar() || enCurso()) return false;
+    const m = C.st && C.st.mine;
+    if (m && !ganoVisto(m)) return false;          // primero su propio telón
+    celebrando = true;
+    try {
+      const ok = await cargarImg();
+      const lista = pendientesOtros();
+      if (!ok || !lista.length || !puedeCelebrar() || enCurso()) { celebrando = false; return false; }
+      // El último que salió (por hora; sin hora, el último del sorteo).
+      const x = lista.reduce((a, b) => (String(b.wonAt || '') >= String(a.wonAt || '') ? b : a));
+      const s = C.st;
+      const el = SH().sheet(otroHTML(x, s), {
+        after: (sh) => vestir(sh, 'Ya hay ganador del sorteo de Navidad: ' + nombreBonito(x.name) + ' ganó con el ' + x.code),
+        onClose() { celebrando = false; },
+      });
+      if (!el) { celebrando = false; return false; }
+      marcarOtros(lista);      // se marca al aparecer, como el anuncio
+      return true;
+    } catch (e) {
+      celebrando = false;
+      console.error('[AuxSorteo] «ya hay ganador» falló:', e);
+      return false;
+    }
+  }
+  // Primero el telón propio; si no hay, el de los demás.
+  function revisarTodo() { return revisarGanador().then(r => r || revisarOtros()); }
 
   // ── 3. «Me está saliendo el código» ───────────────────────────────────────
   const avisados = Object.create(null);     // id del viaje → cuándo se avisó
@@ -330,7 +474,8 @@
     kick();
     const s = C.st;
     if (!s) return;
-    if (s.mine) { revisarGanador(); return; }
+    revisarTodo();
+    if (s.mine) return;
     const vivos = s.codes.filter(x => !x.won).map(x => x.code);
     if (!vivos.length) return;
     const a = AX();
@@ -354,6 +499,7 @@
     state: () => C.st,
     // Para pruebas y para mirarlo en la vista previa local.
     _: { C, poner, mirar, revisarGanador, franjaHTML, ganadorHTML, textos, ganoVisto, puedeCelebrar, K_GANO, LS,
+      revisarOtros, otroHTML, letreroHTML, nombreBonito, otroVisto, K_OTRO,
       soltar() { celebrando = false; imagenes = null; } },
   };
 
