@@ -79,6 +79,18 @@
 #auxiliar-ui.rx-phone .rx-sr-fv{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:650;white-space:nowrap;color:#FF8A4C}
 #auxiliar-ui.rx-phone .rx-sr-fg{font-size:14px;font-weight:600;white-space:nowrap;color:rgba(246,241,231,.72)}
 
+/* El letrero que corre (0193, pedido del jefe): franja naranja al pie, de borde a
+   borde, con «Laura Restrepo ganó con el 14 ★ …» corriendo sin parar. Dos mitades
+   iguales y se corre la mitad (--tk lo pone aux-rx-sorteo.js según los nombres). */
+#auxiliar-ui.rx-phone .rx-sr-tk{position:relative;display:block;margin:14px -18px -16px;padding:9px 0 10px;overflow:hidden;background:#F26522;color:#fff;font-size:13.5px;line-height:1.3;white-space:nowrap;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 16px,#000 calc(100% - 16px),transparent 100%);mask-image:linear-gradient(90deg,transparent 0,#000 16px,#000 calc(100% - 16px),transparent 100%)}
+#auxiliar-ui.rx-phone .rx-sr-tkr{display:flex;width:max-content;animation:rxSrTk var(--tk,24s) linear infinite}
+#auxiliar-ui.rx-phone .rx-sr-tkg{display:flex;flex-shrink:0}
+#auxiliar-ui.rx-phone .rx-sr-tki{display:flex;align-items:center;gap:5px;flex-shrink:0;padding-right:16px;font-weight:600}
+#auxiliar-ui.rx-phone .rx-sr-tki .rx-sr-star{width:12px;height:12px;margin-right:6px;fill:#FFE3D3}
+#auxiliar-ui.rx-phone .rx-sr-tki b{font-weight:800;letter-spacing:-.1px}
+#auxiliar-ui.rx-phone .rx-sr-tki em{font-style:normal;font-weight:800;padding:1px 6px;border-radius:6px;background:rgba(27,23,18,.22);font-variant-numeric:tabular-nums}
+@keyframes rxSrTk{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+
 /* ── 4. La celebración del ganador ───────────────────────────────────────── */
 /* La tarjeta, el telón, la cenefa, la nieve, el regalo y las letras son los de
    rx-aux-anuncio.css. Aquí va lo que cambia: los tiempos (el telón espera un
@@ -120,7 +132,20 @@
 #auxiliar-ui.rx-phone .rx-sr-wb{animation:rxRise .6s cubic-bezier(.2,.8,.2,1) 4.6s both}
 #auxiliar-ui.rx-phone .rx-sr-wl{height:44px;font-size:14px;animation:rxRise .6s cubic-bezier(.2,.8,.2,1) 4.75s both}
 
+/* ── 5. «Ya hay ganador» para los demás (0193) ───────────────────────────── */
+/* El telón de la expectativa tal cual (rx-aux-anuncio.css): fichas del número
+   ganado, «Ya hay ¡ganador!», el nombre completo y lo que queda por salir. */
+#auxiliar-ui.rx-phone .rx-sr-otro .rx-nv-in{padding-top:92px}
+#auxiliar-ui.rx-phone .rx-sr-otro .rx-nv-t{margin-top:18px}
+#auxiliar-ui.rx-phone .rx-sr-on{margin:10px 0 0;font-size:14px;line-height:1.35;color:rgba(246,241,231,.8)}
+#auxiliar-ui.rx-phone .rx-sr-on b{display:block;margin-bottom:2px;font-family:var(--r-font-display,inherit);font-size:22px;line-height:1.12;font-weight:800;letter-spacing:-.4px;color:#F6F1E7;text-wrap:balance}
+#auxiliar-ui.rx-phone .rx-sr-op{margin:8px 0 0;font-size:12.5px;line-height:1.4;color:rgba(246,241,231,.64);text-wrap:balance}
+
 /* ── Sin movimiento ──────────────────────────────────────────────────────── */
+/* El letrero queda quieto mostrando el primer nombre. */
+@media (prefers-reduced-motion: reduce){
+  #auxiliar-ui.rx-phone .rx-sr-tkr{animation:none;padding-left:16px}
+}
 @media (prefers-reduced-motion: reduce){
   #auxiliar-ui.rx-phone .rx-sr-card,
   #auxiliar-ui.rx-phone .rx-sr-par,

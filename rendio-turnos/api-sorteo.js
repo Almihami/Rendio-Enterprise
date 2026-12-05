@@ -5,14 +5,14 @@
 //   · los tres números (14 · 77 · 00) no salen por azar; cada uno sale en su día,
 //     que la base no le dice a nadie;
 //   · gana la persona a la que le APARECE el código (el conductor va por ella);
-//   · la base nunca dice quién ganó ni cuándo sale cada número: solo qué números
-//     siguen vivos y si YO gané.
+//   · la base nunca dice cuándo sale cada número: solo qué números siguen vivos,
+//     si YO gané y (0193, pedido del jefe 4-dic) el nombre de quien ganó cada uno.
 //
 // Regla de la casa: si falta la función (base sin 0189) o no hay sesión, las
 // lecturas devuelven null — nunca un sorteo inventado.
 //
 // Contrato (lo lee aux-rx-sorteo.js):
-//   state()        → { key, codes:[{code, won}], finished, mine:{code, wonAt}|null } | null
+//   state()        → { key, codes:[{code, won, name|null, wonAt|null}], finished, mine:{code, wonAt}|null } | null
 //   claim(idViaje) → lo mismo, después de avisar «mi app me está mostrando el código»
 (function () {
   'use strict';
@@ -36,9 +36,15 @@
 
   function clean(d) {
     if (!d || typeof d !== 'object' || !Array.isArray(d.codes) || !d.codes.length) return null;
+    // 0193: el número ganado trae el nombre completo del ganador y cuándo ganó
+    // (null si la base es de antes o el nombre está vacío: la app no inventa).
     const codes = d.codes
       .filter(c => c && /^[0-9]{2}$/.test(String(c.code || '')))
-      .map(c => ({ code: String(c.code), won: c.won === true }));
+      .map(c => {
+        const won = c.won === true;
+        const name = won && typeof c.name === 'string' && c.name.trim() ? c.name.trim() : null;
+        return { code: String(c.code), won, name, wonAt: won ? (c.won_at || null) : null };
+      });
     if (!codes.length) return null;
     const m = d.mine && /^[0-9]{2}$/.test(String(d.mine.code || '')) ? { code: String(d.mine.code), wonAt: d.mine.won_at || null } : null;
     return { key: String(d.key || ''), codes, finished: codes.every(c => c.won), mine: m };
