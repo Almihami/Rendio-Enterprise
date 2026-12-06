@@ -320,6 +320,22 @@ console.log('\n9 · Vacaciones, privados y saldo automático');
   t('una cuenta saldada sola en $0 dice «Saldada sola ($0)» y «Automático»', f2.Medio === 'Saldada sola ($0)' && f2['Aprobó'] === 'Automático' && f2['Valor pagado'] === D + '0', f2);
 }
 
+// ── 9b · Comprobante y pago con la misma hora ───────────────────────────────
+console.log('\n9b · Comprobante y pago a la misma hora (el jefe marcó pagado adjuntando el comprobante)');
+{
+  for (const alReves of [false, true]) {
+    const meses = cl(FX.meses);
+    const pg = meses['2026-12'].payments;
+    const comp = pg.find((x) => x.kind === 'proof' && x.name === 'Laura Pagada'), pago = pg.find((x) => x.kind === 'payment' && x.name === 'Laura Pagada');
+    pago.at = comp.at;                                           // nacieron en el mismo instante
+    if (alReves) { pg.splice(pg.indexOf(pago), 1); pg.splice(pg.indexOf(comp), 0, pago); }   // la base los manda al revés
+    const b = await boot({ meses });
+    await b.tab('cob'); await b.abrir('Laura Pagada');
+    const movs = b.qa('#fz-cobros .fz-comp').map((m) => m.getAttribute('data-fzc-mov'));
+    t('venga como venga de la base (' + (alReves ? 'pago primero' : 'comprobante primero') + '), se ve primero el comprobante y después el pago', movs.join() === 'proof,payment', movs);
+  }
+}
+
 // ── 10 · La vista de muestra ────────────────────────────────────────────────
 console.log('\n10 · Vista de muestra (#preview-finanzas, solo en localhost)');
 {

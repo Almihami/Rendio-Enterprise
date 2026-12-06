@@ -78,8 +78,16 @@
       .sort((a, b) => ((ORDEN[estado(a)] != null ? ORDEN[estado(a)] : 7) - (ORDEN[estado(b)] != null ? ORDEN[estado(b)] : 7))
         || String(a.name || '').localeCompare(String(b.name || ''), 'es'));
   }
-  // Los comprobantes y pagos de UNA cuenta de cobro (la base los trae todos juntos).
-  const movimientos = (x) => pagos().filter((p) => p.auxiliarProfileId === x.auxiliarProfileId && p.periodStart === x.periodStart);
+  // Los comprobantes y pagos de UNA cuenta de cobro (la base los trae todos juntos),
+  // del más viejo al más nuevo. Cuando el jefe marca pagado adjuntando el
+  // comprobante, los dos quedan con la MISMA hora y la base no promete en qué
+  // orden vienen (se vio en producción el 6-dic): aquí va siempre primero el
+  // comprobante y después el pago.
+  const hora = (p) => { const t = Date.parse(p.at); return isFinite(t) ? t : 0; };
+  const movimientos = (x) => pagos().filter((p) => p.auxiliarProfileId === x.auxiliarProfileId && p.periodStart === x.periodStart)
+    .map((p, i) => [p, i])
+    .sort((a, b) => (hora(a[0]) - hora(b[0])) || ((a[0].kind === 'proof' ? 0 : 1) - (b[0].kind === 'proof' ? 0 : 1)) || (a[1] - b[1]))
+    .map((y) => y[0]);
 
   // ── Datos de muestra (solo #preview-finanzas en localhost) ─────────────────
   function muestra(ym) {
