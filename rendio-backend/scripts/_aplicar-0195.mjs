@@ -50,6 +50,35 @@ const t = (n, ok, d = '') => { console.log(`  ${ok ? '✓' : '✗'} ${n}${!ok &&
 const hm = (x) => new Date(x).toLocaleString('en-GB', { timeZone: 'America/Bogota', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 const orden = (x) => (Array.isArray(x) ? x.map(orden) : x && typeof x === 'object' ? Object.keys(x).sort().reduce((o, k) => { o[k] = orden(x[k]); return o; }, {}) : x);
 const igual = (a, b) => JSON.stringify(orden(a)) === JSON.stringify(orden(b));
+// La función del balance (la de 0103, sin tocar) ordena «Comprobantes y pagos» por la
+// hora, y cuando dos tienen EXACTAMENTE la misma hora (el jefe marcó pagado
+// adjuntando el comprobante: los dos nacen en el mismo instante) no promete cuál va
+// primero: puede cambiar de una llamada a otra. Se vio en producción el 6-dic. Por
+// eso dos balances son «el mismo» si traen lo mismo y solo cambia el orden ENTRE
+// renglones empatados (misma hora en payments; mismo nombre y corte en rows…).
+const LLAVE = { payments: (x) => String(x.at), rows: (x) => x.name + '|' + x.periodStart, bySector: (x) => String(x.sector), withoutStatement: (x) => String(x.name) };
+function mismo(a, b) {
+  if (igual(a, b)) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const A = { ...a }, B = { ...b };
+  for (const [k, llave] of Object.entries(LLAVE)) {
+    const x = a[k], y = b[k];
+    if (!Array.isArray(x) || !Array.isArray(y) || x.length !== y.length) return false;
+    if (x.some((e, i) => llave(e) !== llave(y[i]))) return false;        // el orden por su llave no cambió
+    const canon = (l) => l.map((e) => JSON.stringify(orden(e))).sort();   // …y traen exactamente lo mismo
+    if (canon(x).join('\n') !== canon(y).join('\n')) return false;
+    delete A[k]; delete B[k];
+  }
+  return igual(A, B);
+}
+// EN QUÉ difieren dos balances: solo el camino del dato (sin nombres ni valores).
+function difs(a, b, ruta = '', out = []) {
+  if (out.length >= 10) return out;
+  if (Array.isArray(a) && Array.isArray(b)) { if (a.length !== b.length) out.push(`${ruta}: ${a.length} y ${b.length} elementos`); else a.forEach((x, i) => difs(x, b[i], `${ruta}[${i}]`, out)); }
+  else if (a && b && typeof a === 'object' && typeof b === 'object') { for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) difs(a[k], b[k], ruta ? ruta + '.' + k : k, out); }
+  else if (JSON.stringify(a) !== JSON.stringify(b)) out.push(ruta);
+  return out;
+}
 // Llamar una función como la llamaría la app con la sesión de ese perfil (y dejar todo como estaba).
 // Va en UNA sola ida a la base (cinco sentencias juntas): así el candado de las
 // políticas dura lo mínimo. Por eso los parámetros van escritos dentro de la
@@ -79,7 +108,10 @@ try {
   t('la base ya tiene el perfil finanzas y la Caja (0187 y 0188), de las que 0195 depende', dep.actor && dep.lector && dep.rol, JSON.stringify(dep));
   if (fallas.length) throw new Error('faltan 0187/0188');
 
-  await c.query('BEGIN');
+  // REPEATABLE READ = todo se lee de UNA misma foto. Con la operación en vivo entran
+  // reservas y comprobantes a cada rato, y el balance cuenta los viajes reservados:
+  // sin esto, dos lecturas con un segundo de diferencia pueden no dar igual.
+  await c.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
   await c.query(`SET LOCAL lock_timeout = '8s'`);
 
   // Un jefe activo por organización que tenga cuentas de cobro, y sus cuentas de finanzas.
@@ -122,20 +154,23 @@ try {
       has_function_privilege('authenticated', 'public.billing_balance_json(uuid, date)', 'EXECUTE') interna`);
   t('la app puede llamar el balance del jefe y el de finanzas; sin sesión, no', o.jefe_fn && o.fin_fn && !o.fin_anon, JSON.stringify(o));
   t('la función interna NO se puede llamar desde la app', o.interna === false);
-  let iguales = 0, total = 0;
+  let iguales = 0, total = 0; const dj = [];
   for (const j of jefes) for (const m of MESES) {
     total++;
     const r = await como(j.jefe, `SELECT public.admin_billing_balance($1::date) j`, [m]);
-    if (!r.error && igual(r.rows[0].j, antes[j.org + m])) iguales++;
+    if (!r.error && mismo(r.rows[0].j, antes[j.org + m])) iguales++;
+    else dj.push(m + ': ' + (r.error ? 'ERROR ' + r.error.message : difs(antes[j.org + m], r.rows[0].j).join(', ')));
   }
-  t(`el balance del jefe sale IDÉNTICO antes y después (${iguales} de ${total})`, iguales === total);
+  t(`el balance del jefe sale IDÉNTICO antes y después (${iguales} de ${total})`, iguales === total, dj.join(' · '));
   for (const fz of finanzas) {
-    let ok = 0;
+    let ok = 0, empates = 0; const df = [];
     for (const m of MESES) {
       const r = await como(fz.id, `SELECT public.finanzas_billing_balance($1::date) j`, [m]);
-      if (!r.error && (antes[fz.org + m] === undefined || igual(r.rows[0].j, antes[fz.org + m]))) ok++;
+      if (!r.error && (antes[fz.org + m] === undefined || mismo(r.rows[0].j, antes[fz.org + m]))) { ok++; if (antes[fz.org + m] !== undefined && !igual(r.rows[0].j, antes[fz.org + m])) empates++; }
+      else df.push(m + ': ' + (r.error ? 'ERROR ' + r.error.message : difs(antes[fz.org + m], r.rows[0].j).join(', ')));
     }
-    t(`una cuenta de finanzas recibe el mismo balance que el jefe de su organización (${ok} de ${MESES.length} meses)`, ok === MESES.length);
+    t(`una cuenta de finanzas recibe el mismo balance que el jefe de su organización (${ok} de ${MESES.length} meses)`, ok === MESES.length, df.join(' · '));
+    if (empates) console.log(`  · en ${empates} de esos meses hay comprobante y pago con la misma hora y vinieron en otro orden: mismo contenido`);
   }
 
   // Lo que no depende de las políticas se averigua antes de crearlas.
