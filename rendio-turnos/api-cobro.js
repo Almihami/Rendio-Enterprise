@@ -641,6 +641,16 @@
     return rpc('admin_billing_balance', { p_month: m ? m[1] + '-' + m[2] + '-01' : null });
   }
 
+  // ── Finanzas (0195, 6-dic-2026): el mismo balance, solo para mirar ───────
+  // El perfil finanzas no puede llamar admin_billing_balance (es del jefe). La
+  // base le entrega LA MISMA respuesta, de su organización, con esta función. Los
+  // archivos los abre con adminProofFile + proofUrl (enlace firmado): la base le
+  // deja leer los comprobantes de su organización y nada más.
+  async function finanzasBalance(month) {
+    const m = /^(\d{4})-(\d{2})/.exec(String(month || ''));
+    return rpc('finanzas_billing_balance', { p_month: m ? m[1] + '-' + m[2] + '-01' : null });
+  }
+
   // ¿Cuándo corrió el reloj diario por última vez? null = nunca (decirlo, no esconderlo).
   async function adminLastRun() {
     const { data, error } = await client().from('billing_job_runs')
@@ -671,5 +681,7 @@
     adminAlerts, adminLastRun,
     // jefe (0094)
     adminSectorRates, adminSaveSectorRate, adminUseSectorRate, adminSectorShape, adminSectorRename, adminSectorDelete, adminSetSector, adminSetVacation, adminCancelVacation, adminBalance,
+    // finanzas (0195): solo lectura
+    finanzasBalance,
   };
 })();

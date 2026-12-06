@@ -7,8 +7,10 @@
 //
 // QUÉ VE. Solo la Caja: lo que hay por pagar, a quién, cuánto y a qué cuenta;
 // lo que ya pagó, con su comprobante; y el Resumen (el Tablero del jefe: entró,
-// salió, por carro). No hay rutas, ni tripulantes, ni mapa, ni chats: esta
-// pantalla no carga nada de eso y la base tampoco se lo entrega.
+// salió, por carro). Desde el 6-dic-2026 (0195), también los Cobros: las cuentas
+// de cobro de los tripulantes y sus comprobantes, SOLO para mirar
+// (finanzas-cobros.js). No hay rutas, ni mapa, ni chats: esta pantalla no carga
+// nada de eso y la base tampoco se lo entrega.
 //
 // QUÉ HACE. Paga en su banco como siempre y aquí adjunta el comprobante. LA APP
 // NO MUEVE PLATA.
@@ -111,6 +113,20 @@
     slot.replaceWith(tbNode);
   }
 
+  // ── Cobros (0195, 6-dic-2026) ──────────────────────────────────────────────
+  // Harold: «me preguntó si ella podía ver las cuentas de cobro y comprobantes…
+  // para que tenga un balance y revise todo esto». Las cuentas de cobro de los
+  // tripulantes y sus comprobantes, SOLO para mirar (finanzas-cobros.js). Como el
+  // Resumen, es un nodo propio que se trae a esta pantalla; cuando abre el detalle
+  // de una cuenta, aquí se esconden el encabezado y las pestañas.
+  const C = () => window.FinanzasCobros || null;
+  const enCobros = () => st.tab === 'cob' && st.step === 'list';
+  function montarCobros() {
+    const r = root(); const slot = r && r.querySelector('[data-fz-slot="cob"]'); if (!slot) return;
+    if (!C()) { slot.outerHTML = vacio('Los cobros no están en esta versión', 'Cierra la app y vuelve a abrirla.'); return; }
+    C().montar(slot, { muestra: esMuestra(), cambio: paint });
+  }
+
   // ── Datos de muestra (solo #preview-finanzas en localhost) ─────────────────
   function muestra() {
     const hoy = A().todayISO();
@@ -162,7 +178,10 @@
       if (req !== st.req) return;
       st.data = v == null ? null : v; st.err = '';
       if (st.step !== 'list' && !grupo()) { st.step = 'list'; soltarArchivo(); }
-      if (st.step === 'list') paint();
+      // En «Cobros» la relectura callada de cada minuto no repinta: quien está
+      // escribiendo en el buscador no pierde el foco (el contador de «Por pagar»
+      // se pone al día al cambiar de pestaña).
+      if (st.step === 'list' && !(silent && enCobros())) paint();
     }, (e) => {
       if (req !== st.req) return;
       if (silent && st.data) return;
@@ -182,7 +201,7 @@
   }
   function cabeza() {
     const nombre = String((st.profile && st.profile.full_name) || '').trim().split(/\s+/)[0] || '';
-    return '<header class="fz-top"><div><small>' + (nombre ? 'Hola, ' + esc(nombre) : 'Hola') + '</small><b>Caja</b></div>'
+    return '<header class="fz-top"><div><small>' + (nombre ? 'Hola, ' + esc(nombre) : 'Hola') + '</small><b>' + (st.tab === 'cob' ? 'Cobros' : 'Caja') + '</b></div>'
       + '<div class="fz-top-r"><span class="fz-rol">Finanzas</span>'
       + '<button class="fz-ic" data-fz="menu" aria-label="Mi cuenta">' + svg('i-user') + '</button></div></header>'
       + (st.menu ? '<div class="fz-menu">'
@@ -196,6 +215,7 @@
     return '<nav class="fz-tabs"><button data-fz="tab" data-tab="pend" class="' + (st.tab === 'pend' ? 'on' : '') + '">' + svg('i-list')
       + 'Por pagar' + (n ? '<i>' + n + '</i>' : '') + '</button>'
       + '<button data-fz="tab" data-tab="paid" class="' + (st.tab === 'paid' ? 'on' : '') + '">' + svg('i-check') + 'Pagados</button>'
+      + '<button data-fz="tab" data-tab="cob" class="' + (st.tab === 'cob' ? 'on' : '') + '">' + svg('i-inbox') + 'Cobros</button>'
       + '<button data-fz="tab" data-tab="res" class="' + (st.tab === 'res' ? 'on' : '') + '">' + svg('i-chart') + 'Resumen</button></nav>';
   }
   function tarjeta(g) {
@@ -286,6 +306,7 @@
   }
   function cuerpo() {
     if (st.tab === 'res' && st.step === 'list') return '<div data-fz-slot="tb"></div>';
+    if (enCobros()) return '<div data-fz-slot="cob"></div>';
     if (st.data === undefined) return '<div class="fz-empty"><span>Cargando…</span></div>';
     if (st.data === null) return vacio('No se pudo cargar', st.err || 'Puede que la Caja todavía no esté lista en esta base, o que la sesión se haya cerrado.', true);
     const g = st.step === 'list' ? null : grupo();
@@ -295,11 +316,13 @@
   }
   function paint() {
     const r = root(); if (!r) return;
-    const enLista = st.step === 'list' || !grupo();
+    // El detalle de una cuenta de cobro (0195) también es pantalla completa.
+    const enLista = (st.step === 'list' || !grupo()) && !(enCobros() && C() && C().enDetalle());
     r.innerHTML = '<div class="fz-app">' + (enLista ? cabeza() : '')
       + (esMuestra() ? '<div class="fz-demo">Vista de muestra: estos datos no son reales y nada se guarda.</div>' : '')
       + '<main class="fz-body' + (enLista ? '' : ' in') + '">' + cuerpo() + '</main>' + (enLista ? tabs() : '') + '</div>';
     if (enLista && st.tab === 'res') montarTablero();
+    if (enCobros()) montarCobros();
   }
 
   // ── Acciones ───────────────────────────────────────────────────────────────
@@ -363,8 +386,9 @@
     else if (a === 'refresh') { st.data = undefined; paint(); load(); }
     else if (a === 'tab') {
       const t = b.getAttribute('data-tab');
-      st.tab = t === 'paid' || t === 'res' ? t : 'pend'; paint(); window.scrollTo(0, 0);
+      st.tab = t === 'paid' || t === 'res' || t === 'cob' ? t : 'pend'; paint(); window.scrollTo(0, 0);
       if (st.tab === 'res' && typeof window.renderCajaTablero === 'function') window.renderCajaTablero();
+      if (st.tab === 'cob' && C()) C().recargar(true);          // lo que ya tenía, si lleva un rato, se vuelve a leer
     }
     else if (a === 'avisos') tocarAvisos();
     else if (a === 'instalar') instalar();
@@ -405,10 +429,12 @@
         if (document.hidden || !st.profile) return;
         leerAvisos();                                  // pudo activarlas en los ajustes del teléfono
         if (st.step === 'list' && st.tab !== 'res') load(true);
+        if (enCobros() && C() && !C().enDetalle()) C().recargar(true);
       });
       window.addEventListener('appinstalled', () => { st.instalo = true; if (st.step === 'list') paint(); });
     }
     st.step = 'list'; st.sel = ''; st.tab = 'pend'; st.data = undefined; st.menu = false; soltarArchivo();
+    if (C()) C().reiniciar();
     paint(); load(); startTimer(); leerAvisos();
   }
 
@@ -416,7 +442,7 @@
   // false si esta app no está abierta (el jefe en su consola).
   function ir(tab) {
     if (!st.profile || !root() || !root().offsetParent) return false;
-    st.tab = tab === 'paid' || tab === 'res' ? tab : 'pend'; st.step = 'list'; st.sel = ''; paint(); window.scrollTo(0, 0);
+    st.tab = tab === 'paid' || tab === 'res' || tab === 'cob' ? tab : 'pend'; st.step = 'list'; st.sel = ''; paint(); window.scrollTo(0, 0);
     return true;
   }
 

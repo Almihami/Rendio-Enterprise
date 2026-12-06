@@ -1220,10 +1220,12 @@
     : p.automatic ? 'Saldado solo ($0)' : (p.status === 'manual' ? 'Marcado a mano' : 'Con comprobante'));
 
   // Excel del balance (window.ExcelJS; el patrón de admin-balance.js).
-  async function balExcel() {
+  // 0195: `dato` = el balance que ya tiene en pantalla la pestaña «Cobros» de
+  // finanzas (misma forma); sin él, el del jefe.
+  async function balExcel(dato) {
     const X = window.ExcelJS;
     if (!X || typeof X.Workbook !== 'function') { say('No se pudo cargar la librería de Excel. Revisa tu conexión y reintenta.'); return null; }
-    const b = cb.bal; if (!isObj(b)) return null;
+    const b = isObj(dato) ? dato : cb.bal; if (!isObj(b)) return null;
     const T = isObj(b.totals) ? b.totals : {};
     const rows = Array.isArray(b.rows) ? b.rows.filter(isObj) : [];
     const secs = Array.isArray(b.bySector) ? b.bySector.filter(isObj) : [];
@@ -2078,6 +2080,16 @@
     }, 250);
   })();
 
+  // 0195 (6-dic-2026): la pestaña «Cobros» de finanzas (finanzas-cobros.js) muestra
+  // este mismo balance en formato de celular y sin nada que cambie. Los estados,
+  // sus nombres y el Excel salen de AQUÍ, para que no haya dos versiones.
+  renderCobro.balance = {
+    estado: BAL_STATE,                                  // fila del balance → clave del estado
+    etiqueta: stLabel,                                  // clave → «Al día», «En mora», «Por revisar»…
+    tono: (k) => (TONES[k] || TONES.pendiente)[1],      // clave → ok · error · warn · info · block · neutral · muted
+    pago: payState,                                     // fila de «Comprobantes y pagos» → su estado en palabras
+    excel: (b) => balExcel(b),                          // el mismo archivo de cuatro hojas
+  };
   renderCobro.focus = focusAux;
   renderCobro._state = () => cb;       // para pruebas
   window.renderCobro = renderCobro;
