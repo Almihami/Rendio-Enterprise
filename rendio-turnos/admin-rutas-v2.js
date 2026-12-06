@@ -1999,7 +1999,11 @@
         rt.horasPub[laneId] = { start: lane.start, sig: ids.join(','), etas };
       }
       closeSheet();
-      commit(`Horas de ${r.vehicle} de las ${hhmm(inicioDe(r).at)} cambiadas · se avisan al publicar`);
+      // 6-dic-2026: el aviso decía la hora VIEJA («Horas de Carro 1 de las 10:30 cambiadas») y
+      // la tarjeta ya mostraba 10:32: se leía como si no hubiera cambiado. Ahora dice de cuál a cuál.
+      const antesHM = hhmm(inicioDe(r).at), ahoraHM = hhmm(rtToMin(lane.start));
+      commit(antesHM !== ahoraHM ? `Horas de ${r.vehicle} cambiadas: ${antesHM} → ${ahoraHM} · se avisan al publicar`
+        : `Horas de ${r.vehicle} (${antesHM}) cambiadas · se avisan al publicar`);
     });
   }
   function abrirDatos(crewId) {

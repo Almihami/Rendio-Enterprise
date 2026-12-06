@@ -547,6 +547,11 @@
   .rv2-sheet .rv2-ack { min-height: 44px; align-items: center; }
   .rv2-sheet .rv2-linkbtn { min-height: 44px; }
   .rv2-toast { bottom: 96px; }
+  /* 6-dic-2026 · En el celular la hoja sale de abajo y el aviso («… Deshacer», 6 s) quedaba
+     ENCIMA de ella: tapaba los campos de «Cambiar hora» (con una sola persona, el campo
+     entero) y había que esperar a que se fuera. Con una hoja abierta el aviso sube al borde
+     de arriba; al cerrarla vuelve a su sitio. La hoja y el aviso son hermanos en index.html. */
+  .rv2-sheet:not([hidden]) ~ .rv2-toast { bottom: auto; top: calc(10px + env(safe-area-inset-top)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
