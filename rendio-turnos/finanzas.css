@@ -114,3 +114,66 @@
 #finanzas-ui .fz-mini{flex:0 0 auto;min-height:36px;padding:0 14px;border-radius:999px;border:0;background:var(--blue);color:#fff;font-size:13.5px;font-weight:800}
 #finanzas-ui .fz-menu button small{margin-left:auto;padding-left:12px;font-size:12px;font-weight:600;color:var(--ink3)}
 #finanzas-ui #caja-tablero-ui{padding-top:4px}
+
+/* 6-dic-2026 · Cobros (cuarta pestaña): cuentas de cobro y comprobantes de los
+   tripulantes, solo consulta (0195). La pinta finanzas-cobros.js en #fz-cobros. */
+#finanzas-ui .fz-tabs{grid-template-columns:repeat(4,1fr)}
+#finanzas-ui #fz-cobros{display:flex;flex-direction:column;gap:10px;min-width:0}
+#finanzas-ui .fz-mes{display:flex;align-items:center;gap:2px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:3px}
+#finanzas-ui .fz-mes b{flex:1;min-width:0;text-align:center;font-size:15.5px;font-weight:800;letter-spacing:-.01em}
+#finanzas-ui .fz-mes button{width:44px;height:44px;flex:0 0 auto;border-radius:11px;border:0;background:transparent;color:var(--ink);display:grid;place-items:center}
+#finanzas-ui .fz-mes button:disabled{color:var(--line2);cursor:default}
+#finanzas-ui .fz-mes button:last-child{color:var(--ink2);border-left:1px solid var(--line);border-radius:0 11px 11px 0}
+/* El balance: facturado, cobrado y lo que falta */
+#finanzas-ui .fz-bal{background:var(--ink);color:#fff;border-radius:16px;padding:14px 16px;display:flex;flex-direction:column;gap:9px}
+#finanzas-ui .fz-bal-f{display:flex;justify-content:space-between;align-items:center;gap:12px}
+#finanzas-ui .fz-bal-f span{font-size:14px;font-weight:700;color:rgba(255,255,255,.86);min-width:0}
+#finanzas-ui .fz-bal-f span em{display:block;font-style:normal;font-size:12px;font-weight:600;color:rgba(255,255,255,.6);margin-top:1px}
+#finanzas-ui .fz-bal-f b{font-size:19px;font-weight:800;letter-spacing:-.01em;font-variant-numeric:tabular-nums;white-space:nowrap}
+#finanzas-ui .fz-bal-f.ok b{color:#6EE0B4}
+#finanzas-ui .fz-bal-f.falta{border-top:1px solid rgba(255,255,255,.16);padding-top:10px}
+#finanzas-ui .fz-bal-f.falta span{color:#fff}
+#finanzas-ui .fz-bal-f.falta b{font-size:27px;letter-spacing:-.02em}
+#finanzas-ui .fz-bal-bar{height:7px;border-radius:999px;background:rgba(255,255,255,.16);overflow:hidden}
+#finanzas-ui .fz-bal-bar i{display:block;height:100%;background:#6EE0B4;border-radius:999px}
+#finanzas-ui .fz-bal-pie{margin:0;font-size:12.5px;font-weight:600;color:rgba(255,255,255,.72)}
+/* Buscar y filtrar */
+#finanzas-ui .fz-busca{display:flex;align-items:center;gap:8px;min-height:46px;border:1px solid var(--line2);border-radius:12px;background:var(--panel);padding:0 12px;color:var(--ink3)}
+#finanzas-ui .fz-busca input{flex:1;min-width:0;height:44px;border:0;outline:0;background:none;font-family:inherit;font-size:16px;color:var(--ink);-webkit-appearance:none;appearance:none}
+#finanzas-ui .fz-busca:focus-within{border-color:var(--orange)}
+#finanzas-ui .fz-chips{display:flex;flex-wrap:wrap;gap:6px}
+#finanzas-ui .fz-chips button{min-height:40px;padding:0 13px;border-radius:999px;border:1px solid var(--line2);background:var(--panel);color:var(--ink2);font-size:13.5px;font-weight:700;display:inline-flex;align-items:center;gap:6px}
+#finanzas-ui .fz-chips button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+#finanzas-ui .fz-chips i{font-style:normal;font-family:var(--mono);font-size:11.5px;opacity:.7}
+/* Las cuentas */
+#finanzas-ui .fz-cob-lista{display:flex;flex-direction:column;gap:8px}
+#finanzas-ui .fz-cob{align-items:start;row-gap:8px}
+#finanzas-ui .fz-cob strong{padding-top:1px}
+#finanzas-ui .fz-cob small.fz-cob-l{grid-column:1 / -1;display:flex;flex-wrap:wrap;align-items:center;gap:5px 7px;margin-top:0;color:var(--ink2)}
+#finanzas-ui .fz-cob small.fz-cob-l > span:first-of-type{flex:1;min-width:0}
+#finanzas-ui .fz-cob-n{display:inline-flex;align-items:center;gap:3px;color:var(--blue);font-weight:800;margin-left:auto}
+#finanzas-ui .fz-cob-n .icon{width:13px;height:13px}
+#finanzas-ui .fz-tag{display:inline-block;font-style:normal;font-size:11.5px;font-weight:800;border-radius:999px;padding:3px 9px;background:var(--panel2);border:1px solid var(--line);color:var(--ink2);white-space:nowrap}
+#finanzas-ui .fz-tag.t-ok{background:var(--green-soft);border-color:transparent;color:var(--green)}
+#finanzas-ui .fz-tag.t-error{background:var(--red-soft);border-color:transparent;color:var(--red)}
+#finanzas-ui .fz-tag.t-warn{background:var(--amber-soft);border-color:transparent;color:#7A4D06}
+#finanzas-ui .fz-tag.t-info{background:var(--blue-soft);border-color:transparent;color:var(--blue)}
+#finanzas-ui .fz-tag.t-block{background:var(--ink);border-color:transparent;color:#fff}
+#finanzas-ui .fz-det{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:0 14px}
+#finanzas-ui .fz-det summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:46px;font-size:14px;font-weight:700;color:var(--ink2);cursor:pointer;list-style:none}
+#finanzas-ui .fz-det summary::-webkit-details-marker{display:none}
+#finanzas-ui .fz-det summary i{font-style:normal;font-family:var(--mono);font-size:12px;background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:1px 8px}
+#finanzas-ui .fz-det .fz-items{border:0;border-top:1px solid var(--line);border-radius:0;padding:0}
+#finanzas-ui .fz-det .fz-items span{color:var(--ink)}
+/* El detalle de una cuenta y sus comprobantes */
+#finanzas-ui .fz-cob-est{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:14px;color:var(--ink2)}
+#finanzas-ui .fz-row > b.mal{color:var(--red)}
+#finanzas-ui .fz-comp{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+#finanzas-ui .fz-comp-img{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:120px;background:var(--panel2);border-bottom:1px solid var(--line);color:var(--ink3);font-size:13.5px;font-weight:600;text-align:center;padding:10px}
+#finanzas-ui .fz-comp-img a{display:block;max-width:100%}
+#finanzas-ui .fz-comp-img a.fz-link{display:inline-flex}
+#finanzas-ui .fz-comp-img img{display:block;max-width:100%;max-height:440px;object-fit:contain;border-radius:8px;margin:0 auto}
+#finanzas-ui .fz-comp-b{padding:11px 14px 12px;display:flex;flex-direction:column;gap:4px}
+#finanzas-ui .fz-comp-b b{font-size:14.5px;font-weight:700}
+#finanzas-ui .fz-comp-b span{font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
+#finanzas-ui .fz-comp-b a.fz-link{text-decoration:none;padding:6px 0 0;min-height:36px}
