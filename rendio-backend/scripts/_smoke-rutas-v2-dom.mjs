@@ -266,7 +266,7 @@ console.log('\n── 27-oct · «Cambiar hora» en cualquier vuelta del tablero
   click(q('#rv2-h-ok')); await wait(5);
   const r1 = b.rutaDe(id);
   t('guardar: la vuelta muestra las horas nuevas (20 min antes) y ya no llega tarde', sheet().hidden && r1.stops.every((s, i) => s.time === r0.stops[i].time - 20) && r1.margin > r0.margin, JSON.stringify([r0.stops.map((s) => s.time), r1.stops.map((s) => s.time), r0.margin, r1.margin]));
-  t('…quedan como horas puestas (rt.horasPub) y el aviso dice que se avisan al publicar', !!rt.horasPub[id] && /cambiadas · se avisan al publicar/.test(b.toastV2()), b.toastV2());
+  t('…quedan como horas puestas (rt.horasPub) y el aviso dice que se avisan al publicar', !!rt.horasPub[id] && /cambiadas(: \d\d:\d\d → \d\d:\d\d)? · se avisan al publicar/.test(b.toastV2()), b.toastV2());
   // Publicar manda esas horas.
   await T().rtSavePlan({ toast() {} });
   const sv = b.log.saved[b.log.saved.length - 1];
