@@ -29,6 +29,9 @@
     const sch = await Api.getSchedule(state.currentWeek);
     state.schedule = sch ? sch.data : null;
     $('#published-pill').classList.toggle('hidden', !sch?.published);
+    // La vista del celular muestra el estado (publicado / borrador / con cambios).
+    state._schedPublished = !!sch?.published;
+    smMarkSaved();
     await refreshExclusions();
     renderSchedule();
     refreshPendingBadge();
@@ -232,10 +235,28 @@
   }
 
   // ====================================================================
-  // Horario — vista MÓVIL de solo lectura (diseño UX). Misma data que el
-  // Tablero (state.schedule); en computador se usa el Tablero drag&drop.
+  // Horario — vista del CELULAR (diseño UX). Misma data que el Tablero
+  // (state.schedule); en computador se usa el Tablero drag&drop.
+  // Desde el 6-dic-2026 también se edita y se publica desde aquí: tocar un
+  // cupo abre la lista de conductores, y arriba van Generar/Guardar/Publicar.
+  // Todo pasa por las MISMAS funciones del Tablero (boardPlaceInto,
+  // onSaveSchedule…): aquí solo cambia cómo se toca.
   // ====================================================================
-  const smState = { sel: 0, mode: 'dia', open: new Set(), weekKey: null };
+  const smState = { sel: 0, mode: 'dia', open: new Set(), weekKey: null, busy: null };
+  // ¿Se está viendo la vista del celular? (el Tablero se oculta a 768 px o menos)
+  function smEnCelular() {
+    try { return window.matchMedia('(max-width:768px)').matches; } catch (e) { return false; }
+  }
+  // Foto del horario tal como quedó guardado, para saber si hay cambios sin
+  // guardar. Se normaliza igual que renderSchedule antes de tomarla, para que
+  // abrir la semana no cuente como «cambio».
+  let smSaved = null;
+  function smFoto() { return state.schedule ? JSON.stringify(state.schedule) : ''; }
+  function smMarkSaved() {
+    try { cleanAllLeaders(); if (state.schedule) Scheduler.cleanDoubles(state.schedule); } catch (e) { /* */ }
+    smSaved = smFoto();
+  }
+  function smDirty() { return smSaved !== null && smFoto() !== smSaved; }
   const SM_DOW = ['LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB', 'DOM'];
   const SM_DOWLONG = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
   function smFname(id) { const p = (nameOf(id) || '').trim().split(/\s+/); return p[0] + (p[1] ? ' ' + p[1][0] + '.' : ''); }
@@ -265,8 +286,10 @@
   }
   function smTotals() { let f = 0, t = 0, conf = 0; for (let i = 0; i < 7; i++) { const c = smCov(i); f += c.filled; t += c.total; conf += smDayConfCount(i); } return { f, t, huecos: t - f, conf }; }
 
-  function smArow(dayKey, id, kind, bandLabel) {
-    if (!id) return `<div class="empty"><span class="ei"><svg class="icon" style="width:14px;height:14px"><use href="#i-plus"/></svg></span><div><b>Sin cubrir</b><span>${escapeHtml(bandLabel)} · cupo libre</span></div></div>`;
+  function smArow(dayKey, id, kind, bandLabel, idx) {
+    // Con idx la fila es un cupo de Mañana/Tarde y se puede tocar para cambiarlo.
+    const cell = idx == null ? '' : ` data-sm-cell="${dayKey}|${kind}|${idx}" role="button" tabindex="0"`;
+    if (!id) return `<div class="empty"${cell}><span class="ei"><svg class="icon" style="width:14px;height:14px"><use href="#i-plus"/></svg></span><div><b>Sin cubrir</b><span>${escapeHtml(bandLabel)} · ${idx == null ? 'cupo libre' : 'toca para asignar'}</span></div></div>`;
     const conf = dayConflict(dayKey, id, kind); const soft = daySoft(dayKey, id, kind); const isLeader = isLeaderCard(dayKey, kind, id);
     const dbl = !conf && state.schedule && Scheduler.doubleAt(state.schedule, id, dayKey, laneShift(kind));
     const tag = conf ? `<span class="tag conf"><svg class="icon" style="width:11px;height:11px"><use href="#i-alert"/></svg>Conflicto</span>`
@@ -274,13 +297,14 @@
       : isLeader ? `<span class="tag coord">★ Líder de turno</span>`
         : (soft ? `<span class="tag" style="background:var(--amber-soft);color:var(--amber)">Pidió descanso</span>` : '');
     const sub = conf ? (conf === 'rule' ? 'Descanso fijo este día' : conf === 'unavailable' ? 'No disponible este día' : hardLabel(conf)) : (isLeader ? bandLabel + ' · Líder' : dbl && dbl.nota ? bandLabel + ' · ' + dbl.nota : bandLabel);
-    return `<div class="arow ${conf ? 'conf' : ''}"><span class="av" style="background:${colorOfId(id)}">${escapeHtml(initialsOf(nameOf(id)))}</span><div class="nm"><b>${escapeHtml(nameOf(id))}</b><span>${escapeHtml(sub)}</span></div>${tag}</div>`;
+    const ed = idx == null ? '' : `<span class="ed" aria-hidden="true"><svg class="icon"><use href="#i-edit"/></svg></span>`;
+    return `<div class="arow ${conf ? 'conf' : ''}"${cell}><span class="av" style="background:${colorOfId(id)}">${escapeHtml(initialsOf(nameOf(id)))}</span><div class="nm"><b>${escapeHtml(nameOf(id))}</b><span>${escapeHtml(sub)}</span></div>${tag}${ed}</div>`;
   }
   function smBandBlock(di, b) {
     const dayKey = Scheduler.DAYS[di]; const d = (state.schedule && state.schedule[dayKey]) || {};
     const members = []; for (let i = 0; i < b.slots; i++) members.push((d[b.k] || [])[i] || null);
     const filled = members.filter(Boolean).length; const cl = smCovClass(filled, b.slots || 0);
-    return `<div class="band"><div class="band-h"><span class="bi"><svg class="icon"><use href="#${b.icon}"/></svg></span><div><div class="bt">${b.label}</div><div class="bsub">Turno de ${b.short}</div></div><span class="cvpill ${cl}">${filled}/${b.slots}</span></div><div class="band-b">${members.map(id => smArow(dayKey, id, b.k, b.label)).join('')}</div></div>`;
+    return `<div class="band"><div class="band-h"><span class="bi"><svg class="icon"><use href="#${b.icon}"/></svg></span><div><div class="bt">${b.label}</div><div class="bsub">Turno de ${b.short}</div></div><span class="cvpill ${cl}">${filled}/${b.slots}</span></div><div class="band-b">${members.map((id, i) => smArow(dayKey, id, b.k, b.label, i)).join('')}</div></div>`;
   }
   function smCoordBlock(di) {
     const dayKey = Scheduler.DAYS[di]; const mem = smCoordMembers(dayKey);
@@ -304,7 +328,7 @@
     const el = $('#sm-scroll'); if (!el) return; const di = smState.sel; const ti = smTodayIndex(); const c = smCov(di); const wk = Scheduler.weekDates(state.currentWeek);
     el.innerHTML = `<div class="daytitle"><b>${SM_DOWLONG[di]}</b><span>${String(wk[di].dayNum).padStart(2, '0')}</span>${di === ti ? '<span class="tnow">Hoy</span>' : ''}</div>
       ${smBands().map(b => smBandBlock(di, b)).join('')}
-      <div class="footnote">El ★ marca al líder de cada jornada.<br>Asignación de la semana · <b>${c.filled}/${c.total} cupos</b> cubiertos este día.<br>Para editar el horario, abre el Tablero desde un computador.</div>`;
+      <div class="footnote">El ★ marca al líder de cada jornada.<br>Asignación de la semana · <b>${c.filled}/${c.total} cupos</b> cubiertos este día.<br>Toca un cupo para cambiarlo. Los cambios quedan cuando guardas o publicas.</div>`;
   }
   function smRenderSemana() {
     const el = $('#sm-scroll'); if (!el) return; const ti = smTodayIndex(); const wk = Scheduler.weekDates(state.currentWeek);
@@ -313,11 +337,12 @@
       const bandRows = smBands().map(b => {
         let chips = ''; for (let i = 0; i < b.slots; i++) { const id = (d[b.k] || [])[i] || null;
           const lead = !!(id && isLeaderCard(dayKey, b.k, id));
-          chips += id ? `<span class="nchip ${lead ? 'coord' : ''} ${dayConflict(dayKey, id, b.k) ? 'conf' : ''}"><span class="dd" style="background:${colorOfId(id)}">${escapeHtml(initialsOf(nameOf(id)))}</span>${lead ? '★ ' : ''}${escapeHtml(smFname(id))}</span>` : `<span class="nchip gap">Hueco</span>`; }
+          const cell = ` data-sm-cell="${dayKey}|${b.k}|${i}" role="button" tabindex="0"`;
+          chips += id ? `<span class="nchip ${lead ? 'coord' : ''} ${dayConflict(dayKey, id, b.k) ? 'conf' : ''}"${cell}><span class="dd" style="background:${colorOfId(id)}">${escapeHtml(initialsOf(nameOf(id)))}</span>${lead ? '★ ' : ''}${escapeHtml(smFname(id))}</span>` : `<span class="nchip gap"${cell}>Hueco</span>`; }
         return `<div class="brow"><span class="blab">${b.short}</span><div class="chips">${chips}</div></div>`;
       }).join('');
       return `<div class="wkcard ${di === ti ? 'today' : ''} ${smState.open.has(di) ? 'open' : ''}" data-sm-wk="${di}"><div class="wkc-h" data-sm-toggle="${di}"><div class="wd"><b>${String(dd.dayNum).padStart(2, '0')}</b><span>${SM_DOW[di]}</span></div>${di === ti ? '<span class="tag coord" style="margin-left:8px">Hoy</span>' : ''}<span class="cvpill ${cl}">${c.filled}/${c.total}</span><span class="chev"><svg class="icon"><use href="#i-chev"/></svg></span></div><div class="wkc-b">${bandRows}</div></div>`;
-    }).join('') + `<div class="footnote">Toca un día para ver el detalle. Para editar, usa el Tablero en computador.</div>`;
+    }).join('') + `<div class="footnote">Toca un día para abrirlo y un nombre o un hueco para cambiarlo.</div>`;
   }
   function smRenderBody() { smState.mode === 'dia' ? smRenderDia() : smRenderSemana(); }
 
@@ -336,6 +361,7 @@
         <div class="wk"><b>${range}</b><span><i></i>${cut}</span></div>
         <button id="sm-next" aria-label="Semana siguiente"><svg class="icon"><use href="#i-r"/></svg></button>
       </div>
+      ${smActsHtml()}
       <div class="kpis" id="sm-kpis"></div>
       <div class="strip" id="sm-strip"></div>
       <div class="modebar">
@@ -351,9 +377,128 @@
     box.addEventListener('click', (e) => {
       const dc = e.target.closest('[data-sm-day]'); if (dc) { smState.sel = +dc.dataset.smDay; smState.mode = 'dia'; renderScheduleMobile(); return; }
       const ms = e.target.closest('#sm-modeseg button'); if (ms) { smState.mode = ms.dataset.m; $('#sm-modeseg').querySelectorAll('button').forEach(b => b.classList.toggle('on', b === ms)); smRenderBody(); return; }
+      const cell = e.target.closest('[data-sm-cell]'); if (cell) { const [day, kind, idx] = cell.dataset.smCell.split('|'); smOpenPicker(day, kind, +idx); return; }
       const tg = e.target.closest('[data-sm-toggle]'); if (tg) { const di = +tg.dataset.smToggle; smState.open.has(di) ? smState.open.delete(di) : smState.open.add(di); smRenderSemana(); return; }
-      if (e.target.closest('#sm-prev')) { navigateWeek(-7); return; }
-      if (e.target.closest('#sm-next')) { navigateWeek(7); return; }
+      if (e.target.closest('#sm-prev')) { if (smSalir()) navigateWeek(-7); return; }
+      if (e.target.closest('#sm-next')) { if (smSalir()) navigateWeek(7); return; }
+      const act = e.target.closest('[data-sm-act]'); if (act) { smAccion(act.dataset.smAct); return; }
+    });
+  }
+
+  // ---- Celular: barra de acciones (lo mismo que los botones del Tablero) ----
+  function smActsHtml() {
+    const hay = !!state.schedule, pub = !!state._schedPublished, dirty = smDirty();
+    let cls = 'none', txt = 'Sin horario esta semana';
+    if (hay && pub && !dirty) { cls = 'ok'; txt = 'Publicado'; }
+    else if (hay && pub && dirty) { cls = 'warn'; txt = 'Publicado · tienes cambios sin publicar'; }
+    else if (hay && dirty) { cls = 'warn'; txt = 'Cambios sin guardar'; }
+    else if (hay) { cls = 'warn'; txt = 'Borrador guardado · sin publicar'; }
+    const b = smState.busy; const dis = b ? ' disabled' : '';
+    const reab = reopenInfo(state.currentWeek);
+    return `<div class="sm-acts">
+        <div class="sm-state ${cls}"><i></i><span>${txt}</span></div>
+        <div class="sm-btns">
+          <button type="button" class="sm-btn ghost" data-sm-act="generate"${dis}><svg class="icon"><use href="#i-refresh"/></svg>${b === 'generate' ? 'Generando…' : 'Generar'}</button>
+          <button type="button" class="sm-btn ghost" data-sm-act="save"${dis}><svg class="icon"><use href="#i-save"/></svg>${b === 'save' ? 'Guardando…' : 'Guardar'}</button>
+          <button type="button" class="sm-btn" data-sm-act="publish"${dis}><svg class="icon"><use href="#i-send"/></svg>${b === 'publish' ? 'Publicando…' : 'Publicar'}</button>
+        </div>
+        <div class="sm-more">
+          <button type="button" data-sm-act="reopen"${dis}><svg class="icon"><use href="#i-clock"/></svg>${reab.active ? `Reabierta hasta ${hhmmCO(reab.until)}` : 'Reabrir 2 h'}</button>
+          <button type="button" data-sm-act="clear"${dis}><svg class="icon"><use href="#i-trash"/></svg>Limpiar</button>
+        </div>
+      </div>`;
+  }
+  // Cambiar de semana con cambios sin guardar los pierde: se pregunta antes.
+  function smSalir() {
+    return !smDirty() || confirm('Tienes cambios sin guardar en esta semana. Si cambias de semana se pierden.\n\n¿Cambiar de todas formas?');
+  }
+  async function smAccion(what) {
+    if (smState.busy) return;
+    if (what === 'save' || what === 'publish') {
+      if (!state.schedule) { toast('Genera o arma el horario primero.'); return; }
+      // Guardar sin publicar despublica: los conductores dejan de verlo.
+      if (what === 'save' && state._schedPublished
+        && !confirm('Este horario ya está publicado. Si lo guardas como borrador, los conductores dejan de verlo hasta que lo publiques otra vez.\n\n¿Guardarlo como borrador?')) return;
+      if (what === 'publish'
+        && !confirm(`¿Publicar el horario de la semana del ${weekLabelES(state.currentWeek)}? Se les avisa a los conductores.`)) return;
+    }
+    if (what === 'generate' && state.schedule
+      && !confirm('Generar arma el horario otra vez y reemplaza lo que ves en pantalla (no se guarda hasta que guardes o publiques).\n\n¿Generar?')) return;
+    smState.busy = what; renderScheduleMobile();
+    try {
+      if (what === 'generate') await onGenerate();
+      else if (what === 'save') await onSaveSchedule(false);
+      else if (what === 'publish') await onSaveSchedule(true);
+      else if (what === 'reopen') await onReopenAvailability();
+      else if (what === 'clear') await onClearSchedule();
+    } catch (e) {
+      alert('No se pudo completar: ' + ((e && e.message) || e));
+    } finally {
+      smState.busy = null;
+      try { renderScheduleMobile(); } catch (e) { /* */ }
+    }
+  }
+
+  // ---- Celular: cambiar un cupo (lo que en computador es arrastrar) ----
+  function smOpenPicker(day, kind, index) {
+    if (smState.busy || isCoordKind(kind)) return;
+    const shift = laneShift(kind);
+    const other = kind === 'morning' ? 'afternoon' : 'morning';
+    const jornada = kind === 'morning' ? 'mañana' : 'tarde';
+    const d = (state.schedule && state.schedule[day]) || {};
+    const cur = (d[kind] || [])[index] || null;
+    const wk = Scheduler.weekDates(state.currentWeek);
+    const di = Scheduler.DAYS.indexOf(day);
+    const intenta = (fn) => { try { return fn(); } catch (e) { return null; } };
+    const rows = state.drivers.map(p => {
+      const st = intenta(() => Scheduler.getState(state.availability, p.id, day, shift));
+      let rank = 0, estado = '', cls = '';
+      if (isSuspendedId(p.id)) { rank = 3; estado = 'Suspendido esta semana'; cls = 'bad'; }
+      else if (st === 'unavailable') { rank = 3; estado = 'No disponible'; cls = 'bad'; }
+      else if (intenta(() => Scheduler.ruleBlocked(p, day, shift))) { rank = 3; estado = 'Descanso fijo'; cls = 'bad'; }
+      else if (isExcluded(p.id)) { rank = 2; estado = 'No llenó disponibilidad'; cls = 'warn'; }
+      else if (st === 'prefer_rest') { rank = 1; estado = 'Pidió descanso'; cls = 'warn'; }
+      else if (st !== 'available') { rank = 1; estado = 'Sin marcar'; cls = 'mute'; } // no marcó esa jornada: no es «disponible»
+      const aqui = (d[kind] || []).includes(p.id), alla = (d[other] || []).includes(p.id);
+      const donde = p.id === cur ? 'Está en este cupo' : aqui ? `Ya está en la ${jornada}` : alla ? `Está en la ${kind === 'morning' ? 'tarde' : 'mañana'}` : '';
+      const sub = [estado, donde].filter(Boolean).join(' · ') || 'Disponible';
+      // Ya trabaja ese día: se puede elegir (se mueve o se dobla), pero no sale en verde.
+      return { p, rank, cls: cls || (donde ? 'mute' : ''), sub, ocupado: (aqui || alla) ? 1 : 0, load: boardLoadOf(p.id) };
+    }).sort((a, b) => a.rank - b.rank || a.ocupado - b.ocupado || a.load - b.load || String(a.p.name || '').localeCompare(String(b.p.name || ''), 'es'));
+    const curDrv = cur ? state.drivers.find(x => x.id === cur) : null;
+    const lidera = !!(cur && isLeaderCard(day, kind, cur));
+    const body = `
+      ${cur ? `<div class="smp-acts">
+          <button type="button" class="wk-btn wk-coord-off" data-smp="remove">Quitar del cupo</button>
+          ${curDrv && curDrv.can_coordinate ? `<button type="button" class="wk-btn ${lidera ? 'wk-coord-off' : 'wk-coord-on'}" data-smp="lead">${lidera ? 'Quitar de líder' : '★ Poner de líder'}</button>` : ''}
+        </div>` : ''}
+      <p class="smp-h">${cur ? 'Cambiar por' : 'Poner a'}</p>
+      <div class="smp-list">${rows.length ? rows.map(r => `
+        <button type="button" class="smp-row ${r.cls} ${r.p.id === cur ? 'cur' : ''}" data-smp-id="${escapeAttr(r.p.id)}">
+          <span class="av" style="background:${colorOfId(r.p.id)}">${escapeHtml(initialsOf(r.p.name))}</span>
+          <span class="nm"><b>${escapeHtml(r.p.name || '—')}</b><span>${escapeHtml(r.sub)}</span></span>
+          <em>${r.load}/5</em>
+        </button>`).join('') : '<p class="smp-empty">No hay conductores activos.</p>'}</div>`;
+    const titulo = `${kind === 'morning' ? 'Mañana' : 'Tarde'} · ${SM_DOWLONG[di] || ''} ${wk[di] ? String(wk[di].dayNum).padStart(2, '0') : ''}`.trim();
+    const ov = usrModal('sm-pick', titulo, cur ? `Ahora: ${escapeHtml(nameOf(cur))}` : 'Cupo libre', body,
+      `<button class="wk-btn wk-coord-off" data-usr="cancel">Cerrar</button>`);
+    ov.classList.add('smp-overlay');
+    // Si mientras estaba abierto se recargó el horario (otra semana), no se toca nada.
+    const sch0 = state.schedule, week0 = state.currentWeek;
+    const vigente = () => state.schedule === sch0 && state.currentWeek === week0;
+    ov.addEventListener('click', (e) => {
+      const row = e.target.closest('[data-smp-id]');
+      const act = e.target.closest('[data-smp]');
+      if (!row && !act) return;
+      ov.remove();
+      if (!vigente()) return;
+      if (row) {
+        const id = row.dataset.smpId;
+        if (id && id !== cur) boardPlaceInto(day, kind, index, id, null); // mismo camino que arrastrar
+        return;
+      }
+      if (act.dataset.smp === 'remove') { boardRemoveFrom(`${day}-${kind}-${index}`); renderSchedule(); }
+      else if (act.dataset.smp === 'lead') boardSetLeader(day, kind, cur);
     });
   }
 
@@ -720,6 +865,9 @@
 
   function flashBoard(msg) {
     const b = $('#badge'), t = $('#badgetx');
+    // En celular el Tablero está oculto (y su aviso con él): el mensaje sale
+    // por el aviso de abajo, que sí se ve.
+    if (smEnCelular()) { toast(msg, 4200); return; }
     if (!b || !t) return;
     t.textContent = msg;
     b.classList.add('show');
@@ -998,6 +1146,9 @@
       }
       await Api.saveSchedule(state.currentWeek, state.schedule, { published: publish, drivers: [...state.drivers, ...state.admins] });
       $('#published-pill').classList.toggle('hidden', !publish);
+      state._schedPublished = !!publish;
+      smMarkSaved();
+      try { renderScheduleMobile(); } catch (e) { /* la vista del celular no frena el guardado */ }
       refreshPendingBadge();
       if (publish) {
         notify(state.drivers.map(d => d.id), 'Horario publicado',
@@ -1046,6 +1197,8 @@
       await Api.deleteSchedule(state.currentWeek);
       state.schedule = null;
       $('#published-pill').classList.add('hidden');
+      state._schedPublished = false;
+      smMarkSaved();
       renderSchedule();
       toast('Horario eliminado.');
     } catch (e) {
