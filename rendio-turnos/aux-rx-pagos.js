@@ -168,6 +168,7 @@
     if (pid === S.pid) return;
     S.pid = pid; S.acc = undefined; S.err = null; S.at = 0; S.methods = []; S.alerts = []; S.hist = null; S.histErr = false; S.sig = '';
     S.partyPending = null; S.loading = null;   // lo que venía en camino era de la otra sesión
+    const C = API(); if (C && typeof C.firstReset === 'function') safe(() => C.firstReset(), null);   // 0196
   }
   // Pide la cuenta por detrás si está vieja. Solo con el rediseño encendido y un
   // tripulante adentro (la pausa la hace cumplir la base igual, con o sin esto).
@@ -220,8 +221,8 @@
   function sigNow() {
     const acc = S.acc;
     if (acc === undefined) return S.err ? 'err' : 'loading';
-    if (!isObj(acc)) return 'none';
-    return JSON.stringify([acc.current || null, acc.paused, acc.reference, acc.amountCOP, acc.amountNextCOP, acc.nextCut, acc.holderName, acc.holderNit,
+    if (!isObj(acc)) { const fi = firstInfo(); return 'none' + (fi ? ':first:' + (fi.blockedBy || '') : ''); }
+    return JSON.stringify([acc.firstPayment === true, acc.current || null, acc.paused, acc.reference, acc.amountCOP, acc.amountNextCOP, acc.nextCut, acc.holderName, acc.holderNit,
       acc.vacations || null, acc.perTripCOP, acc.sector, acc.extrasPending || null,
       S.methods.map(m => [m.id, m.label, m.number, m.accountType, m.holderName, m.holderNit]),
       S.alerts.map(x => x.id), (S.hist || []).map(x => [x.id, x.paid, x.comp, x.paidOn, x.amountCOP, x.vacationTrips, (x.extras || []).length]), S.histErr]);
@@ -250,6 +251,7 @@
       today: idx(i.today, today), due: idx(i.due, cur.dueDate), blockDay: idx(i.blockDay, cur.blockDate),
       base: cur.base || 'pendiente', comp: cur.comp || 'none', adminStatus: cur.adminStatus,
       daysToDue: num(cur.daysToDue), daysToBlock: num(cur.daysToBlock),
+      first: isFirst(acc),
     };
     if (sim.today == null || sim.due == null || sim.blockDay == null) return null;
     if (sim.daysToDue == null) sim.daysToDue = sim.due - sim.today;
@@ -302,12 +304,34 @@
     };
   }
   function paused() { kick(); return !!(isObj(S.acc) && S.acc.paused); }
+  // 0196 · Primera mensualidad (9-dic): una cuenta NUEVA no pide traslados hasta
+  // que el JEFE apruebe su primer pago (en revisión sigue sin poder pedir). Lo
+  // decide la base (aux_first_payment_state → ApiCobro): acc.firstPayment la marca
+  // y, si todavía no tiene cuenta de cobro, acc.current es la que se le abriría
+  // hoy (sin id: nace al enviar el comprobante). Sin valor de mensualidad no hay
+  // acc: firstInfo() dice por qué (blockedBy 'no_rate' | 'inactive').
+  const firstInfo = () => { const C = API(); const v = C && typeof C.firstInfo === 'function' ? safe(() => C.firstInfo(), null) : null; return isObj(v) ? v : null; };
+  const isFirst = (acc) => isObj(acc) && acc.firstPayment === true && isObj(acc.current) && !acc.current.paid;
+  function first() { kick(); return isFirst(S.acc) || (S.acc !== undefined && !!firstInfo()); }
+  // Por qué todavía no puede pagar (la hoja del candado y Pagos dicen lo mismo).
+  function firstWhy() {
+    const fi = firstInfo();
+    if (!fi || isFirst(S.acc)) return null;
+    return fi.blockedBy === 'inactive'
+      ? { title: 'Tu cuenta está por activar', body: 'Tu cuenta de cobro está desactivada. Escríbele a Coordinación para activarla y pedir tu primer traslado.' }
+      : { title: 'Tu cuenta está por activar', body: 'Coordinación todavía no cargó el valor de tu mensualidad. Escríbele: apenas la pagues y la aprobemos, ya puedes pedir traslados.' };
+  }
 
   // cbBanner (cobro-aux.jsx) con el mes, el monto y las fechas de la cuenta real.
   function cbBanner(sim, cfg, dates) {
     const m = money(cfg.monto);
     const mes = monthName(dates.start);
     const fd = (d) => fmtDay(dates.at(d));
+    if (sim.first) {
+      if (sim.comp === 'review') return { tone: 'info', icon: 'Clock', title: 'Estamos revisando tu comprobante', body: 'Apenas quede aprobado se activa tu cuenta y ya puedes pedir traslados. Te avisamos.' };
+      if (sim.comp === 'rejected') return { tone: 'error', icon: 'X', title: 'Tu comprobante fue rechazado', body: 'Motivo: ' + String(sim.rejected || 'sin motivo').toLowerCase() + '. Sube uno nuevo para activar tu cuenta.', cta: 'Subir otro comprobante', go: 'upload' };
+      return { tone: 'block', icon: 'Lock', title: 'Paga tu primera mensualidad', body: m + '. Apenas aprobemos tu pago se activa tu cuenta y ya puedes pedir traslados.', cta: 'Pagar ahora' };
+    }
     if (sim.comp === 'review') {
       return { tone: 'info', icon: 'Clock', title: 'Estamos revisando tu comprobante',
         body: sim.blocked ? 'Te avisamos apenas quede aprobado. Tus reservas se reactivan en ese momento.' : 'Te avisamos apenas quede aprobado. Mientras tanto puedes seguir reservando.' };
@@ -331,6 +355,7 @@
     const m = model();
     if (m.kind !== 'ok') return null;
     const s = m.sim;
+    if (s.first) return cbBanner(s, m.cfg, m.dates);
     if (s.paid || s.comp === 'review' || (s.base === 'pendiente' && s.comp !== 'rejected')) return null;
     return cbBanner(s, m.cfg, m.dates);
   }
@@ -338,18 +363,24 @@
   // la fila sale sola solo si ya hay vacaciones marcadas (para que se vean).
   const stripHook = {
     id: 'cobro', priority: 20,
-    when() { kick(); return !!stripBanner() || !!vacActive(vacInfo()); },
+    when() { kick(); return !!stripBanner() || !!firstWhy() || !!vacActive(vacInfo()); },
     render() {
       const b = stripBanner();
       const vi = vacInfo();
       let h = '';
+      const fw = !b ? firstWhy() : null;   // 0196: debe la primera y aún no tiene valor que pagar
+      if (fw) {
+        h += '<button type="button" class="rx-strip t-block" data-rx="rx-tab" data-tab="pagos" data-pg="first-why">'
+          + ic('Lock', 18) + '<span><b>' + esc(fw.title) + '</b><span>toca para ver qué falta</span></span>' + ic('ChevronRight', 16) + '</button>';
+      }
       if (b) {
         const m = model();
         h += '<button type="button" class="rx-strip t-' + esc(b.tone) + '" data-rx="rx-tab" data-tab="pagos">'
           + ic(b.icon, 18) + '<span><b>' + esc(b.title) + '</b><span>' + esc(money(m.cfg.monto)) + ' · '
-          + (m.sim.blocked ? 'toca para reactivar' : 'toca para pagar') + '</span></span>' + ic('ChevronRight', 16) + '</button>';
+          + (m.sim.first ? (m.sim.comp === 'review' ? 'te avisamos al aprobarlo' : 'toca para activar tu cuenta') : m.sim.blocked ? 'toca para reactivar' : 'toca para pagar') + '</span></span>' + ic('ChevronRight', 16) + '</button>';
       }
-      if (vi && (b || vacActive(vi))) {
+      // (0196: no mientras la cuenta esté por activar.)
+      if (vi && (b || vacActive(vi)) && !isFirst(S.acc)) {
         const row = vacRowHTML(vi);
         if (row) h += '<div class="rx-group rx-in" style="--d:0" data-pg="vac-home">' + row + '</div>';
       }
@@ -755,6 +786,7 @@
     let frac, big = null, bigIc = null, small, tone;
     if (sim.paid) { frac = 1; bigIc = ['Check', 30]; small = 'Al día'; tone = 'ok'; }
     else if (sim.comp === 'review') { frac = 0.3; bigIc = ['Clock', 26]; small = 'En revisión'; tone = 'info'; }
+    else if (sim.first) { frac = 0; bigIc = ['Lock', 26]; small = 'Por activar'; tone = 'block'; }
     else if (sim.blocked) { frac = 0; bigIc = ['Lock', 26]; small = 'Pausado'; tone = 'block'; }
     else if (sim.today > sim.due) { frac = sim.daysToBlock / (cfg.gracia + 1); big = sim.daysToBlock; small = sim.daysToBlock === 1 ? 'día de gracia' : 'días de gracia'; tone = 'error'; }
     else if (sim.today === sim.due) { frac = 0.04; big = 'Hoy'; small = 'vence'; tone = 'warn'; }
@@ -844,7 +876,8 @@
   function payFlags(m) {
     const sim = m.sim, acc = m.acc, cur = m.cur;
     const chip = sim.comp === 'review' ? { label: 'En revisión', tone: 'info' }
-      : sim.comp === 'rejected' && !sim.paid ? { label: 'Rechazado', tone: 'error' } : (CB_STATUS[sim.base] || CB_STATUS.pendiente);
+      : sim.comp === 'rejected' && !sim.paid ? { label: 'Rechazado', tone: 'error' }
+      : sim.first ? { label: 'Por activar', tone: 'block' } : (CB_STATUS[sim.base] || CB_STATUS.pendiente);
     const canUpload = !sim.paid && sim.comp !== 'review';
     const next = num(acc.amountNextCOP);
     const base = num(acc.amountCOP);
@@ -887,7 +920,10 @@
       + '</div>'
       + ringHTML(ringOf(sim, cfg))
       + '</div>';
-    h += '<div class="cb2-card cb2-in" style="--d:1">' + tlHTML(tlOf(sim, cfg, m.dates)) + '</div>';
+    if (sim.first) {
+      h += '<div class="cb2-hint cb2-in" style="--d:1" data-pg="first">' + ic('Info', 15) + '<span>'
+        + esc(firstHint(m)) + '</span></div>';
+    } else h += '<div class="cb2-card cb2-in" style="--d:1">' + tlHTML(tlOf(sim, cfg, m.dates)) + '</div>';
     // 0123: abierta por adelantado (el 21 se abre la del próximo corte): el plazo
     // y la notificación empiezan el día del corte.
     if (sim.today < 0) h += '<div class="cb2-hint cb2-in" style="--d:1" data-pg="early">' + ic('Info', 15) + '<span>' + esc(sim.paid
@@ -909,11 +945,20 @@
         + '<div class="cb2-card cb2-in" style="--d:3" data-pg="how">' + howHTML(m) + '</div>';
     }
     // 0094: debajo de «Cómo pagar» (o del cobro pagado), las vacaciones.
-    h += vacSecHTML(4);
+    // (0196: no mientras la cuenta esté por activar.)
+    if (!sim.first) h += vacSecHTML(4);
     return h;
   }
-  const heroM = (m, f) => esc(monthLabel(m.dates.start)) + ' <span class="cb-chip t-' + esc(f.chip.tone) + '">' + esc(f.chip.label) + '</span>';
-  const heroD = (m) => (m.sim.paid ? 'Pagado el ' + fmtDay(m.dates.paid) : 'Fecha límite ' + fmtDay(m.dates.due));
+  // 0196: en lugar de la línea de tiempo (aún no hay plazos que mostrar): qué
+  // falta para activar la cuenta y desde cuándo cuenta su mes.
+  function firstHint(m) {
+    const sim = m.sim;
+    if (sim.comp === 'review') return 'Apenas aprobemos tu comprobante se activa tu cuenta y ya puedes pedir traslados. Tu mes cuenta desde el ' + fmtDay(m.dates.start) + '.';
+    if (sim.comp === 'rejected') return 'Sube un comprobante nuevo. Apenas lo aprobemos se activa tu cuenta y ya puedes pedir traslados.';
+    return 'Paga y sube el comprobante. Apenas lo aprobemos se activa tu cuenta y ya puedes pedir traslados. Tu mes empieza a contar el día que pagues.';
+  }
+  const heroM = (m, f) => esc(m.sim.first ? 'Primera mensualidad' : monthLabel(m.dates.start)) + ' <span class="cb-chip t-' + esc(f.chip.tone) + '">' + esc(f.chip.label) + '</span>';
+  const heroD = (m) => (m.sim.paid ? 'Pagado el ' + fmtDay(m.dates.paid) : m.sim.first ? (m.sim.comp === 'review' ? 'Comprobante enviado el ' + fmtDay(m.dates.review || m.dates.today) : 'Tu mes empieza el día que pagues') : 'Fecha límite ' + fmtDay(m.dates.due));
 
   // Lo que explica el monto de una cuenta del Historial (revisión 1-oct): si fue
   // de vacaciones, cuántos viajes cobró; y cada línea «Viajes extra de vacaciones
@@ -996,6 +1041,8 @@
       return '<div class="rx-empty">' + ic('FileText', 26) + '<b>' + esc(amt ? 'Tu mensualidad: ' + money(amt) : 'Tu mensualidad está registrada') + '</b><span>' + esc(when) + '</span></div>'
         + privPendHTML(1) + vacSecHTML(1);
     }
+    const fw = firstWhy();
+    if (fw) return '<div class="rx-empty" data-pg="first-why">' + ic('Lock', 26) + '<b>' + esc(fw.title) + '</b><span>' + esc(fw.body) + '</span></div>';
     return '<div class="rx-empty">' + ic('Wallet', 26) + '<b>Todavía no tienes mensualidad registrada</b><span>Cuando Coordinación la cargue, aquí vas a ver tu cuenta del mes y cómo pagarla.</span></div>';
   }
   function payHTML(m) {
@@ -1016,8 +1063,8 @@
     if (m.kind !== 'ok') return m.kind + '|' + payHTML(m);
     if (P.view === 'hist') return 'hist|' + payHTML(m);
     const f = payFlags(m);
-    return JSON.stringify(['mes', !!f.next && f.next, f.disc, f.tracker, m.sim.comp === 'rejected' && !m.sim.paid, !m.sim.paid && howHTML(m),
-      f.fab, tlOf(m.sim, m.cfg, m.dates).nodes.map(n => n.l + n.date + n.left), monthLabel(m.dates.start), vacSecHTML(4),
+    return JSON.stringify(['mes', m.sim.first ? firstHint(m) : false, !!f.next && f.next, f.disc, f.tracker, m.sim.comp === 'rejected' && !m.sim.paid, !m.sim.paid && howHTML(m),
+      f.fab, tlOf(m.sim, m.cfg, m.dates).nodes.map(n => n.l + n.date + n.left), monthLabel(m.dates.start), m.sim.first ? '' : vacSecHTML(4),
       extrasLinesHTML(m.cur, 1), pendHintHTML(1), privPendHTML(1)]);
   }
 
@@ -1031,7 +1078,7 @@
     if (m.kind !== 'ok' || P.view !== 'mes') return null;
     const f = payFlags(m);
     return [f.next && 'next', f.disc && 'disc', !!extrasLinesHTML(m.cur, 1) && 'extras', !!pendHintHTML(1) && 'xpend', !!privPendHTML(1) && 'ppend',
-      f.tracker && 'trk', !m.sim.paid && 'how', !!vacSecHTML(4) && 'vac'].filter(Boolean);
+      f.tracker && 'trk', !m.sim.paid && 'how', !m.sim.first && !!vacSecHTML(4) && 'vac'].filter(Boolean);
   }
   function remember() { const m = model(); P.kind = m.kind; P.last = payHTML(m); P.shape = shapeOf(m); P.secs = secsOf(m); return m; }
   function animateNew(root, prev) {
@@ -1548,7 +1595,7 @@
 
   // ── Registro ────────────────────────────────────────────────────────────
   window.AuxPagos = {
-    summary, paused, cbBanner,
+    summary, paused, first, firstWhy, cbBanner,
     // El aviso de Pedir (30-sep): ¿cuánto se suma este viaje a la cuenta? null = nada.
     vacExtraFor,
     // …y el mismo aviso en el Pedir de siempre (auxiliar.js), sin globals nuevos.

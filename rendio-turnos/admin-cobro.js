@@ -96,6 +96,7 @@
     settings: undefined,
     methods: undefined,
     lastRun: undefined,       // undefined = no se sabe · null = nunca corrió
+    first: undefined,         // 0196: undefined = no se sabe · null = la base no lo trae · {enabled, ids:Set}
     loading: false,
     filter: 'todos',
     q: '',
@@ -326,8 +327,12 @@
     if (cb.loading) return;
     cb.loading = true;
     if (!quiet) paint();
-    const [l, p, r] = await Promise.all([tryCall(() => a.adminList()), tryCall(() => a.adminProofs('review')), tryCall(() => a.adminLastRun())]);
+    const [l, p, r, fp] = await Promise.all([tryCall(() => a.adminList()), tryCall(() => a.adminProofs('review')), tryCall(() => a.adminLastRun()),
+      // 0196: cuentas nuevas que deben su primera mensualidad (sin la base o sin permiso: no se pinta nada).
+      tryCall(() => (typeof a.adminFirstPayments === 'function' ? a.adminFirstPayments() : null))]);
     cb.loading = false;
+    if (!fp.e) cb.first = isObj(fp.v) ? { enabled: fp.v.enabled === true, ids: new Set((fp.v.pending || []).map(x => x.auxiliarProfileId)) } : null;
+    else if (cb.first === undefined) cb.first = null;
     if (l.e) { if (!quiet || cb.list === undefined) cb.list = null; }
     else cb.list = Array.isArray(l.v) ? l.v.filter(isObj) : [];
     // 0115: de lo marcado en «Abrir varias», fuera a quien ya no se le puede abrir.
@@ -339,7 +344,7 @@
     cb.lastRun = r.e ? undefined : (isObj(r.v) ? r.v : null);
     if (cb.pendingAux) focusAux(cb.pendingAux);
     loadUrls();                                     // también sin cambios: renueva los enlaces
-    const sig = JSON.stringify([cb.list, cb.proofs, cb.lastRun]);
+    const sig = JSON.stringify([cb.list, cb.proofs, cb.lastRun, cb.first ? [cb.first.enabled, [...cb.first.ids].sort()] : null]);
     if (quiet && sig === cb.sig) return;
     cb.sig = sig;
     // Mientras escribe en un formulario, el sondeo no le borra lo que lleva.
@@ -560,6 +565,13 @@
     return ' <span class="cb-tag t-info" data-cb-chip="early" title="' + esc('Se abrió antes de su corte: se puede pagar desde ya. Los días para pagar y la notificación empiezan el ' + fmtDay(cur.periodStart) + '.') + '">Por adelantado</span>';
   }
   // «Sin valor» (30-sep): no se le abre cobro hasta que tenga uno.
+  // 0196: cuenta nueva que todavía no paga su primera mensualidad (con el programa
+  // encendido no puede pedir traslados hasta que se le apruebe el pago).
+  const firstDue = (r) => !!(cb.first && cb.first.enabled && r && cb.first.ids.has(r.auxiliarProfileId));
+  function firstChip(r) {
+    if (!firstDue(r)) return '';
+    return ' <span class="cb-tag t-block" data-cb-chip="first" title="Cuenta nueva: no puede pedir traslados hasta que apruebes su primera mensualidad. Su mes empieza el día que paga.">Por activar</span>';
+  }
   function noValChip(r) {
     if (!noValue(r)) return '';
     return ' <span class="cb-tag t-warn" data-cb-chip="noval" title="' + esc(r.sector ? 'Sin valor propio y el sector ' + r.sector + ' no tiene mensualidad' : 'Sin valor propio y sin sector con mensualidad') + '">Sin valor</span>';
@@ -584,7 +596,7 @@
     const open = cb.open === r.auxiliarProfileId;
     const amount = cur ? num(cur.amountDueCOP) : acc ? num(acc.effectiveAmountCOP) : null;
     let when = '';
-    if (!acc) when = 'Sin mensualidad';
+    if (!acc) when = firstDue(r) ? 'Cuenta nueva: aún no paga' : 'Sin mensualidad';
     else if (!cur && noValue(r)) when = 'Sin valor: no se le abre cobro';
     // 0123: lo que dice la base de lo que le toca abrir.
     else if (!cur && hasTarget(acc) && acc.openCut) when = acc.openEarly ? 'La de ' + mesOf(acc.openCut) + ' ya se puede abrir' : 'Su corte del ' + fmtDay(acc.openCut) + ' no se abrió';
@@ -610,6 +622,8 @@
       + esc(earlyOf(r) ? 'Abrir la de ' + mesOf(r.account.openCut) + ' (por adelantado)' : 'Abrir cuenta de cobro') + '</button>');
     if (acc && acc.active !== false && isObj(r.vacation)) acts.push('<button class="set-btn ghost" data-cb="mode" data-m="vac" data-aux="' + esc(r.auxiliarProfileId) + '">Vacaciones</button>');
     if (acc) acts.push('<button class="set-btn ghost" data-cb="mode" data-m="hist" data-aux="' + esc(r.auxiliarProfileId) + '">Historial</button>');
+    // 0196: cortesía, o la segunda cuenta de alguien que ya paga.
+    if (firstDue(r)) acts.push('<button class="set-btn ghost" data-cb="first-waive" data-aux="' + esc(r.auxiliarProfileId) + '"' + (cb.busy ? ' disabled' : '') + '>Dejar pedir sin pagar</button>');
     // Sector: solo si la base ya lo trae (0094); sin él, «Sin sector» sería un invento.
     const sec = 'sector' in r ? (r.sector || 'Sin sector') : null;
     // 0115: eligiendo a quiénes abrirles la cuenta: la casilla (o por qué no) en
@@ -625,7 +639,7 @@
         + '<div class="cb-main">'
         + '<div class="cb-who"><b>' + esc(r.name || 'Sin nombre') + (r.isActive === false ? ' <span class="cb-tag t-muted">Suspendida</span>' : '') + '</b>'
         + '<span>' + esc([acc && acc.reference, acc && acc.cutDay != null ? 'Corte día ' + acc.cutDay : null, sec].filter(Boolean).join(' · ')) + '</span></div>'
-        + '<div class="cb-st">' + tag(st) + earlyChip(r) + noValChip(r) + '</div>'
+        + '<div class="cb-st">' + tag(st) + earlyChip(r) + firstChip(r) + noValChip(r) + '</div>'
         + '<div class="cb-amt"><b>' + esc(amount != null ? money(amount) : '—') + '</b><span>' + esc(when) + '</span></div>'
         + pick
         + '</div></div>';
@@ -634,7 +648,7 @@
       + '<div class="cb-main">'
       + '<div class="cb-who"><b>' + esc(r.name || 'Sin nombre') + (r.isActive === false ? ' <span class="cb-tag t-muted">Suspendida</span>' : '') + '</b>'
       + '<span>' + esc([acc && acc.reference, sec, r.phone || r.email].filter(Boolean).join(' · ')) + '</span></div>'
-      + '<div class="cb-st">' + tag(st) + earlyChip(r) + (acc && acc.paused && st !== 'bloqueado' ? ' <span class="cb-tag t-block">Reservas pausadas</span>' : '') + vacChip(r) + ownChip(r) + noValChip(r) + extraChip(r) + '</div>'
+      + '<div class="cb-st">' + tag(st) + earlyChip(r) + (acc && acc.paused && st !== 'bloqueado' ? ' <span class="cb-tag t-block">Reservas pausadas</span>' : '') + firstChip(r) + vacChip(r) + ownChip(r) + noValChip(r) + extraChip(r) + '</div>'
       + '<div class="cb-amt"><b>' + esc(amount != null ? money(amount) : '—') + '</b><span>' + esc(when) + '</span></div>'
       + '<div class="cb-rowacts">' + acts.join('') + '</div>'
       + '</div>'
@@ -951,6 +965,19 @@
       + sf('NIT', 'holderNit')
       + '</div>'
       + '<div class="cb-ed-foot"><button class="set-btn" data-cb="s-save"' + (cb.busy ? ' disabled' : '') + '>Guardar</button></div>'
+      + firstPanelHTML()
+      + '</div>';
+  }
+  // 0196: el programa «la cuenta nueva paga antes de pedir». Solo si la base lo trae.
+  function firstPanelHTML() {
+    if (!cb.first) return '';
+    const on = cb.first.enabled, n = cb.first.ids.size;
+    return '<div class="cb-first" data-cb-first="' + (on ? 'on' : 'off') + '">'
+      + '<div class="cb-panel-h"><b>Cuentas nuevas: primera mensualidad</b>'
+      + '<span>Encendido, quien cree su cuenta no puede pedir traslados hasta que apruebes su primer pago: la app le muestra el valor de su sector y cómo pagar, y su mes empieza el día que paga. Las cuentas que ya existen no cambian.'
+      + (on && n ? ' Hoy hay ' + pl(n, 'cuenta por activar', 'cuentas por activar') + '.' : '') + '</span></div>'
+      + '<div class="cb-acts"><span class="cb-tag ' + (on ? 't-ok' : 't-muted') + '">' + (on ? 'Encendido' : 'Apagado') + '</span>'
+      + '<button class="set-btn ghost" data-cb="first-toggle"' + (cb.busy ? ' disabled' : '') + '>' + (on ? 'Apagar' : 'Encender') + '</button></div>'
       + '</div>';
   }
 
@@ -1725,6 +1752,28 @@
     say((r.name ? r.name + ': ' : '') + 'vence el ' + fmtDay(isObj(res) && res.dueDate ? res.dueDate : nueva));
     loadAll(false);
   }
+  // 0196: dejar pedir a una cuenta nueva sin su primera mensualidad.
+  async function firstWaive(aux) {
+    const r = rowOf(aux);
+    const a = api(); if (!a || typeof a.adminFirstWaive !== 'function' || !firstDue(r)) return;
+    if (typeof window.confirm === 'function' && !window.confirm('¿Dejar que ' + (r.name || 'este tripulante') + ' pida traslados sin pagar su primera mensualidad?\n\n'
+      + 'Queda como cualquier cuenta de siempre: le cobras cuando le abras su cuenta de cobro.')) return;
+    const res = await run(aux, () => a.adminFirstWaive(aux));
+    if (!res) return;
+    say((r.name ? r.name + ': ' : '') + 'ya puede pedir traslados');
+    loadAll(false);
+  }
+  async function firstToggle() {
+    const a = api(); if (!a || typeof a.adminFirstSet !== 'function' || !cb.first) return;
+    const on = !cb.first.enabled;
+    if (typeof window.confirm === 'function' && !window.confirm(on
+      ? '¿Encender «primera mensualidad»?\n\nDesde ahora, quien cree su cuenta no podrá pedir traslados hasta que apruebes su primer pago. Las cuentas que ya existen no cambian.'
+      : '¿Apagar «primera mensualidad»?\n\nLas cuentas nuevas vuelven a poder pedir traslados sin haber pagado.')) return;
+    const res = await run('first', () => a.adminFirstSet(on));
+    if (!res) return;
+    say(on ? 'Primera mensualidad: encendido' : 'Primera mensualidad: apagado');
+    loadAll(false);
+  }
   // 0115: abrir varias a la vez (el panel «Abrir varias»).
   function selOn() {
     cb.sel = { ids: new Set(), cut: 'todos', fromToday: true, notify: true };
@@ -1906,6 +1955,8 @@
       case 'close': cb.open = null; cb.mode = null; cb.file = null; paint(); break;
       // 0115
       case 'restart': restartTerms(aux); break;
+      case 'first-waive': firstWaive(aux); break;
+      case 'first-toggle': firstToggle(); break;
       case 'sel-on': selOn(); break;
       case 'sel-off': cb.sel = null; paint(); break;
       case 'sel-cut': if (cb.sel) { const v = el.getAttribute('data-v'); cb.sel.cut = v === 'todos' ? 'todos' : Number(v); paint(); } break;

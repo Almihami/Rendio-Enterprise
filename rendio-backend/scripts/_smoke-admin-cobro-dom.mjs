@@ -259,6 +259,9 @@ async function boot(o = {}) {
     C.adminList = async () => { calls.push(['adminList']); if (D.listErr) throw new Error('0090 no está'); return cl(D.list); };
     C.adminProofs = async (s) => { calls.push(['adminProofs', s]); return cl(D.proofs); };
     C.adminLastRun = async () => cl(D.lastRun);
+    // 0196 (primera mensualidad): aquí la base «no la trae», que es como estaba todo antes;
+    // lo del candado se prueba en _smoke-primera-mensualidad-dom.mjs.
+    C.adminFirstPayments = async () => null;
     C.proofUrl = async (p) => { calls.push(['proofUrl', p]); return 'https://almacen.prueba/firmado/' + p; };
     C.adminApprove = rec('adminApprove', { id: 's-rev' });
     C.adminReject = rec('adminReject', { id: 's-blk' });
