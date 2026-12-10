@@ -1,0 +1,24 @@
+/* rx-aux-referidos.css — Referidos por escalera (mig 0190, 1-dic-2026).
+   La pantalla usa las piezas del diseño tal cual (rx-inv-hero, rx-bono-dots,
+   rx-shelf, rx-sh, rx-over, rx-code, rx-share, rx-group: rx-auxiliar.css). Aquí
+   solo va lo que RxInvite y RxPoints no traían: marcar el escalón «en uso». */
+#auxiliar-ui.rx-phone .rx-shelf.rx-ref-cur{border-color:var(--rx-pts)}
+#auxiliar-ui.rx-phone .rx-shelf button.rx-ref-on:disabled{opacity:1}
+#auxiliar-ui.rx-phone .rx-shelf button.rx-ref-on span{color:var(--rx-pts)}
+#auxiliar-ui.rx-phone .rx-shelf .rx-ref-cost{white-space:nowrap}
+
+/* 9-dic-2026 · tres premios (1, 3, 5). El gancho de la hoja y los términos y
+   condiciones: la misma hoja de bases del sorteo (rx-sr-bases), con clases propias
+   para no depender de un archivo que es de diciembre. */
+#auxiliar-ui.rx-phone .rx-sh .rx-ref-hint{background:var(--rx-pts-soft);color:var(--rx-pts);border-radius:14px;padding:11px 13px}
+#auxiliar-ui.rx-phone .rx-ref-bases .rx-ref-bsub{margin:-6px 0 0;font-size:13.5px;line-height:1.4;color:var(--r-text-2)}
+#auxiliar-ui.rx-phone .rx-ref-bl{list-style:none;margin:8px 0 12px;padding:0;display:flex;flex-direction:column;gap:12px;font-size:14px;line-height:1.45;color:var(--r-text)}
+#auxiliar-ui.rx-phone .rx-ref-bl>li{display:flex;gap:12px;align-items:flex-start}
+#auxiliar-ui.rx-phone .rx-ref-bl>li>i{flex-shrink:0;width:24px;height:24px;border-radius:50%;background:var(--r-surface-2);color:var(--r-text-2);display:flex;align-items:center;justify-content:center;font-style:normal;font-size:12px;font-weight:700}
+#auxiliar-ui.rx-phone .rx-ref-bl>li>span{flex:1;min-width:0}
+#auxiliar-ui.rx-phone .rx-ref-bp{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}
+#auxiliar-ui.rx-phone .rx-ref-bq{border-radius:16px;background:var(--rx-pts-soft);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--rx-pts) 24%,transparent);display:flex;flex-direction:column}
+#auxiliar-ui.rx-phone .rx-ref-bq>div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px}
+#auxiliar-ui.rx-phone .rx-ref-bq>div+div{border-top:1px solid color-mix(in srgb,var(--rx-pts) 24%,transparent)}
+#auxiliar-ui.rx-phone .rx-ref-bq b{font-weight:650}
+#auxiliar-ui.rx-phone .rx-ref-bq em{flex-shrink:0;font-style:normal;font-weight:700;white-space:nowrap;color:var(--rx-pts)}

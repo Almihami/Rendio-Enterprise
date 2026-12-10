@@ -1353,7 +1353,9 @@
       if (!P || typeof P.claimReferral !== 'function') return false;
       // eslint-disable-next-line no-undef
       const g = typeof state !== 'undefined' ? state : null;
-      return !!(g && g.settings && g.settings.aux_points_enabled === true);
+      // 0190: el mismo código sirve a los referidos por escalera; basta con que
+      // uno de los dos programas esté encendido (la base aplica la misma regla).
+      return !!(g && g.settings && (g.settings.aux_points_enabled === true || g.settings.aux_referrals_enabled === true));
     } catch (_) { return false; }
   }
 

@@ -793,7 +793,13 @@
     if (nx != null && nx > bal && s.nextRewardName) return 'Te faltan ' + (nx - bal) + ' para ' + lowerFirst(s.nextRewardName);
     return 'Mira cómo ganar y canjear';
   }
+  // 0190: con los referidos por escalera encendidos, «Invitar» es de ellos
+  // (aux-rx-referidos.js pone su propia tarjeta «Tu bono» en Inicio).
+  function referidosOn() {
+    return !!safe(() => window.AuxReferidos && typeof AuxReferidos.enabled === 'function' && AuxReferidos.enabled(), false);
+  }
   function bonoHTML(s, d) {
+    if (referidosOn()) return '';
     const v = s.values || pubValues() || {};
     const inv = num(v.invite) || 0;
     const count = num(s.invitedCount) || 0, done = num(s.invitedDone) || 0;
@@ -899,7 +905,7 @@
     sh.hook('home.hook', HOME_HOOK);
     sh.hook('home.strip', HOME_WATCH);
     sh.action('pts-open', () => { const s = SH(); if (s) s.push('points', {}); });
-    sh.action('inv-open', () => { const s = SH(); if (s) s.push('invite', {}); });
+    sh.action('inv-open', () => { const s = SH(); if (s) s.push(referidosOn() ? 'referidos' : 'invite', {}); });
     sh.action('pts-seg', segAct);
     sh.action('pts-redeem', redeemAct);
     sh.action('pts-redeem-go', redeemGo);

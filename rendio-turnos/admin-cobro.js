@@ -757,6 +757,7 @@
         + field('Motivo del descuento', 'discountNote', { wide: true, ph: 'Ej. canje de Rendio Points: 3 días' })
         + '</div>'
         + '<p class="cb-mini">El tripulante ve el monto con el descuento aplicado. Las fechas no cambian.</p>'
+        + (isRefNote(cur.discountNote) ? '<p class="cb-mini" data-cb-refnote><b>Esta cuenta tiene el descuento por referidos</b> (' + esc(cur.discountNote) + '): lo pone el sistema y no se suma con otro. Para cambiarlo, saca los referidos de la cuenta en Equipo › Referidos.</p>' : '')
         + foot('Guardar ajuste', 'save-adjust')
         + '</div>';
     }
@@ -1139,7 +1140,7 @@
       + '<span>Las cuentas de cobro que se abrieron en el mes (corte entre el ' + esc(fmtDay(b.month)) + ' y el ' + esc(fmtDay(b.monthEnd)) + '). Cobrado = lo que quedó registrado en los pagos.</span></div>'
       + '<div class="cb-kvs cb-bal-kvs">'
       + kv('Facturado (bruto)', money(n('billedGrossCOP')), pl(n('statements'), 'cuenta de cobro', 'cuentas de cobro'))
-      + kv('Descuentos', money(n('discountsCOP')))
+      + kv('Descuentos', money(n('discountsCOP')), balRefSub(rows))
       + kv('Neto a cobrar', money(n('netCOP')))
       + kv('Cobrado', money(n('collectedCOP')), pl(n('paidCount'), 'pagada', 'pagadas'))
       + kv('Pendiente', money(n('pendingCOP')), pl(n('pendingCount'), 'sin pagar', 'sin pagar'))
@@ -1282,7 +1283,9 @@
     headRow(ws1, 3, ['Concepto', 'Valor', 'Cuentas', 'Nota']);
     const R1 = [
       ['Facturado (bruto)', n('billedGrossCOP'), n('statements'), 'Monto de las cuentas de cobro abiertas en el mes'],
-      ['Descuentos', n('discountsCOP'), null, 'Canjes de puntos y ajustes'],
+      ['Descuentos', n('discountsCOP'), null, 'Referidos, canjes de puntos y ajustes'],
+      // 0190: lo que descontó la escalera de referidos (va dentro de «Descuentos»).
+      ...(balRef(rows).count ? [['   De eso, por referidos', balRef(rows).cop, balRef(rows).count, 'Lo puso el sistema por los referidos que usó cada tripulante: no es plata por cobrar']] : []),
       ['Neto a cobrar', n('netCOP'), n('statements'), ''],
       ['Cobrado', n('collectedCOP'), n('paidCount'), 'Lo que quedó registrado en los pagos'],
       ['Pendiente', n('pendingCOP'), n('pendingCount'), 'Neto sin pagar (incluye revisión y mora)'],
@@ -1746,6 +1749,17 @@
     const n = Array.isArray(cb.selRes.opened) ? cb.selRes.opened.length : 0;
     say(n === 1 ? 'Se abrió 1 cuenta de cobro' : 'Se abrieron ' + n + ' cuentas de cobro');
     loadAll(false);
+  }
+  // 0190: el descuento por referidos lo escribe la base con el motivo
+  // «Referidos (2) · 30 %» (aux_referrals_label) y el jefe no lo puede editar.
+  function isRefNote(s) { return /^Referidos \(\d+\) · \d+ %$/.test(String(s || '')); }
+  function balRef(rows) {
+    const l = (rows || []).filter(x => isRefNote(x.discountNote) && num(x.discountCOP) > 0);
+    return { count: l.length, cop: l.reduce((s, x) => s + (num(x.discountCOP) || 0), 0) };
+  }
+  function balRefSub(rows) {
+    const r = balRef(rows);
+    return r.count ? 'De eso, referidos: ' + money(r.cop) + ' (' + pl(r.count, 'cuenta', 'cuentas') + ')' : '';
   }
   async function saveAdjust(aux) {
     const r = rowOf(aux); const cur = r && isObj(r.current) ? r.current : null;

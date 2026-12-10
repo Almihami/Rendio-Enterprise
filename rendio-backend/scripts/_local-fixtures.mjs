@@ -15,11 +15,30 @@ import pg from 'pg';
 export const LOCAL_DB = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
 
 export async function localClient() {
+  // Sin Docker: RENDIO_BASE=pglite arma la base en memoria con las migraciones del
+  // repo (_pglite-local.mjs; RENDIO_BASE_HASTA=189 la deja antes de una migración
+  // para comparar). Mismo contrato que pg: query(sql, params) → { rows } y end().
+  if (process.env.RENDIO_BASE === 'pglite') return pgliteClient();
   const url = process.env.LOCAL_DB_URL || LOCAL_DB;
   if (!/@(127\.0\.0\.1|localhost):54322\//.test(url)) throw new Error('ABORT: _local-fixtures solo trabaja contra la base local');
   const c = new pg.Client({ connectionString: url });
   await c.connect();
   return c;
+}
+
+async function pgliteClient() {
+  const { abrirBase } = await import('./_pglite-local.mjs');
+  const { db } = await abrirBase({ hasta: Number(process.env.RENDIO_BASE_HASTA) || 9999, callado: true });
+  return {
+    async query(sql, params) {
+      if (params && params.length) return db.query(sql, params);
+      // Sin parámetros puede traer varias sentencias (un archivo .sql entero), como en pg.
+      const r = await db.exec(sql);
+      const last = r[r.length - 1];
+      return last ? { rows: last.rows || [], rowCount: last.affectedRows != null ? last.affectedRows : (last.rows || []).length } : { rows: [], rowCount: 0 };
+    },
+    end() { return db.close(); },
+  };
 }
 
 async function one(c, sql, params) { return (await c.query(sql, params)).rows[0]; }

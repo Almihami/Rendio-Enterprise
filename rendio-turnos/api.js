@@ -1073,6 +1073,13 @@
       const { data: priv } = await sel(PRIV_COLS.replace(/^,\s*/, ''));
       if (priv) Object.assign(data, priv);
     }
+    // 0190: el interruptor de los referidos por escalera. Se pide SOLO, fuera de
+    // la cascada: sin la migración esta consulta falla, la columna queda ausente
+    // (referidos apagados) y nada más se entera.
+    if (data && !('aux_referrals_enabled' in data)) {
+      const { data: ref } = await sel('aux_referrals_enabled');
+      if (ref) Object.assign(data, ref);
+    }
     // 0158: despacho de llegadas y optimizador V2. Van SOLAS, no en la cascada: así
     // una base sin la migración (producción, mientras no se suba) no baja ningún
     // escalón, y una que sí la tiene no depende de las otras cuarenta columnas.

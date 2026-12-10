@@ -120,7 +120,8 @@ try {
   let r = await como(laura.uid, 'auxiliar', `SELECT public.aux_points_my_code() AS c`);
   check('mi código con el programa apagado → NULL (no se crea)', r[0].c === null, r[0].c);
   let err = await comoFalla(vecina.uid, 'auxiliar', `SELECT public.aux_points_claim_referral('LAURA-OLV')`);
-  check('reclamar código apagado → error', err && /no está activo/.test(err), err);
+  // 0190: el texto pasó a «Las invitaciones todavía no están activas» (sirve a Points y a referidos).
+  check('reclamar código apagado → error', err && /no est(á activo|án activas)/.test(err), err);
   err = await comoFalla(laura.uid, 'auxiliar', `SELECT public.aux_points_redeem('colega')`);
   check('canjear apagado → error', err && /no está activo/.test(err), err);
   // Una referida guardada a mano (como si se hubiera reclamado antes de apagar).
