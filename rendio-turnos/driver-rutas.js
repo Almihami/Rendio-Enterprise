@@ -183,10 +183,36 @@
   const unitTxt = (l) => (l.unit && !hasUnit(l) ? l.unit : '');
 
   // Presentación en MDE de una salida = la hora límite más temprana de su gente.
+  // (9-dic: en orden de hora real, no de texto: con 23:45 y 00:05 la primera es 23:45.)
   function present(v) {
-    const t = crew(v).map((l) => l.dl).filter(Boolean).sort();
-    return t[0] || '';
+    const t = horasPres(crew(v));
+    return t.length ? t[0].hm : '';
   }
+  // 9-dic-2026 (Harold: «las horas de las llegadas están segmentadas, nos aparece a qué
+  // horas llegan; pero las salidas no nos aparecen a qué horas tiene presentación cada
+  // uno»): la presentación de CADA persona de una salida (la que pidió), juntando a
+  // quienes tienen la misma, en orden. Quien va sin cuenta no tiene y no sale aquí.
+  //   gente: [{ name, dl: '07:30', reqAt }] → [{ hm, ms, n: ['Laura', …] }]
+  function horasPres(gente) {
+    const por = new Map();
+    (gente || []).forEach((l) => {
+      const hm = l.dl || '';
+      if (!hm) return;
+      const ms = l.reqAt ? Date.parse(l.reqAt) : NaN;
+      const g = por.get(hm) || { hm, ms: isFinite(ms) ? ms : null, n: [] };
+      g.n.push(first(l.name) || 'Tripulante');
+      por.set(hm, g);
+    });
+    return [...por.values()].sort((a, b) => (a.ms != null && b.ms != null ? a.ms - b.ms : a.hm < b.hm ? -1 : a.hm > b.hm ? 1 : 0));
+  }
+  //   { lista, varias, hm (la primera) } | null (es una llegada, o nadie tiene presentación)
+  function presDe(v) {
+    if (!v || v.type !== 'salida') return null;
+    const lista = horasPres(crew(v));
+    return lista.length ? { lista, varias: lista.length > 1, hm: lista[0].hm } : null;
+  }
+  // «07:30 Laura, Lady · 07:45 Dayana»
+  const presQuienes = (P) => P.lista.map((g) => `${g.hm} ${g.n.join(', ')}`).join(' · ');
   // Fin de la vuelta: salida → presentación; llegada → entrega estimada de la última casa.
   function endOf(v) {
     if (v.type === 'salida') return present(v);
@@ -891,11 +917,14 @@
     const unread = c.reduce((a, l) => a + (RT.unread[l.rid] || 0), 0);
     const end = endOf(v);
     const L = llegadaDe(v);   // 17-nov: una llegada se lee por la hora del vuelo
+    const P = presDe(v);      // 9-dic: una salida dice la presentación de cada quien
     return '<div class="rt-hero rx-in" style="--tone:' + t.c + '">'
       + '<div class="rt-hero-top"><span class="rt-hero-tag"><b>' + esc(v.n) + '</b>' + t.l + (esNueva(v) ? '<b class="rt-nueva">Nueva</b>' : '') + '</span>'
       + '<span class="rt-hero-st ' + (s.started ? 'live' : '') + '">' + (s.started ? '<i></i>' + esc(`En curso · parada ${s.idx + 1} de ${v.legs.length}`) : esc(soon(v))) + '</span></div>'
-      + '<div class="rt-hero-time' + (L && L.varias ? ' varias' : '') + '"><b>' + esc(L ? lleRango(L) : v.start) + '</b><span>' + (madrugadaDe(v) ? esc(madrugadaDe(v)) + '<br>' : '') + (v.type === 'salida'
-        ? 'sale hacia la 1.ª casa<br>' + (end ? 'llega a JMC ' + esc(end) : 'destino JMC')
+      + '<div class="rt-hero-time' + ((L && L.varias) || (P && P.varias) ? ' varias' : '') + '"><b>' + esc(L ? lleRango(L) : v.start) + '</b><span>' + (madrugadaDe(v) ? esc(madrugadaDe(v)) + '<br>' : '') + (v.type === 'salida'
+        // 9-dic: con presentaciones distintas, una por renglón con su gente.
+        ? 'sale hacia la 1.ª casa<br>' + (P && P.varias ? 'presentación en JMC<br>' + P.lista.map((g) => '<em>' + esc(g.hm) + '</em> ' + esc(g.n.join(', '))).join('<br>')
+          : end ? 'presentación en JMC ' + esc(end) : 'destino JMC')
         // 17-nov: con varias horas, una persona por renglón, con la suya.
         : L && L.varias ? L.lista.map((g) => '<em>' + esc(g.hm) + '</em> ' + esc(g.n.join(', ')) + (g.marca ? ' (' + esc(g.marca) + ')' : '') + (g.tarde ? ' · ' + esc(g.tarde) : '')).join('<br>') + (v.start ? '' : '<br>recoges en JMC')
         : L ? esc(lleTxt(L)) + (v.start ? '' : '<br>recoges en JMC')
@@ -926,7 +955,9 @@
     const f = v.type === 'llegada' && !s.done ? flightOf(v) : null;
     return '<button type="button" class="rt-vc rx-in ' + (s.done ? 'done' : '') + '" style="--tone:' + t.c + ';--d:' + i + '" data-rt="' + (s.done ? 'done' : 'detail') + '" data-v="' + esc(v.id) + '">'
       + '<span class="rt-vc-t"><em>' + esc(`${v.n} · ${t.l}`) + '</em><b>' + esc(horaV(v)) + '</b>' + (madrugadaDe(v) ? '<em title="' + esc(madrugadaDe(v)) + '">Madrugada</em>' : '') + (esNueva(v) ? '<em class="rt-nueva-s">Nueva</em>' : '') + '</span>'
-      + '<span class="rt-vc-m"><b>' + esc(`${v.from} → ${v.to}`) + '</b><span>' + esc(v.type === 'llegada' && llegadaDe(v) && llegadaDe(v).varias ? `Aterrizan ${lleQuienes(llegadaDe(v))}` : `${c.length} auxiliares · ${v.type === 'salida' ? (end ? `llega ${end}` : 'destino JMC') : (f && f.st ? `${f.code} ${f.st}` : 'recoge en JMC')}`) + '</span></span>'
+      + '<span class="rt-vc-m"><b>' + esc(`${v.from} → ${v.to}`) + '</b><span>' + esc(v.type === 'llegada' && llegadaDe(v) && llegadaDe(v).varias ? `Aterrizan ${lleQuienes(llegadaDe(v))}`
+        : presDe(v) && presDe(v).varias ? `Presentación ${presQuienes(presDe(v))}`   // 9-dic
+          : `${c.length} auxiliares · ${v.type === 'salida' ? (end ? `presentación ${end}` : 'destino JMC') : (f && f.st ? `${f.code} ${f.st}` : 'recoge en JMC')}`) + '</span></span>'
       + (s.done ? chip('Check', 'ok', 'Hecha') : ic('ChevronRight', 18, 'color: var(--r-text-3);'))
       + '</button>';
   }
@@ -1064,9 +1095,13 @@
     const hotel = lle && st.some((x) => x.reserve) && window.Api && Api.reservePlace ? (st.map((x) => x.reserve && Api.reservePlace(x.reserve)).find((P) => P && P.hotel) || null) : null;
     const estado = bHecha(o) ? '<span class="rt-est gr">Terminada</span>' : bCurso(o) ? '<span class="rt-est ok">En curso</span>' : '';
     const vuelos = bVuelosDe(o).map((fl) => bChipVuelo(fl, o)).join('');
+    // 9-dic: en una salida, la presentación de cada quien (req_at = la hora que pidió).
+    const PB = lle ? [] : horasPres(st.map((x) => ({ name: x.name, reqAt: x.req_at, dl: x.req_at ? bogHM(x.req_at) : '' })));
+    const pres = !PB.length ? '' : PB.length > 1 ? 'Presentación ' + PB.map((g) => `${g.hm} ${g.n.join(', ')}`).join(' · ') : 'Presentación ' + PB[0].hm;
     return '<div class="rt-vc rt-eq' + (o.mine ? ' mia' : '') + (bHecha(o) ? ' hecha' : '') + '" style="--tone:' + ((!o.mine && !o.driver && !o.delegated && !bHecha(o)) ? 'var(--r-warn)' : t) + ';--d:' + i + '">'
       + '<span class="rt-vc-t"><em>' + (lle ? 'Llegada' : 'Salida') + '</em><b>' + esc(bHora(o)) + '</b></span>'
       + '<span class="rt-vc-m"><b>' + esc(lle ? (hotel ? hotel.name + ' → Casas' : 'JMC → Casas') : 'Casas → JMC') + '</b><span>' + esc(lista(st.map((x) => first(x.name))) || 'Sin gente') + '</span>'
+      + (pres ? '<span class="rt-eq-pres">' + esc(pres) + '</span>' : '')
       + (estado || vuelos ? '<span class="rt-eq-x">' + estado + vuelos + '</span>' : '') + '</span>'
       + bQuien(o) + '</div>';
   }
@@ -1269,6 +1304,8 @@
       + '<div class="rt-chips">'
       + (r ? chip('', RT_RES[r][1], v.type === 'llegada' && r === 'onboard' && s.done ? 'Entregado' : RT_RES[r][0]) : '')
       + (f ? chip('Plane', f.tone || 'ok', `${f.code}${f.st ? ' ' + f.st : ''}`) : '')
+      // 9-dic: en una salida, la presentación de ESTA persona.
+      + (!apt && v.type === 'salida' && st.dl ? chip('Clock', '', `Presentación ${st.dl}`) : '')
       + (!apt && st.bags > 0 ? chip('Bag', '', String(st.bags)) : '')
       + (!apt && quiet(st) ? chip('Quiet', 'plus', 'Silencio') : '')
       + (!apt && st.meetingPoint ? chip('Door', '', st.meetingPoint) : '')
@@ -1518,11 +1555,12 @@
     const s = S(v), at = s.phase === 'at', c = crew(v);
     const onb = c.filter((l) => RT_ON.includes(s.res[l.rid]));
     const pres = present(v), eta = etaApt(v), line = eta ? aptLine(v, eta) : null;
+    const PV = presDe(v), cada = PV && PV.varias ? presQuienes(PV) : '';   // 9-dic: cada quien con su presentación
     let h = '<div class="rt-eb">' + (at ? '<i class="ok"></i><span>En JMC · Salidas</span>'
       : '<i></i><span>Vas al aeropuerto</span><span class="dist">' + esc(liveDist(v)) + '</span>') + '</div>';
     h += '<div class="rt-big">' + (at
-      ? '<b>' + esc(`Entrega ${onb.length} auxiliares`) + '</b><span>' + esc([pres ? `Presentación ${pres}` : '', s.aptAt ? `llegaste ${bogHM(s.aptAt)}` : ''].filter(Boolean).join(' · ')) + '</span>'
-      : '<b>' + esc(pres ? `Presentación ${pres}` : 'Aeropuerto JMC') + '</b>' + (line ? '<span class="' + (line.ok ? 'ok' : '') + '">' + esc(line.txt) + '</span>' : '')) + '</div>';
+      ? '<b>' + esc(`Entrega ${onb.length} auxiliares`) + '</b><span>' + esc([cada ? `Presentación ${cada}` : pres ? `Presentación ${pres}` : '', s.aptAt ? `llegaste ${bogHM(s.aptAt)}` : ''].filter(Boolean).join(' · ')) + '</span>'
+      : '<b>' + esc(pres ? `Presentación ${pres}` : 'Aeropuerto JMC') + '</b>' + (cada ? '<span>' + esc(cada) + '</span>' : '') + (line ? '<span class="' + (line.ok ? 'ok' : '') + '">' + esc(line.txt) + '</span>' : '')) + '</div>';
     h += crewListHTML(v, !at);
     h += '<div class="rt-cta">'
       + (!at ? btn('Navegar', { kind: 'sec', cls: 'rt-nav', icon: 'Nav', attrs: { 'data-rt': 'nav', 'data-v': v.id, 'aria-label': 'Navegar con Waze' } }) : '')

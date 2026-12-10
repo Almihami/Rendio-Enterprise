@@ -698,6 +698,12 @@
 #routes-v2 .rv2-row .when .rv2-wl em { font-style: normal; color: var(--ink3); }
 #routes-v2 .rv2-row .when .rv2-wl.late b, #routes-v2 .rv2-row .when .rv2-wl.late em { color: var(--red-ink); }
 #routes-v2:where([data-fila="tarjeta"]) .rv2-row .when .rv2-whens { width: 100%; flex-direction: row; flex-wrap: wrap; gap: 2px 14px; }
+/* 9-dic-2026 (Harold): en una salida, la presentación de cada quien cuando no es la
+   misma («11:30 Felipe V.», «11:45 Laura M.»). La hora grande sigue siendo la de
+   recoger; estas van del tamaño del texto. */
+#routes-v2 .rv2-row .when .rv2-whens--pres { margin-top: 3px; gap: 2px; }
+#routes-v2 .rv2-row .when .rv2-whens--pres .rv2-wl b { font-size: 12.5px; color: var(--ink2); }
+#routes-v2:where([data-fila="tarjeta"]) .rv2-row .when .rv2-whens--pres { margin-top: 0; gap: 2px 14px; }
 /* Quien no tiene vuelta, en su hora y en rojo (antes solo estaba en Avisos). */
 #routes-v2 .rv2-row--sinv { border-color: #F0C2BB; box-shadow: inset 4px 0 0 var(--red); background: color-mix(in srgb, var(--red-soft) 40%, var(--panel)); cursor: default; }
 #routes-v2 .rv2-row--sinv .drv.sinv { color: var(--red-ink); font-weight: 700; }

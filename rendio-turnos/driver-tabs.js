@@ -139,8 +139,23 @@
     // que pidió el tripulante. Quien no tiene vuelo muestra la hora que dio.
     const hmBog = (ms) => new Date(ms).toLocaleTimeString('en-GB', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit', hour12: false });
     const cuando = (v) => {
-      if (v.type !== 'lle') return v.start ? ` · sale ${escapeHtml(v.start)}` : '';
       const gente = (v.legs || []).filter(l => l.kind !== 'airport');
+      // 9-dic-2026 (Harold: «las salidas no nos aparecen a qué horas tiene presentación
+      // cada uno»): la salida dice además la presentación; si no es la misma para
+      // todos, cada hora con su gente («presentación 07:30 Laura · 07:45 Dayana»).
+      if (v.type !== 'lle') {
+        const pp = new Map();
+        gente.forEach(l => {
+          if (!l.dl) return;
+          const ms = l.reqAt ? Date.parse(l.reqAt) : NaN;
+          const g = pp.get(l.dl) || { hm: l.dl, ms: isFinite(ms) ? ms : null, n: [] };
+          g.n.push(String(l.name || '').trim().split(/\s+/)[0] || 'Tripulante');
+          pp.set(l.dl, g);
+        });
+        const pres = [...pp.values()].sort((a, b) => (a.ms != null && b.ms != null ? a.ms - b.ms : a.hm < b.hm ? -1 : a.hm > b.hm ? 1 : 0));
+        return (v.start ? ` · sale ${escapeHtml(v.start)}` : '')
+          + (!pres.length ? '' : ' · presentación ' + escapeHtml(pres.length > 1 ? pres.map(g => `${g.hm} ${g.n.join(', ')}`).join(' · ') : pres[0].hm));
+      }
       // 17-nov-2026 (Harold): con gente de horas distintas, cada hora con su persona
       // («aterrizan 23:30 Laura · 23:40 Lady · 23:55 Dayana (hotel)»). Con una sola, como antes.
       const por = new Map();

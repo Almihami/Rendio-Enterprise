@@ -988,7 +988,10 @@
     const L = lle && o.llegada && typeof o.llegada.hora === 'function' ? o.llegada : null;
     const cuando = L
       ? `${L.html || `<b class="mono">${esc(L.hm)}</b><small${L.late ? ' class="late"' : ''}>${esc(L.rotulo)}${L.txt ? ' · ' + esc(L.txt) : ''}</small>`}${lugares.some((x) => x !== 'de JMC') ? `<small>${esc(sub)}</small>` : ''}`
-      : `<b class="mono">${esc(pad2(t0))}${dl ? ' → ' + esc(pad2(dl)) : ''}</b><small>${esc(sub)}</small>`;
+      // 9-dic-2026 (Harold: «las salidas no nos aparecen a qué horas tiene presentación
+      // cada uno»): debajo va la presentación que pidió cada quien (la arma el tablero,
+      // admin-rutas-v2.js · presVista); sin ella queda como antes.
+      : `<b class="mono">${esc(pad2(t0))}${dl ? ' → ' + esc(pad2(dl)) : ''}</b><small>${esc(sub)}</small>${!lle && o.salida && o.salida.html ? o.salida.html : ''}`;
     const que = [v.nota || '', `${gente.length} ${gente.length === 1 ? 'persona' : 'personas'}`].filter(Boolean).join(' · ');
     // Cómo terminó (0137 de los pendientes: «Terminada 4:05», «Pasó su hora · …»), como en el tablero.
     const resultado = estado[0] === 'hecha' || estado[0] === 'pasada'

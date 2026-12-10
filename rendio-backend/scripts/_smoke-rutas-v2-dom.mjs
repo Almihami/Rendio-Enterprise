@@ -390,6 +390,27 @@ console.log('\n── A · resumen: frase, Avisos, Conductores automáticos, vue
   t('fila accesible: role=button, tabindex=0 y aria-label con carro, tipo, horas y nombres', row.getAttribute('role') === 'button' && row.getAttribute('tabindex') === '0' && /V-02, Hotel, 06:55 → 07:23, Daniela Cano, Sergio Molina/.test(row.getAttribute('aria-label')), row.getAttribute('aria-label'));
   const tarde = rows().find((x) => x.dataset.id === 'V-01·V2');
   t('la que llega tarde lo dice: «19 min tarde · presentación 06:30» (y queda marcada)', tarde.dataset.s === 'risk' && txt(tarde.querySelector('.late')) === '19 min tarde · presentación 06:30');
+  // 9-dic-2026 (Harold: «las salidas no nos aparecen a qué horas tiene presentación
+  // cada uno»): con presentaciones distintas, cada hora con su gente; con una sola,
+  // «Presentación HH:MM», como siempre.
+  {
+    const fila = (id) => rows().find((x) => x.dataset.id === id);
+    const lineas = (f) => [...f.querySelectorAll('.when .rv2-whens--pres .rv2-wl')].map((x) => txt(x.querySelector('b')) + ' ' + txt(x.querySelector('span')));
+    const una = fila('V-03·V2');
+    t('salida con una sola presentación: «Presentación 09:00», sin lista', /Presentación 09:00$/.test(txt(una.querySelector('.when'))) && !una.querySelector('.rv2-whens--pres'), txt(una.querySelector('.when')));
+    const kJ = Object.keys(rt.aux).find((k) => rt.aux[k].n === 'Juliana Ossa'), kD = Object.keys(rt.aux).find((k) => rt.aux[k].n === 'Camila Ortiz');
+    rt.aux[kJ].dl = '09:20'; rt.aux[kD].dl = '06:45';
+    V2().render(); await wait(10);
+    t('salida con dos presentaciones: «Presentación» y una línea por hora con su persona (09:00 Mateo Z. · 09:20 Juliana O.)',
+      JSON.stringify(lineas(fila('V-03·V2'))) === JSON.stringify(['09:00 Mateo Z.', '09:20 Juliana O.']) && /Presentación09:00/.test(txt(fila('V-03·V2').querySelector('.when')))
+      && txt(fila('V-03·V2').querySelector('.when b')) === txt(una.querySelector('.when b')), txt(fila('V-03·V2').querySelector('.when')));
+    t('…la que llega tarde conserva su aviso y además dice la de cada quien (06:30 José Ñ. · 06:45 Camila O.)',
+      /min tarde · presentación 06:30/.test(txt(fila('V-01·V2').querySelector('.late'))) && JSON.stringify(lineas(fila('V-01·V2'))) === JSON.stringify(['06:30 José Ñ.', '06:45 Camila O.']), txt(fila('V-01·V2').querySelector('.when')));
+    t('…una llegada no cambia (no lleva lista de presentación)', !fila('V-01·V3').querySelector('.rv2-whens--pres'));
+    rt.aux[kJ].dl = '09:00'; rt.aux[kD].dl = '06:30';
+    V2().render(); await wait(10);
+    t('…y al volver a la misma hora queda como antes', !fila('V-03·V2').querySelector('.rv2-whens--pres') && /Presentación 09:00$/.test(txt(fila('V-03·V2').querySelector('.when'))));
+  }
   const lle = rows().find((x) => x.dataset.id === 'V-01·V3');
   // 27-oct-2026 (Camilo): arriba la hora de recoger en JMC; junto a cada nombre su
   // aterrizaje y el vuelo entre paréntesis (como la lista del jefe) y a dónde va.
@@ -1649,6 +1670,8 @@ console.log('\n── 0134 · la vuelta para tomar que armó el sistema (cambio 
   const fila = q('#rv2-list .rv2-row--sola');
   t('en la lista, en su hora: fila «09:40 · Salida · La armó el sistema · Para tomar · Felipe Vélez»', !!fila && /09:40/.test(txt(fila)) && /Salida/.test(txt(fila)) && /La armó el sistema/.test(txt(fila)) && /Para tomar · nadie la ha tomado/.test(txt(fila)) && /Felipe Vélez/.test(txt(fila)), fila ? txt(fila) : 'sin fila');
   t('va dentro del grupo de las 09:00 y ya no hay recuadro aparte', !!fila && /09:00/.test(txt(fila.closest('.rv2-gwrap'))) && !q('#rv2-list .rv2-solas'));
+  // 9-dic-2026: la salida que armó el sistema también dice la presentación de su gente.
+  t('9-dic: dice la presentación de Felipe («Presentación 11:30»)', !!fila && /Presentación 11:30/.test(txt(fila.querySelector('.when'))), fila ? txt(fila.querySelector('.when')) : 'sin fila');
   t('la fila no se abre ni se arrastra (es del sistema)', !!fila && !fila.hasAttribute('data-id') && !fila.querySelector('[draggable]'));
   { const inp = q('#rv2-q') || q('.rv2-search input'); if (inp) { inp.value = 'felipe'; inp.dispatchEvent(new w.Event('input', { bubbles: true })); await wait(30);
       t('buscando «felipe» sale su fila', !!q('#rv2-list .rv2-row--sola'), txt(q('#rv2-list')).slice(0, 200)); inp.value = ''; inp.dispatchEvent(new w.Event('input', { bubbles: true })); await wait(30); } }
