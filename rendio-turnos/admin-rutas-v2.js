@@ -730,8 +730,33 @@
     ? `<span class="rv2-whens">${L.lista.map((g) => `<span class="rv2-wl${g.late ? ' late' : ''}"><b class="mono">${hhmm(g.min)}</b><span>${esc(g.quienes.join(', '))}${g.marca ? ` <em>${esc(g.marca)}</em>` : ''}${g.late ? ` <em>${esc(g.tarde)}</em>` : ''}</span></span>`).join('')}</span>`
       + `<small>${L.lista.every((g) => g.marca === 'aterrizó') ? 'Aterrizaron' : L.lista.some((g) => !g.marca || g.marca === 'aterrizó') ? 'Aterrizan' : 'Salen'}</small>`
     : `<b class="mono">${hhmm(L.min)}</b><small${L.late ? ' class="late"' : ''}>${esc(L.rotulo)}${L.txt ? ' · ' + esc(L.txt) : ''}</small>`);
+  // ── La presentación de CADA persona de una salida (9-dic-2026) ──────────────
+  // Harold: «las horas de las llegadas están segmentadas, nos aparece a qué horas
+  // llegan; pero las salidas no nos aparecen a qué horas tiene presentación cada
+  // uno». Igual que en las llegadas: cada hora con su gente, juntando a quienes
+  // tienen la misma; con una sola hora queda «Presentación 11:30», como siempre.
+  // La hora grande de la fila sigue siendo la de recoger. Quien va sin cuenta no
+  // pidió por la app: no tiene presentación y no sale aquí.
+  //   gente: [{ n, dl: '11:30', type: 'sal', guest }] · ref: el minuto de la vuelta,
+  //   para saber de qué lado de la medianoche cae cada hora.
+  function presVista(gente, ref) {
+    const por = new Map();
+    (gente || []).forEach((a) => {
+      if (!a || !a.dl || a.guest || a.type === 'lle') return;
+      const m = cerca(rtToMin(a.dl), ref);
+      if (!isFinite(m)) return;
+      const g = por.get(m) || { min: m, quienes: [] };
+      g.quienes.push(nombreCorto(a.n));
+      por.set(m, g);
+    });
+    const lista = [...por.values()].sort((a, b) => a.min - b.min);
+    return lista.length ? { lista, varias: lista.length > 1, min: lista[0].min } : null;
+  }
+  const presHTML = (P) => (!P ? '' : P.varias
+    ? `<small>Presentación</small><span class="rv2-whens rv2-whens--pres">${P.lista.map((g) => `<span class="rv2-wl"><b class="mono">${hhmm(g.min)}</b><span>${esc(g.quienes.join(', '))}</span></span>`).join('')}</span>`
+    : `<small>Presentación ${hhmm(P.min)}</small>`);
   // Lo que se lee de una vuelta cuando se la nombra («Carro 1 de las …»).
-  const horaLeida = (r) => { const L = vistaFila(r); return !L ? horas(r) : L.varias ? `aterrizan de ${hhmm(L.lista[0].min)} a ${hhmm(L.lista[L.lista.length - 1].min)}` : `${L.rotulo.toLowerCase()} ${hhmm(L.min)}`; };
+  const horaLeida =(r) => { const L = vistaFila(r); return !L ? horas(r) : L.varias ? `aterrizan de ${hhmm(L.lista[0].min)} a ${hhmm(L.lista[L.lista.length - 1].min)}` : `${L.rotulo.toLowerCase()} ${hhmm(L.min)}`; };
   const turnoTxt = (b) => 'Turno ' + rtBandName(b);   // «Turno AM», «Turno PM del lunes»
 
   function renderBar() {
@@ -1046,6 +1071,7 @@
     const Hr = lle ? hotelDe(r.stops.map((s) => s.crewId)) : null;
     const sub = lle ? `${Hr ? 'Recoge en el ' + esc(Hr.name) : 'Recoge en JMC'} → última entrega` : 'Recoge → llega a JMC';
     let estado;
+    const P = lle ? null : presVista(r.stops.map((s) => aux(s.crewId)), r.arrival);
     // Terminada (verde o roja) o pasada sin marcar (gris): la fila va degradada.
     const fin = finFila(r);
     if (r.fija === 'completed') estado = fin === 'bad'
@@ -1053,12 +1079,13 @@
       : `<small class="done">Terminada${r.fin && r.fin.at ? ' ' + esc(r.fin.at) : ''}${r.fin ? ' · sin novedad' : ''}</small>`;
     else if (fin === 'sinmarcar' && r.fin.estado === 'delegada') estado = `<small>Delegada${r.delegName ? ' · ' + esc(r.delegName) : ''} · ya pasó su hora</small>`;
     else if (fin === 'sinmarcar') estado = `<small>Pasó su hora · ${plural(r.fin.faltan, 'parada', 'paradas')} sin marcar</small>`;
-    else if (r.status === 'risk') estado = `<small class="late">${Math.abs(r.margin)} min tarde · presentación ${hhmm(r.pres)}</small>`;
+    else if (r.status === 'risk') estado = `<small class="late">${Math.abs(r.margin)} min tarde · presentación ${hhmm(r.pres)}</small>${P && P.varias ? presHTML(P) : ''}`;
     else if (r.type === 'llegada' && (r.wait || 0) > LLE_ESPERA_LARGA) estado = `<small class="late">Esperan ${r.wait} min el carro</small>`;
     // Llegada sin novedad: la hora del vuelo y su rótulo ya van arriba (vistaHTML);
     // aquí solo queda dónde los recoge si no es en JMC.
     else if (lle) estado = Hr ? `<small>Recoge en el ${esc(Hr.name)}</small>` : '';
-    else estado = `<small>Presentación ${hhmm(r.pres)}</small>`;
+    // 9-dic: con presentaciones distintas, cada hora con su gente (presVista).
+    else estado = P && P.varias ? presHTML(P) : `<small>Presentación ${hhmm(r.pres)}</small>`;
     const L = vistaFila(r);
     // «en curso» solo mientras de verdad puede ir en curso: la que pasó su hora sin
     // marcar no lo dice (antes se quedaba «en curso» horas después de terminar).
@@ -1266,9 +1293,11 @@
   function filaSola(p) {
     const v = p.v, lle = p.type === 'llegada', fin = finFila(p);
     const sub = lle ? 'Recoge en JMC → última entrega' : 'Recoge → llega a JMC';
+    // 9-dic: en una salida, la presentación de cada quien (presVista), como en el tablero.
+    const P = lle ? null : presVista(p.g.map((g) => (rt.rv2AuxSolas || {})[g.rid]), p.pickup);
     const estado = p.fija === 'completed' ? '<small class="done">Terminada</small>'
       : fin === 'sinmarcar' ? '<small>Pasó su hora sin marcar</small>'
-      : `<small>${plural(p.g.length, 'persona', 'personas')}</small>`;
+      : `${presHTML(P)}<small>${plural(p.g.length, 'persona', 'personas')}</small>`;
     // 18-nov: la que sale pasada la medianoche (o trae gente de ayer) también va como
     // fila propia; si era del tablero y no tiene conductor ni está para tomar, se dice así.
     const sinNadie = !!v.fuera && !v.driverProfileId && !v.pool;
@@ -1622,7 +1651,11 @@
   }
   function filaPegada(p) {
     const L = vistaFila(p);   // 17-nov: una llegada se lee por la hora del vuelo
+    // 9-dic: en una salida, la presentación que pidió cada quien (el «Deben estar»
+    // del jefe sigue arriba, junto a la recogida).
+    const P = p.type === 'salida' && !p.fija ? presVista([...((p.v && p.v.atendidas) || []), ...((p.v && p.v.pendientes) || [])].map((g) => auxPegada(g.rid)), p.arrival) : null;
     return window.RendioRutaJulian.filaLista(p.v, { hl, aux: auxPegada, fin: finFila(p), pasar: pasable(), cancelar: btnCancelar,
+      salida: P ? { html: presHTML(P) } : null,
       llegada: L ? { hm: hhmm(L.min), rotulo: L.rotulo, txt: L.txt, late: L.late, hora: (a) => dlVivo(a, p.pickup), html: vistaHTML(L) } : null });
   }
   function barraPegadas(buscando) {
