@@ -36,3 +36,9 @@
    renglones («27 de / oct»). En uno solo, como los demás nodos del diseño. La
    separación entre nodos la pone tlOf (aux-rx-pagos.js). */
 #auxiliar-ui.rx-phone .cb2-tl-n{white-space:nowrap}
+
+/* El ícono del centro del aro (10-dic): el diseño gira el aro −90° para que el arco
+   arranque arriba, con una regla (.cb2-ring svg) que también alcanza al ícono de
+   adentro: el chulo de «Al día» salía de lado y el candado de «Por activar» igual.
+   El de adentro va derecho. */
+#auxiliar-ui.rx-phone .cb2-ring .cb2-ring-c svg{transform:none}

@@ -447,7 +447,38 @@
     const esc = (v) => auxEsc(v);
     const icono = (n) => { try { return window.AuxShell && typeof AuxShell.ic === 'function' ? AuxShell.ic(n, 26) : ''; } catch (_) { return ''; } };
     let html, pagos = false;
-    if (kind === 'paused') {
+    if (kind === 'first') {
+      // 0196 (9-dic): cuenta nueva, todavía sin su primera mensualidad aprobada.
+      // Solo lo que diga la base: sin monto no se nombra; si aún no hay valor que
+      // pagar (o la cuenta está desactivada), se dice eso y se manda a Pagos.
+      const s = (() => { try { return window.AuxPagos && AuxPagos.summary ? AuxPagos.summary() : null; } catch (_) { return null; } })();
+      const why = (() => { try { return window.AuxPagos && AuxPagos.firstWhy ? AuxPagos.firstWhy() : null; } catch (_) { return null; } })();
+      const monto = s && s.amountCOP > 0 ? ` (${auxMoney(s.amountCOP)})` : '';
+      pagos = true;
+      html = why
+        ? `<div class="rx-sh">
+        <div class="rx-sh-ic blk">${icono('Lock')}</div>
+        <h3>${esc(why.title)}</h3>
+        <p>${esc(why.body)}</p>
+        <button class="rx-btn pri" data-pl-lock="close">Entendido</button>
+        <button class="rx-btn ghost" data-pl-lock="pay">Ver mi pago</button>
+      </div>`
+        : s && s.status === 'review'
+        ? `<div class="rx-sh">
+        <div class="rx-sh-ic mnt">${icono('Clock')}</div>
+        <h3>Estamos revisando tu comprobante</h3>
+        <p>Apenas lo aprobemos se activa tu cuenta y ya puedes pedir traslados. <b>Te avisamos.</b></p>
+        <button class="rx-btn pri" data-pl-lock="close">Entendido</button>
+        <button class="rx-btn ghost" data-pl-lock="pay">Ver mi pago</button>
+      </div>`
+        : `<div class="rx-sh">
+        <div class="rx-sh-ic blk">${icono('Lock')}</div>
+        <h3>Paga tu primera mensualidad</h3>
+        <p>Para pedir tu primer traslado, paga tu mensualidad${esc(monto)} y sube el comprobante. Apenas lo aprobemos se activa tu cuenta.</p>
+        <button class="rx-btn pri" data-pl-lock="pay">Ir a pagos</button>
+        <button class="rx-btn ghost" data-pl-lock="close">Ahora no</button>
+      </div>`;
+    } else if (kind === 'paused') {
       const s = (() => { try { return window.AuxPagos && AuxPagos.summary ? AuxPagos.summary() : null; } catch (_) { return null; } })();
       // Solo lo que diga el Facturario: sin monto o sin fecha, no se nombran.
       const monto = s && s.amountCOP > 0 ? ` (${auxMoney(s.amountCOP)})` : '';
@@ -500,6 +531,7 @@
   function auxLockCheck() {
     if (auxEnMantenimiento()) { auxLockNotice('maintenance'); return true; }
     if (auxSuspendido()) { auxLockNotice('suspended'); return true; }
+    if ((() => { try { return !!(window.AuxPagos && typeof AuxPagos.first === 'function' && AuxPagos.first()); } catch (_) { return false; } })()) { auxLockNotice('first'); return true; }
     if (auxPagosPausado()) { auxLockNotice('paused'); return true; }
     return false;
   }
@@ -2091,6 +2123,14 @@
         if (auxState.profile) auxState.profile.is_active = false;
         auxState.view = 'home'; auxState.tab = 'inicio'; auxRender();
         if (auxShellOn()) auxLockNotice('suspended'); else auxToast(e.message);
+        return;
+      }
+      // 0196: cuenta nueva sin su primera mensualidad aprobada. La frena la base
+      // (mismo código de la pausa, otro texto): su propia hoja, no la de la mora.
+      if (window.ApiCobro && typeof ApiCobro.isFirstPaymentError === 'function' && ApiCobro.isFirstPaymentError(e)) {
+        try { if (window.AuxPagos && typeof AuxPagos.refresh === 'function') AuxPagos.refresh(); } catch (_) {}
+        auxState.view = 'home'; auxState.tab = 'inicio'; auxRender();
+        if (auxShellOn()) auxLockNotice('first'); else auxToast(e.message);
         return;
       }
       // La pausa por no pago (Facturario) también la frena la base, con su

@@ -182,9 +182,17 @@
     return t.toISOString().slice(0, 10);
   }
 
+  // 0196: ¿es «paga tu primera mensualidad»? (cuenta nueva; lo lanza la base al
+  // insertar una reserva, con el mismo código de la pausa y su propio hint).
+  function isFirstPaymentError(e) {
+    if (!e) return false;
+    if (e.hint === 'billing_first_payment') return true;
+    return typeof e.message === 'string' && e.message.indexOf('Para pedir tu primer traslado') === 0;
+  }
   // ¿Este error es la pausa por cobro? (lo lanza la base al insertar una reserva)
   function isPausedError(e) {
     if (!e) return false;
+    if (isFirstPaymentError(e)) return false;   // 0196: mismo código, otra hoja
     if (e.code === PAUSE_CODE) return true;
     if (e.hint === 'billing_paused') return true;
     return typeof e.message === 'string' && e.message.indexOf('Tus reservas están pausadas por un cobro pendiente') === 0;
@@ -199,10 +207,49 @@
   // que manda: la más vieja sin pagar o, si todo está al día, la última.
   async function myAccount() {
     const data = await rpc('aux_billing_my_account');
-    _last = data || null;
+    let acc = data || null;
+    // 0196: la cuenta nueva que todavía no paga su primera mensualidad. Si aún no
+    // tiene cuenta de cobro, la base manda la que se le abriría hoy (misma forma);
+    // si ya la tiene (envió comprobante), es la de siempre. firstPayment la marca.
+    let fs = null;
+    try { fs = await firstState(); } catch (_) { fs = _first || null; }
+    if (fs && fs.pending === true) {
+      const v = fs.account && typeof fs.account === 'object' ? fs.account : null;
+      if (!acc) acc = v;
+      else if (v && (!acc.current || acc.current.paid)) acc = Object.assign({}, acc, { current: v.current });
+      if (acc) acc = Object.assign({}, acc, { firstPayment: true });
+    }
+    _last = acc;
     _lastAt = Date.now();
     return _last;
   }
+
+  // ── 0196 · Primera mensualidad ────────────────────────────────────────────
+  // Una cuenta que nace con el programa encendido no puede pedir traslados hasta
+  // que el jefe apruebe su primera mensualidad. La base dice si es el caso
+  // (aux_first_payment_state). Quien no debe, no vuelve a deber: se pregunta una
+  // vez por sesión; quien debe, cada vez que se lee la cuenta. Con una base sin
+  // 0196 (la función no existe) nadie debe nada.
+  let _first;                 // undefined = no se sabe · objeto = lo último que dijo la base
+  let _firstDone = false;
+  const noFn = (e) => !!e && (e.code === 'PGRST202' || e.code === '42883' || /could not find the function|does not exist/i.test(e.message || ''));
+  async function firstState(o) {
+    if (_firstDone && !(o && o.force)) return _first;
+    let data = null;
+    try { data = await rpc('aux_first_payment_state'); }
+    catch (e) {
+      if (!noFn(e)) throw e;
+      data = { pending: false, missing: true };
+    }
+    _first = data && typeof data === 'object' ? data : { pending: false };
+    _firstDone = _first.pending !== true;
+    return _first;
+  }
+  // Lo último que se supo (sin ir a la red): el objeto si DEBE, o null.
+  const firstInfo = () => (_first && _first.pending === true ? _first : null);
+  const firstPending = () => !!firstInfo();
+  // Otra sesión: lo de antes no vale.
+  function firstReset() { _first = undefined; _firstDone = false; }
   // Lo último que se leyó, sin ir a la red (null si no hay cuenta o no se ha leído).
   const last = () => _last;
   const lastAt = () => _lastAt;
@@ -291,9 +338,18 @@
   async function uploadProof(file, o) {
     o = o || {};
     if (!file) throw new Error('Falta la foto del comprobante');
-    if (!o.statementId) throw new Error('Falta la cuenta de cobro');
     if (!o.viaLabel) throw new Error('Falta desde dónde pagaste');
     const { ext, ctype } = proofFile(file);
+    // 0196: primera mensualidad. La cuenta de cobro nace aquí, al pagar (corte =
+    // hoy): antes de esto no existe nada en cobros. Reintentar da la misma.
+    if (!o.statementId && firstPending()) {
+      const fo = await rpc('aux_billing_first_open');
+      const st = fo && fo.statement;
+      if (!st || !st.id) throw new Error('No pudimos abrir tu cuenta de cobro. Intenta de nuevo.');
+      o = Object.assign({}, o, { statementId: st.id });
+      if (_last) _last = Object.assign({}, _last, { current: st });
+    }
+    if (!o.statementId) throw new Error('Falta la cuenta de cobro');
     const acc = _last && _last.organizationId ? _last : await myAccount();
     if (!acc) throw new Error('Todavía no tienes mensualidad registrada');
     const { data: s } = await client().auth.getSession();
@@ -494,6 +550,22 @@
     return rpc('admin_billing_restart_terms', { p_statement_id: statementId });
   }
 
+  // 0196: cuentas nuevas que deben su primera mensualidad («por activar») y si el
+  // programa está encendido. null = la base no lo trae (sin 0196): no se pinta nada.
+  async function adminFirstPayments() {
+    let d = null;
+    try { d = await rpc('admin_billing_first_payments'); }
+    catch (e) { if (noFn(e)) return null; throw e; }
+    if (!d || typeof d !== 'object') return null;
+    return { enabled: d.enabled === true, pending: (Array.isArray(d.pending) ? d.pending : []).filter(x => x && x.auxiliarProfileId) };
+  }
+  async function adminFirstSet(on) { return rpc('admin_billing_first_payment_set', { p_enabled: !!on }); }
+  // «Dejar pedir sin pagar»: cortesía, o la segunda cuenta de alguien que ya paga.
+  async function adminFirstWaive(aux) {
+    if (!aux) throw new Error('Falta el tripulante');
+    return rpc('admin_billing_first_payment_waive', { p_aux: aux });
+  }
+
   // Configuración de la organización (plazos por defecto, titular y NIT). La
   // mensualidad por defecto ya no se usa (30-sep): ni se lee ni se escribe.
   // 0123: + el día de apertura (early_open_day). Con una base sin 0123 se lee como
@@ -666,10 +738,12 @@
     // formato (cbMoney / cbFmt / cbPl)
     money, fmtDay, fmtDayLong, monthName, monthLabel, pl, addDays,
     // estado
-    statusOf, toSim, isPausedError,
+    statusOf, toSim, isPausedError, isFirstPaymentError,
     // tripulante
     myAccount, last, lastAt, hasAccount, history, methods, alerts, markAlertsSeen, setPrefs,
     uploadProof, proofUrl, reasons,
+    // primera mensualidad (0196)
+    firstState, firstInfo, firstPending, firstReset,
     // vacaciones (0094)
     PERIODS, vacationTotal, setVacation, cancelVacation,
     // jefe
@@ -679,6 +753,8 @@
     adminMarkPaidWithProof, adminOpenMany, adminRestartTerms,
     adminSettings, adminSaveSettings, adminMethods, adminSaveMethod, adminSetMethodActive, adminDeleteMethod,
     adminAlerts, adminLastRun,
+    // jefe (0196)
+    adminFirstPayments, adminFirstSet, adminFirstWaive,
     // jefe (0094)
     adminSectorRates, adminSaveSectorRate, adminUseSectorRate, adminSectorShape, adminSectorRename, adminSectorDelete, adminSetSector, adminSetVacation, adminCancelVacation, adminBalance,
     // finanzas (0195): solo lectura

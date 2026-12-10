@@ -128,6 +128,8 @@
 #cobro-ui .cb-panel-h{margin-bottom:12px}
 #cobro-ui .cb-panel-h b{font-size:14.5px;color:var(--ink)}
 #cobro-ui .cb-panel-h span{display:block;font-size:12.5px;color:var(--ink2);margin-top:3px;line-height:1.5}
+/* 0196: el programa «la cuenta nueva paga antes de pedir», debajo de los valores por defecto. */
+#cobro-ui .cb-first{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
 #cobro-ui .cb-methods{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
 #cobro-ui .cb-method{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 12px;flex-wrap:wrap}
 #cobro-ui .cb-method > div{flex:1 1 220px;min-width:0}
