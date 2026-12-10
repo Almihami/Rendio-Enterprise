@@ -153,7 +153,7 @@ try {
   }
 
   await c.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
-  await c.query(`SET LOCAL lock_timeout = '4s'`);
+  await c.query(`SET LOCAL lock_timeout = '${prod ? '2s' : '4s'}'`);   // si alguien tiene ocupadas las tablas, no se hace fila: se reintenta luego
 
   // ── 1. ANTES ───────────────────────────────────────────────────────────────
   const jefes = await q(`SELECT DISTINCT ON (p.organization_id) p.organization_id org, p.id jefe
@@ -191,6 +191,7 @@ try {
   const candidatos = await q(`SELECT ap.id aux, p.id perfil, p.organization_id org,
         NOT EXISTS (SELECT 1 FROM public.billing_statements s WHERE s.auxiliar_profile_id = ap.id) sin_cobros,
         NOT EXISTS (SELECT 1 FROM public.auxiliar_billing ab WHERE ab.auxiliar_profile_id = ap.id) sin_cuenta,
+        NOT EXISTS (SELECT 1 FROM public.auxiliar_billing ab WHERE ab.auxiliar_profile_id = ap.id AND NOT ab.active) no_desactivada,
         (SELECT r.monthly FROM public.billing_rate_of(ap.id) r) IS NOT NULL con_valor
       FROM public.auxiliar_profiles ap JOIN public.profiles p ON p.id = ap.profile_id
      WHERE p.role::text = 'auxiliar' AND p.deleted_at IS NULL AND p.is_active IS DISTINCT FROM false AND NOT coalesce(ap.external, false)
@@ -203,10 +204,10 @@ try {
     porque[como_pidio(r)] = (porque[como_pidio(r)] || 0) + 1;
   }
   if (!A) for (const x of candidatos.slice(0, 8)) { const r = await como(x.perfil, PEDIR, [x.aux]); if (!r.error) { A = x; break; } porque[como_pidio(r)] = (porque[como_pidio(r)] || 0) + 1; }
-  const nuevos = candidatos.filter((k) => k.sin_cobros && (!A || k.aux !== A.aux)).sort((a, b) => (Number(b.con_valor) - Number(a.con_valor)) || (Number(b.sin_cuenta) - Number(a.sin_cuenta)));
+  const nuevos = candidatos.filter((k) => k.sin_cobros && (!A || k.aux !== A.aux)).sort((a, b) => (Number(b.con_valor && b.no_desactivada) - Number(a.con_valor && a.no_desactivada)) || (Number(b.sin_cuenta) - Number(a.sin_cuenta)));
   for (const x of nuevos.slice(0, 8)) { const r = await como(x.perfil, PEDIR, [x.aux]); if (!r.error) { B = x; break; } }
   t('hay un tripulante de siempre que hoy puede pedir un traslado (para comparar después)', !!A, 'ninguno pudo: ' + JSON.stringify(porque));
-  console.log(`  · tripulantes activos: ${candidatos.length} · sin ningún cobro todavía: ${candidatos.filter((k) => k.sin_cobros).length}${B ? '' : ' (ninguno de ellos puede pedir hoy: el ensayo en producción usaría al de siempre)'}`);
+  console.log(`  · tripulantes activos: ${candidatos.length} · sin ningún cobro todavía: ${candidatos.filter((k) => k.sin_cobros).length} (${candidatos.filter((k) => k.sin_cobros && k.con_valor && k.no_desactivada).length} con valor de mensualidad)${B ? '' : ' (ninguno de ellos puede pedir hoy: el ensayo en producción usaría al de siempre)'}`);
 
   // ── 2. La migración ────────────────────────────────────────────────────────
   const SQL = readFileSync(new URL('../supabase/migrations/0196_primera_mensualidad.sql', import.meta.url), 'utf8')
@@ -260,9 +261,12 @@ try {
     t('apagado: el tripulante de siempre recibe «no debes nada» y nada más', !st.error && st.rows[0].j.enabled === false && st.rows[0].j.pending === false && Object.keys(st.rows[0].j).length === 2, st.error ? st.error.message : JSON.stringify(st.rows[0].j));
     t('apagado: sigue pudiendo pedir su traslado, como antes', !pd.error, como_pidio(pd));
     t('apagado: el jefe lo ve apagado y sin nadie por activar', !lj.error && lj.rows[0].j.enabled === false && Array.isArray(lj.rows[0].j.pending) && (ya || lj.rows[0].j.pending.length === 0), lj.error ? lj.error.message : JSON.stringify(lj.rows[0].j).slice(0, 80));
-    const no = await como(A.perfil, `SELECT public.admin_billing_first_payment_set(true)`);
-    t('un tripulante no puede encender el candado', !!no.error, 'lo dejó');
-    if (drv) { const nd = await como(drv.id, `SELECT public.admin_billing_first_payments()`); t('un conductor no entra a lo del jefe', !!nd.error, 'pasó'); }
+    // (En producción estas dos van con --ensayo: aquí la transacción de la migración se deja abierta lo mínimo.)
+    if (!prod || soloEnsayo) {
+      const no = await como(A.perfil, `SELECT public.admin_billing_first_payment_set(true)`);
+      t('un tripulante no puede encender el candado', !!no.error, 'lo dejó');
+      if (drv) { const nd = await como(drv.id, `SELECT public.admin_billing_first_payments()`); t('un conductor no entra a lo del jefe', !!nd.error, 'pasó'); }
+    }
   }
 
   // ── 4. ENSAYO con el candado encendido (se deshace SIEMPRE) ─────────────────
@@ -309,7 +313,7 @@ try {
         !!fp0 && fp0.debe === true && /^AUX-\d{4,}$/.test(fp0.reference), fp0 ? 'referencia con otra forma' : 'no quedó anotada');
       const [sN, lJ] = await varios([{ perfil: N.perfil, sql: `SELECT public.aux_first_payment_state() j` }, { perfil: jefeDe(N.org), sql: `SELECT public.admin_billing_first_payments() j` }]);
       const eN = sN.error ? null : sN.rows[0].j;
-      t('ella ve que debe su primera mensualidad' + (eN && eN.blockedBy ? ' (todavía sin valor: «por activar»)' : ', con el valor de su sector y la cuenta que se le abriría hoy'),
+      t('ella ve que debe su primera mensualidad' + (eN && eN.blockedBy === 'inactive' ? ' (su cuenta de cobro está desactivada: «por activar»)' : eN && eN.blockedBy ? ' (todavía sin valor: «por activar»)' : ', con el valor de su sector y la cuenta que se le abriría hoy'),
         !!eN && eN.pending === true && eN.hasStatement === false && (eN.blockedBy ? eN.account == null : (Number(eN.amountCOP) > 0 && !!eN.account && !!eN.account.current && eN.account.current.id == null && eN.account.reference === fp0.reference)),
         sN.error ? sN.error.message : JSON.stringify({ pending: eN.pending, hasStatement: eN.hasStatement, blockedBy: eN.blockedBy, cuenta: !!eN.account }));
       t('el jefe la ve «por activar»', !lJ.error && lJ.rows[0].j.enabled === true && lJ.rows[0].j.pending.some((x) => x.auxiliarProfileId === N.aux), lJ.error ? lJ.error.message : 'no está en la lista');
