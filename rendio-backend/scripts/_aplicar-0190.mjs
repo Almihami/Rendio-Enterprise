@@ -27,6 +27,7 @@
 // No imprime nombres ni valores de nadie: solo conteos, porcentajes y si coincide o no.
 import pg from 'pg';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 
 const DEV = 'lxlphbafhtphulanhzlp', PROD = 'wvuurnfdrrdondrbbkhd';
 // md5(prosrc) de las cuatro funciones que 0190 reemplaza: como las deja el repositorio
@@ -128,15 +129,23 @@ try {
       (SELECT count(*)::int FROM public.notification_outbox) avisos,
       (SELECT count(*)::int FROM public.aux_referrals) referidos,
       (SELECT md5(coalesce(string_agg(md5(public.billing_statement_json(s, public.billing_today())::text), '' ORDER BY s.id), '')) FROM public.billing_statements s) pagos_app`;
+  // La huella de una lectura del jefe NO depende del orden de sus listas: el balance trae movimientos
+  // con exactamente la misma hora (comprobante y pago del mismo instante) y la base los devuelve a veces
+  // en un orden y a veces en el otro, SIN tocar nada (visto en producción el 9-dic, en solo lectura).
+  // El contenido sí tiene que ser idéntico pieza por pieza.
+  const canon = (v) => (Array.isArray(v) ? '[' + v.map(canon).sort().join(',') + ']'
+    : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}'
+    : JSON.stringify(v));
+  const huella = (texto) => createHash('md5').update(canon(JSON.parse(texto))).digest('hex');
   async function foto() {
     const [f] = await q(FOTO);
     const jefe = {};
     for (const j of jefes) {
-      const l = await como(j.jefe, `SELECT md5(public.admin_billing_list()::text) m`);
-      jefe[j.org + 'lista'] = l.error ? 'ERROR ' + l.error.message : l.rows[0].m;
+      const l = await como(j.jefe, `SELECT public.admin_billing_list()::text m`);
+      jefe[j.org + 'lista'] = l.error ? 'ERROR ' + l.error.message : huella(l.rows[0].m);
       for (const m of MESES) {
-        const r = await como(j.jefe, `SELECT md5(public.admin_billing_balance($1::date)::text) m`, [m]);
-        jefe[j.org + m] = r.error ? 'ERROR ' + r.error.message : r.rows[0].m;
+        const r = await como(j.jefe, `SELECT public.admin_billing_balance($1::date)::text m`, [m]);
+        jefe[j.org + m] = r.error ? 'ERROR ' + r.error.message : huella(r.rows[0].m);
       }
     }
     return { f, jefe };
@@ -190,7 +199,7 @@ try {
   const d1 = distinto(antes.f, despues.f), d2 = distinto(antes.jefe, despues.jefe);
   t('cuentas de cobro, pagos, cargos, alertas y avisos: mismos conteos y mismos montos', d1.filter((k) => k !== 'pagos_app').length === 0, d1.join(', '));
   t(`lo que lee la app de Pagos de cada cuenta sale IDÉNTICO (${antes.f.cuentas} cuentas)`, !d1.includes('pagos_app'));
-  t(`la lista y el balance del jefe salen IDÉNTICOS (${Object.keys(antes.jefe).length} lecturas)`, d2.length === 0, d2.length + ' distintas');
+  t(`la lista y el balance del jefe traen lo MISMO, pieza por pieza (${Object.keys(antes.jefe).length} lecturas)`, d2.length === 0, d2.length + ' distintas');
 
   // ── 4. Apagado, nadie ve nada ──────────────────────────────────────────────
   console.log(`\n4 · Con el programa ${ya && o.encendido ? 'como está' : 'apagado'}`);
