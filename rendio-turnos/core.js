@@ -537,6 +537,8 @@
     else if (typeof window.stopCobroTimer === 'function') window.stopCobroTimer();
     if (name === 'puntos') { if (typeof window.renderPuntos === 'function') window.renderPuntos(); }
     else if (typeof window.stopPuntosTimer === 'function') window.stopPuntosTimer();
+    // Referidos por escalera (0190): se trae al abrirla; no consulta por detrás.
+    if (name === 'referidos') { if (typeof window.renderReferidos === 'function') window.renderReferidos(); }
     // Tienda de pines (0181): al salir se frena su consulta cada 30 s.
     // Encuesta de opinión (0183): se trae al abrirla; no consulta por detrás.
     if (name === 'encuesta') { if (typeof window.renderEncuesta === 'function') window.renderEncuesta(); }

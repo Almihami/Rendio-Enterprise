@@ -730,6 +730,8 @@
     if (name === 'viaje') return q.get('r') ? { kind: 'trip', id: q.get('r') } : { kind: 'tab', tab: 'viajes' };
     if (name === 'coordinacion') return { kind: 'push', id: 'coord', props: { reservationId: q.get('r') || null } };
     if (name === 'avisos') return { kind: 'push', id: 'notifs', props: {} };
+    // 0190: «Tu referido ya cuenta» → la pantalla de referidos.
+    if (name === 'referidos') return { kind: 'push', id: 'referidos', props: {} };
     if (TAB_ALIAS[name]) return { kind: 'tab', tab: TAB_ALIAS[name] };
     return null;
   }

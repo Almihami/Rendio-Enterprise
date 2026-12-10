@@ -142,6 +142,16 @@
     try { return pointsOn() && typeof AuxPuntos.summary === 'function' ? (AuxPuntos.summary() || null) : null; }
     catch (_) { return null; }
   }
+  // 0190: los referidos por escalera (aux-rx-referidos.js). Apagados o sin el
+  // módulo, falso: la fila queda como antes.
+  function referidosOn() {
+    try { return !!(window.AuxReferidos && typeof AuxReferidos.enabled === 'function' && AuxReferidos.enabled()); }
+    catch (_) { return false; }
+  }
+  function referidosSummary() {
+    try { return referidosOn() && typeof AuxReferidos.summary === 'function' ? (AuxReferidos.summary() || null) : null; }
+    catch (_) { return null; }
+  }
   function themePref() {
     try { return (window.AuxPresentacion && AuxPresentacion.themePref && AuxPresentacion.themePref()) || 'light'; }
     catch (_) { return 'light'; }
@@ -298,19 +308,30 @@
     // Beneficios
     const ptsOn = pointsOn();
     const soon = '<em class="rx-me-soon">Pronto</em>';
-    let beneficios;
+    let ptsRow, invRow;
     if (ptsOn) {
       const ps = pointsSummary();
       const n = ps && Number.isFinite(Number(ps.balance)) ? Number(ps.balance) : null;
       const falta = n != null && ps.nextRewardName && Number.isFinite(Number(ps.nextRewardPts)) ? Number(ps.nextRewardPts) - n : null;
       const ptsSub = n == null ? 'Tus puntos'
         : n + ' pts' + (falta != null && falta > 0 ? ` · te faltan ${falta} para ${ps.nextRewardName}` : '');
-      beneficios = U.row({ icon: 'Gift', tone: 'pts', title: 'Puntos Rendio', sub: ptsSub, attrs: { 'data-rx': 'me-push', 'data-to': 'points', 'data-me': 'row-points' } })
-        + U.row({ icon: 'Users', tone: 'a2h', title: 'Invitar colegas', sub: 'Tu código para invitar', attrs: { 'data-rx': 'me-push', 'data-to': 'invite', 'data-me': 'row-invite' } });
+      ptsRow = U.row({ icon: 'Gift', tone: 'pts', title: 'Puntos Rendio', sub: ptsSub, attrs: { 'data-rx': 'me-push', 'data-to': 'points', 'data-me': 'row-points' } });
+      invRow = U.row({ icon: 'Users', tone: 'a2h', title: 'Invitar colegas', sub: 'Tu código para invitar', attrs: { 'data-rx': 'me-push', 'data-to': 'invite', 'data-me': 'row-invite' } });
     } else {
-      beneficios = U.row({ tag: 'div', cls: 'static', icon: 'Gift', tone: 'pts', title: 'Puntos Rendio', sub: 'Todavía no disponible', right: soon, chevron: false, attrs: { 'data-me': 'row-points' } })
-        + U.row({ tag: 'div', cls: 'static', icon: 'Users', tone: 'a2h', title: 'Invitar colegas', sub: 'Todavía no disponible', right: soon, chevron: false, attrs: { 'data-me': 'row-invite' } });
+      ptsRow = U.row({ tag: 'div', cls: 'static', icon: 'Gift', tone: 'pts', title: 'Puntos Rendio', sub: 'Todavía no disponible', right: soon, chevron: false, attrs: { 'data-me': 'row-points' } });
+      invRow = U.row({ tag: 'div', cls: 'static', icon: 'Users', tone: 'a2h', title: 'Invitar colegas', sub: 'Todavía no disponible', right: soon, chevron: false, attrs: { 'data-me': 'row-invite' } });
     }
+    // 0190 (1-dic-2026): con los referidos por escalera encendidos, «Invitar
+    // colegas» abre esa pantalla (aunque Rendio Points siga apagado) y dice
+    // cuántos referidos hay para usar.
+    if (referidosOn()) {
+      const rs = referidosSummary();
+      const have = rs ? rs.have : 0;
+      const invSub = rs && rs.inUse > 0 ? `Usas ${rs.inUse}: ${rs.pct} % menos${rs.month ? ' en ' + rs.month : ''}`
+        : have > 0 ? `${have} ${have === 1 ? 'referido' : 'referidos'} para usar` : 'Tu código para invitar';
+      invRow = U.row({ icon: 'Users', tone: 'a2h', title: 'Invitar colegas', sub: invSub, attrs: { 'data-rx': 'ref-open', 'data-me': 'row-invite' } });
+    }
+    let beneficios = ptsRow + invRow;
     // 12-oct-2026: con el privado encendido, la tarifa real (Ajustes) por trayecto.
     const selSub = privEnabled() && privPrice() ? 'El carro es solo para ti · ' + privPrice() + ' por trayecto' : 'El carro es solo para ti · pronto';
     beneficios += U.row({ icon: 'Sparkle', tone: 'plus', title: 'Rendio Select', sub: selSub, attrs: { 'data-rx': 'open-select', 'data-from': 'me', 'data-me': 'row-select' } });

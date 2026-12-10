@@ -79,6 +79,8 @@
           { id: 'personas', name: 'Tripulantes', icon: 'm-personas', desc: 'Los TCP que se registraron solos: aerolínea, punto de recogida, sus dos unidades, la antigüedad con Rendio y su cuenta (contraseña, suspender o restaurar).', tab: 'tripulantes' },
           { id: 'cobro', name: 'Cuentas de cobro', icon: 'i-doc', desc: 'La mensualidad de cada tripulante: estado, comprobantes por revisar, marcar pagado y los datos de pago de la organización.', tab: 'cobro', need: 'renderCobro' },
           { id: 'puntos', name: 'Rendio Points', icon: 'i-gift', desc: 'Encender el programa, los valores de cada acción y los canjes por cumplir.', tab: 'puntos', need: 'renderPuntos' },
+          // 1-dic-2026 (0190): referidos; desde el 9-dic con tres premios (con 1, 3 o 5: 10 · 50 · 100 % de la mensualidad).
+          { id: 'referidos', name: 'Referidos', icon: 'i-users', desc: 'Quién invitó a quién y en qué va cada referido, registrar a mano al que llegó por WhatsApp, y encender el programa con su escalera de descuentos.', tab: 'referidos', need: 'renderReferidos' },
           // 27-nov-2026 (0181): los pines que los tripulantes reservan desde su app.
           { id: 'pines', name: 'Pines', icon: 'm-pines', desc: 'Las reservas de pines de los tripulantes para entregar, el inventario de cada pin y los ajustes de la tienda (precio, promo, encenderla).', tab: 'pines', need: 'renderPines' },
         ] },
