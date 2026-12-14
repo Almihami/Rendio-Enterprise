@@ -1211,6 +1211,15 @@
       ({ error } = await upd({ crew_request_cutoff_min: s.crew_request_cutoff_min }));
       if (error) throw error;
     }
+    // 0197: el cierre de pedidos (9:00 p. m.) y su interruptor, aparte igual. Solo
+    // si Ajustes los manda (los campos se apagan cuando la base no tiene las columnas).
+    if (s.crew_request_close_enabled != null || s.crew_request_close_min != null) {
+      const cie = {};
+      if (s.crew_request_close_enabled != null) cie.crew_request_close_enabled = s.crew_request_close_enabled === true;
+      if (s.crew_request_close_min != null) cie.crew_request_close_min = s.crew_request_close_min;
+      ({ error } = await upd(cie));
+      if (error) throw error;
+    }
     // 0137: vueltas terminadas / sin marcar · 0140: entrega de turno. Aparte, y
     // solo lo que Calibración mande (sus campos se apagan sin la columna).
     const fin = {};
@@ -1236,6 +1245,25 @@
       return { corte: data.crew_request_cutoff_min != null ? Number(data.crew_request_cutoff_min) : 1180,
         noche: data.route_night_cutoff_min != null ? Number(data.route_night_cutoff_min) : 120, enBase: data.crew_request_cutoff_min != null };
     } catch (_) { return def; }
+  }
+  // 0197: el CIERRE de pedidos (después de esa hora el tripulante ya no pide para
+  // el día siguiente) y su interruptor. Lectura propia, como el corte del Excel.
+  // Sin la migración: apagado y `enBase` falso (Ajustes apaga los campos). null =
+  // no se pudo leer (quien llama se queda con lo que tenía).
+  async function getRequestClose() {
+    try {
+      const { data, error } = await sb.from('app_settings').select('crew_request_close_enabled, crew_request_close_min, route_night_cutoff_min').eq('id', 'singleton').maybeSingle();
+      if (error) {
+        const m = String(error.message || '') + ' ' + String(error.details || '');
+        if (error.code === '42703' || /crew_request_close/.test(m)) return { activo: false, cierre: 1260, noche: 120, enBase: false };
+        return null;
+      }
+      if (!data) return null;
+      return { activo: data.crew_request_close_enabled === true,
+        cierre: data.crew_request_close_min != null ? Number(data.crew_request_close_min) : 1260,
+        noche: data.route_night_cutoff_min != null ? Number(data.route_night_cutoff_min) : 120,
+        enBase: data.crew_request_close_min != null };
+    } catch (_) { return null; }
   }
   // El corte que le toca a un traslado (la misma cuenta que crew_request_deadline,
   // 0130): el día operativo empieza a las 2:00 (la madrugada es del turno PM del
@@ -5367,7 +5395,7 @@
     getWeeklyAvailability, getMyWeeklyAvailability,
     upsertAvailabilityRow, saveDriverWeekAvailability,
     getSchedule, saveSchedule, deleteSchedule, listPublishedSchedules, listDriversOnShift,
-    getSettings, saveSettings, getRouteNightCutoff, getRequestCutoff, crewRequestDeadline, isLateRequest, hm12, setAvailabilityReopen,
+    getSettings, saveSettings, getRouteNightCutoff, getRequestCutoff, getRequestClose, crewRequestDeadline, isLateRequest, hm12, setAvailabilityReopen,
     listMyApprovalRequests, listPendingApprovals, resolveApproval, runAutoResolve,
     listDriverStrikes, getActiveStrikeCounts, addStrike, voidStrike,
     getWeekSuspensions, getMyWeekSuspension, addManualSuspension, liftSuspension,
