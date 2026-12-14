@@ -266,6 +266,8 @@
         state.settings = await Api.getSettings();
       }
     } catch (_) {}
+    // 0197: el cierre de pedidos, en segundo plano (lectura propia).
+    auxCargarCierre();
     // Las siglas de aerolínea van en segundo plano, sin await: la pantalla no
     // puede quedarse esperando por un chip de dos letras. Si llegan tarde, el
     // chip se actualiza solo; si no llegan, está el respaldo.
@@ -439,11 +441,12 @@
   const AUX_SUSP_TXT = 'Tu cuenta está suspendida: no puedes pedir traslados nuevos. Habla con tu jefe.';
   const AUX_PAUSA_TXT = 'Tus reservas están pausadas por un pago pendiente. Revisa Pagos.';
   const AUX_MANT_TXT = 'Estamos en mantenimiento: por ahora no recibimos pedidos de traslado por la app.';
+  const AUX_CIERRE_TXT = 'Los pedidos para ese día ya cerraron. Si es urgente, escríbele a Coordinación.';
   // La hoja del candado. Con el shell es una hoja (RxSheet del diseño: .rx-sh
   // con su ícono, título, texto y botones) y no un toast que se va en dos
   // segundos: el tripulante tiene que entender por qué no puede pedir. Sin el
   // shell, el toast de siempre. AuxShell.sheet recibe el HTML y {after(el)}.
-  function auxLockNotice(kind) {
+  function auxLockNotice(kind, extra) {
     const esc = (v) => auxEsc(v);
     const icono = (n) => { try { return window.AuxShell && typeof AuxShell.ic === 'function' ? AuxShell.ic(n, 26) : ''; } catch (_) { return ''; } };
     let html, pagos = false;
@@ -491,6 +494,15 @@
         <button class="rx-btn pri" data-pl-lock="pay">Ir a pagos</button>
         <button class="rx-btn ghost" data-pl-lock="close">Ahora no</button>
       </div>`;
+    } else if (kind === 'closed') {
+      // 0197: el cierre de pedidos. El texto es el de la base (dice cuándo cerró).
+      const txt = (typeof extra === 'string' && extra) ? extra : AUX_CIERRE_TXT;
+      html = `<div class="rx-sh">
+        <div class="rx-sh-ic mnt">${icono('Clock')}</div>
+        <h3>Ese día ya cerró pedidos</h3>
+        <p>${esc(txt)}</p>
+        <button class="rx-btn pri" data-pl-lock="close">Entendido</button>
+      </div>`;
     } else if (kind === 'maintenance') {
       html = `<div class="rx-sh">
         <div class="rx-sh-ic mnt">${icono('Clock')}</div>
@@ -522,6 +534,7 @@
       } catch (_) {}
     }
     if (kind === 'maintenance') { auxToast(AUX_MANT_TXT, 'Clock'); return; }
+    if (kind === 'closed') { auxToast((typeof extra === 'string' && extra) || AUX_CIERRE_TXT, 'Clock'); return; }
     auxToast(kind === 'paused' ? AUX_PAUSA_TXT : AUX_SUSP_TXT, 'Lock');
   }
   function auxCloseSheet() {
@@ -1106,13 +1119,26 @@
   // "quedó en la planeación del día" tan tranquila.
   //   pasado  → se bloquea (es un error, no una urgencia)
   //   corto   → se avisa pero se PERMITE: la operación real tiene urgencias.
+  //   cerrado → se bloquea (0197): con el cierre de pedidos encendido, ese día ya
+  //             no recibe pedidos del tripulante; la salida es Coordinación. Se
+  //             dice desde que elige el día, aunque todavía no haya puesto la hora.
+  function auxCierreEstado(f) {
+    try { return window.AuxCierre && typeof AuxCierre.estado === 'function' ? AuxCierre.estado(f) : null; }
+    catch (_) { return null; }
+  }
   function auxLeadCheck(f) {
-    const ts = auxWhenTs(f); if (ts == null) return null;
+    const ts = auxWhenTs(f);
+    if (ts == null) {
+      const c0 = auxCierreEstado(f);
+      return c0 ? { level: 'bad', text: c0.texto, cierre: true } : null;
+    }
     // `state` es un const de script (no vive en window): se lee directo.
     const lead = (typeof state !== 'undefined' && state.settings?.aux_min_lead_hours != null)
       ? state.settings.aux_min_lead_hours : 6;
     const hrs = (ts - Date.now()) / 3600000;
     if (hrs < 0) return { level: 'bad', text: 'Esa fecha y hora ya pasaron. Revísalas.' };
+    const cie = auxCierreEstado(f);
+    if (cie) return { level: 'bad', text: cie.texto, cierre: true };
     if (lead > 0 && hrs < lead) return { level: 'warn', text: `Estás pidiendo con menos de ${lead} h de anticipación. Lo recibimos, pero puede que no alcance a entrar en la planeación — avisa también al coordinador.` };
     return null;
   }
@@ -1138,7 +1164,15 @@
   // dejar el campo vacío obligaba a escribir todos los días la única fecha que
   // la app podía haber puesto sola. Sigue siendo un campo editable: los atajos
   // de abajo y el calendario nativo cambian el día en un toque.
-  const auxDefaultDate = () => auxDayISO(1);
+  // 0197: con el cierre de pedidos encendido y pasada la hora, mañana ya cerró:
+  // arranca en el primer día que todavía recibe pedidos.
+  const auxDefaultDate = () => {
+    try {
+      const d = window.AuxCierre && typeof AuxCierre.primerDia === 'function' ? AuxCierre.primerDia() : null;
+      if (d && d > auxDayISO(1)) return d;
+    } catch (_) { /* mañana */ }
+    return auxDayISO(1);
+  };
   // Los tres días que cubren casi todos los pedidos, más el calendario para el
   // resto. El elegido se pinta encendido, así que la fecha puesta por defecto
   // se VE (si se pusiera calladamente, el auxiliar no sabría que va a pedir
@@ -2123,6 +2157,15 @@
         if (auxState.profile) auxState.profile.is_active = false;
         auxState.view = 'home'; auxState.tab = 'inicio'; auxRender();
         if (auxShellOn()) auxLockNotice('suspended'); else auxToast(e.message);
+        return;
+      }
+      // 0197: el cierre de pedidos. La base lo frena aunque la pantalla no se
+      // haya enterado (lo encendieron con la app abierta, o el reloj del teléfono
+      // va atrasado): se dice eso, con su texto, y se relee la configuración.
+      if (window.AuxCierre && typeof AuxCierre.esError === 'function' && AuxCierre.esError(e)) {
+        try { AuxCierre.cargar(); } catch (_) {}
+        auxState.view = 'home'; auxState.tab = 'inicio'; auxRender();
+        auxLockNotice('closed', e.message);
         return;
       }
       // 0196: cuenta nueva sin su primera mensualidad aprobada. La frena la base
@@ -3672,6 +3715,26 @@
   // Las coordenadas de ese extremo (los mapas del seguimiento).
   function auxAptPt(t) { const L = auxLugarDeTrip(t); return L && L.hotel ? { lat: L.lat, lng: L.lng } : AUX_MDE; }
 
+  // 0197: relee el cierre de pedidos (interruptor y hora) sin frenar la pantalla.
+  // Si llega con un pedido abierto, repinta el aviso del día y el botón; y si el
+  // día que se puso por defecto resultó cerrado y nadie lo ha tocado, lo corre.
+  function auxCargarCierre() {
+    try {
+      if (!window.AuxCierre || typeof AuxCierre.cargar !== 'function') return;
+      Promise.resolve(AuxCierre.cargar()).then(() => {
+        if (auxState.view !== 'form' || !auxState.form) return;
+        const f = auxState.form;
+        if (!f._fechaTocada && !f.time && f.date === auxDayISO(1) && auxDefaultDate() !== f.date) {
+          f.date = auxDefaultDate();
+          auxRender();
+          return;
+        }
+        auxPaintTimeHints();
+        try { auxSyncCta(document.getElementById('auxiliar-ui')); } catch (_) {}
+      }).catch(() => {});
+    } catch (_) {}
+  }
+
   // Arranca un pedido nuevo. Lo usan el botón «Pedir traslado» (data-ax="new")
   // y Auxiliar.newTrip(); el candado de suspensión va ANTES, en quien lo llama.
   function auxStartNew() {
@@ -3687,6 +3750,7 @@
     auxLoadAerolineas();
     if (window.AuxResidencias) { AuxResidencias.newTrip(); AuxResidencias.load(); }
     if (window.AuxPrivado) AuxPrivado.resetCupo();
+    auxCargarCierre();
     auxRender();
   }
 
@@ -3975,6 +4039,7 @@
           auxState.form.address = last.address; auxState.form.lat = last.lat;
           auxState.form.lng = last.lng; auxState.form.locConfirmed = true;
         }
+        auxCargarCierre();
         auxEnterStep(2, 'fwd');
         auxRender();
       }
@@ -4093,7 +4158,7 @@
           }, 260);
         }
       }
-      else if (a === 'date') { auxState.form.date = el.dataset.iso; auxRender(); }
+      else if (a === 'date') { auxState.form.date = el.dataset.iso; auxState.form._fechaTocada = true; auxRender(); }
       // ---- la sigla de la aerolínea del vuelo (11-sep-2026) ----
       else if (a === 'fl-pick') {
         const k = el.dataset.k;
@@ -4230,6 +4295,7 @@
         return;
       }
       auxState.form[k] = el.value;
+      if (k === 'date') auxState.form._fechaTocada = true;   // 0197: ya no se le corre sola
       if (k === 'address') {
         auxState.form.locConfirmed = false;
         clearTimeout(auxState.geoTimer);

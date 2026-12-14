@@ -231,6 +231,16 @@
     if (nt == null) return 'Elige el día y la hora';
     if (nt <= Date.now()) return 'Esa hora ya pasó';
     if (nt > Date.now() + MAX_DAYS * 86400e3) return 'Solo puedes cambiarlo hasta 14 días adelante';
+    // 0197 · cierre de pedidos: no se pasa un traslado de un día todavía abierto
+    // a uno que ya cerró (eso es pedir tarde). Dentro de lo ya cerrado sí se
+    // cambia: un vuelo que se atrasa. La base tiene la última palabra.
+    try {
+      const C = window.AuxCierre;
+      if (C && typeof C.estado === 'function') {
+        const cer = C.estado({ date: fv.date, time: hmOnly(fv.time) });
+        if (cer && !C.estado({ date: t.date, time: hmOnly(t.time) })) return cer.texto;
+      }
+    } catch (_) { /* decide la base */ }
     return null;
   }
 

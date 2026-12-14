@@ -33,6 +33,24 @@
       if (window.Api && typeof Api.getRequestCutoff === 'function') Api.getRequestCutoff().then(pinta).catch(() => pinta(null));
       else pinta(null);
     }
+    // 0197: cierre de pedidos (interruptor + hora). Lectura propia, igual que el
+    // corte; sin las columnas los dos campos se apagan y se explica.
+    const ck = $('#setting-aux-close-on'), ch = $('#setting-aux-close');
+    if (ck && ch) {
+      const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+      ck.disabled = true; ch.disabled = true; ck.checked = false; ch.value = hhmm(1260);
+      const nota = $('#setting-aux-close-off'); if (nota) nota.hidden = true;
+      const pinta = (c) => {
+        const hay = !!(c && c.enBase);
+        ck.disabled = !hay; ch.disabled = !hay;
+        ck.checked = !!(c && c.activo);
+        ch.value = hhmm(c && c.cierre != null ? c.cierre : 1260);
+        if (nota) nota.hidden = hay;
+        if (typeof setRepintarValores === 'function') setRepintarValores('calib');
+      };
+      if (window.Api && typeof Api.getRequestClose === 'function') Api.getRequestClose().then(pinta).catch(() => pinta(null));
+      else pinta(null);
+    }
     // 0069 · traslado privado. El desplegable de vehículos se llena aparte
     // (es una consulta), pero el valor se deja puesto para que al llegar la
     // lista quede seleccionado el que ya estaba.
@@ -347,6 +365,16 @@
         if (!el || el.disabled) return {};
         const m = /^(\d{1,2}):(\d{2})/.exec(el.value || '');
         return m ? { crew_request_cutoff_min: Math.min(1439, Math.max(0, Number(m[1]) * 60 + Number(m[2]))) } : {};
+      })(),
+      // 0197: el cierre de pedidos, solo si la base tiene las columnas. Mínimo
+      // 1:00 a. m. (el aviso de una hora antes tiene que caer el mismo día).
+      ...(() => {
+        const on = $('#setting-aux-close-on'), el = $('#setting-aux-close');
+        if (!on || !el || on.disabled || el.disabled) return {};
+        const out = { crew_request_close_enabled: !!on.checked };
+        const m = /^(\d{1,2}):(\d{2})/.exec(el.value || '');
+        if (m) out.crew_request_close_min = Math.min(1439, Math.max(60, Number(m[1]) * 60 + Number(m[2])));
+        return out;
       })(),
       // 0137 + 0140: solo los que la base tiene (los campos quedan apagados si no).
       ...(() => {
