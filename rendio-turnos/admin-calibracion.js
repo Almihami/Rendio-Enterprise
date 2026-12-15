@@ -51,6 +51,22 @@
       if (window.Api && typeof Api.getRequestClose === 'function') Api.getRequestClose().then(pinta).catch(() => pinta(null));
       else pinta(null);
     }
+    // 0199: la hora de cierre de la madrugada (2:00 p. m. del día anterior). Lectura
+    // propia como las otras; sin la columna el campo se apaga y se explica.
+    const cn = $('#setting-aux-close-night');
+    if (cn) {
+      const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+      cn.disabled = true; cn.value = hhmm(840);
+      const nota = $('#setting-aux-close-night-off'); if (nota) nota.hidden = true;
+      const pinta = (c) => {
+        const hay = !!(c && c.madrugadaEnBase);
+        cn.disabled = !hay; cn.value = hhmm(hay ? c.madrugada : 840);
+        if (nota) nota.hidden = hay;
+        if (typeof setRepintarValores === 'function') setRepintarValores('calib');
+      };
+      if (window.Api && typeof Api.getRequestClose === 'function') Api.getRequestClose().then(pinta).catch(() => pinta(null));
+      else pinta(null);
+    }
     // 0069 · traslado privado. El desplegable de vehículos se llena aparte
     // (es una consulta), pero el valor se deja puesto para que al llegar la
     // lista quede seleccionado el que ya estaba.
@@ -375,6 +391,14 @@
         const m = /^(\d{1,2}):(\d{2})/.exec(el.value || '');
         if (m) out.crew_request_close_min = Math.min(1439, Math.max(60, Number(m[1]) * 60 + Number(m[2])));
         return out;
+      })(),
+      // 0199: la hora de cierre de la madrugada, solo si la base tiene la columna.
+      // Sin mínimo de 1:00 a. m.: no lleva aviso previo que tenga que caer el mismo día.
+      ...(() => {
+        const el = $('#setting-aux-close-night');
+        if (!el || el.disabled) return {};
+        const m = String(el.value || '').match(/^(\d{1,2}):(\d{2})/);
+        return m ? { crew_request_close_night_min: Math.min(1439, Math.max(0, Number(m[1]) * 60 + Number(m[2]))) } : {};
       })(),
       // 0137 + 0140: solo los que la base tiene (los campos quedan apagados si no).
       ...(() => {

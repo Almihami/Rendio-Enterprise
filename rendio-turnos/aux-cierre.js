@@ -13,17 +13,31 @@
 // habilitadas, así que las pidan cuando ellas lo requieran». Con f.type === 'lle'
 // nada de esto aplica: estado() y primerDia() responden null.
 //
+// 0199 (15-dic-2026): LA MADRUGADA CIERRA EL DÍA ANTERIOR DE CALENDARIO. Con la
+// cuenta de 0197 una presentación entre las 12:00 y las 2:00 a. m. (la madrugada
+// del miércoles) era del día operativo del martes y cerraba el LUNES a las 9:00
+// p. m.: había que pedirla dos noches antes, y nadie lo entiende así. Ahora esa
+// franja (hora de la presentación antes de route_night_cutoff_min) cierra el día
+// de calendario anterior a la hora propia crew_request_close_night_min (2:00 p. m.
+// por defecto): a esa persona la recogen esa misma noche y el jefe necesita la
+// tarde para acomodarla. De las 2:00 en adelante todo sigue igual que en 0197.
+// BASE SIN LA 0199 (columna ausente o nula): `madrugada` llega null y se usa la
+// regla de antes, la que esa base va a aplicar: la app nunca deja llenar un
+// pedido que la base va a rechazar.
+//
 // LA CUENTA es la misma de la base (crew_request_close_at) y la del corte del
 // Excel (Api.crewRequestDeadline, 0130): el día operativo va de las 2:00
 // (route_night_cutoff_min) a las 2:00 del día siguiente; se cierra el día
-// anterior a la hora del cierre. Bogotá no cambia de hora: -05:00 todo el año.
-// Con la hora de la BASE no hay cómo contar aquí: se usa el reloj del teléfono;
-// si está mal puesto, la base tiene la última palabra.
+// anterior a la hora del cierre (salvo la madrugada, arriba). Bogotá no cambia de
+// hora: -05:00 todo el año. Con la hora de la BASE no hay cómo contar aquí: se usa
+// el reloj del teléfono; si está mal puesto, la base tiene la última palabra.
 //
 // CONTRATO
 //   window.AuxCierre = {
 //     cargar()                 lee la configuración (Api.getRequestClose) → Promise<cfg>
-//     cfg()                    { activo, cierre, noche } — lo último leído (apagado si no se ha leído)
+//     cfg()                    { activo, cierre, noche, madrugada } — lo último leído (apagado si no se ha leído).
+//                              madrugada = minutos de la hora de cierre de la franja de la madrugada, o null
+//                              (base sin la 0199: esa franja cierra con la regla de antes)
 //     set(cfg)                 para las pruebas
 //     cierreDe(ms)             cuándo cierran los pedidos de un traslado a esa hora (ms) o null
 //     estado(f, ahora)         f = { date:'AAAA-MM-DD', time:'HH:MM', type } → null (abierto / apagado /
@@ -37,16 +51,18 @@
 (function () {
   'use strict';
 
-  const APAGADO = { activo: false, cierre: 1260, noche: 120 };
+  const APAGADO = { activo: false, cierre: 1260, noche: 120, madrugada: null };
   let _cfg = APAGADO;
 
   const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
   // 0198: el cierre es solo para las salidas. Una llegada nunca está cerrada.
   const esLlegada = (f) => !!f && f.type === 'lle';
   const num = (v, def) => (v != null && isFinite(Number(v)) ? Number(v) : def);
+  // 0199: null (sin la columna o sin valor) = la regla de antes. Con valor: 0..1439.
+  const madr = (v) => (v != null && v !== '' && isFinite(Number(v)) ? Math.min(1439, Math.max(0, Number(v))) : null);
   function limpia(c) {
-    if (!c || c.activo !== true) return { ...APAGADO, cierre: num(c && c.cierre, 1260), noche: num(c && c.noche, 120) };
-    return { activo: true, cierre: Math.min(1439, Math.max(60, num(c.cierre, 1260))), noche: Math.min(240, Math.max(0, num(c.noche, 120))) };
+    if (!c || c.activo !== true) return { ...APAGADO, cierre: num(c && c.cierre, 1260), noche: num(c && c.noche, 120), madrugada: madr(c && c.madrugada) };
+    return { activo: true, cierre: Math.min(1439, Math.max(60, num(c.cierre, 1260))), noche: Math.min(240, Math.max(0, num(c.noche, 120))), madrugada: madr(c.madrugada) };
   }
   function cfg() { return _cfg; }
   function set(c) { _cfg = limpia(c); return _cfg; }
@@ -75,10 +91,16 @@
   };
   // El día operativo de un momento: su fecha en Bogotá, corrida la madrugada.
   const diaOperativo = (ms, c) => bogDay(ms - c.noche * 60000);
+  // 0199: ¿esta hora cae en la madrugada (antes del corte de la madrugada) Y la base
+  // tiene la hora propia de esa franja? Sin la columna nunca: rige la regla de antes.
+  const enMadrugada = (ms, c) => c.madrugada != null && c.noche > 0
+    && (ms - Date.parse(bogDay(ms) + 'T00:00:00-05:00')) < c.noche * 60000;
 
   function cierreDe(ms, c) {
     c = c || _cfg;
     if (ms == null || !isFinite(ms)) return null;
+    // 0199: la madrugada cierra el día de calendario anterior, a su hora propia.
+    if (enMadrugada(ms, c)) return Date.parse(masDias(bogDay(ms), -1) + 'T00:00:00-05:00') + c.madrugada * 60000;
     return Date.parse(masDias(diaOperativo(ms, c), -1) + 'T00:00:00-05:00') + c.cierre * 60000;
   }
   const tsDe = (date, time) => {
@@ -101,17 +123,29 @@
     ahora = ahora != null ? ahora : Date.now();
     const hoy = bogDay(ahora);
     let ts = tsDe(f.date, f.time);
-    // Sin hora todavía: solo se dice si el día ENTERO está cerrado (lo está si su
-    // último minuto lo está; el cierre nunca va hacia atrás).
+    // Sin hora todavía: solo se dice si el día ENTERO está cerrado, o sea cuando
+    // cerró su último minuto. Antes de 0199 el último minuto era el que cerraba
+    // más tarde; con la franja propia de la madrugada la hora de esa franja puede
+    // quedar después, así que el día entero cierra cuando cierran las dos.
     const sinHora = ts == null;
-    if (sinHora) { ts = tsDe(f.date, '23:59'); if (ts == null) return null; }
-    const cierre = cierreDe(ts, c);
+    let cierre;
+    if (sinHora) {
+      ts = tsDe(f.date, '23:59'); if (ts == null) return null;
+      cierre = cierreDe(ts, c);
+      if (c.madrugada != null) cierre = Math.max(cierre, cierreDe(tsDe(f.date, '00:00'), c));
+    } else {
+      cierre = cierreDe(ts, c);
+    }
     if (ahora < cierre) return null;
     const op = diaOperativo(ts, c);
     const cuandoCerro = cuando(cierre, ahora);
     let texto;
-    if (!sinHora && op !== f.date) {
-      // La madrugada: es del día operativo anterior.
+    if (!sinHora && enMadrugada(ts, c)) {
+      // 0199: la madrugada cierra el día de calendario anterior. Se dice con el día
+      // y la hora (no «ayer»): quien la lee tiene que poder contarlo sin pensar.
+      texto = `Las presentaciones antes de las ${hm12(c.noche)} del ${nombreDia(f.date)} se pedían hasta el ${nombreDia(masDias(f.date, -1))} a las ${hm12(c.madrugada)}`;
+    } else if (!sinHora && op !== f.date) {
+      // La madrugada (base sin la 0199): es del día operativo anterior.
       texto = `La madrugada del ${nombreDia(f.date)} (antes de las ${hm12(c.noche)}) hace parte de la noche del ${nombreDia(op)}, y esos traslados al aeropuerto cerraron ${cuandoCerro}`;
     } else {
       const dia = f.date === hoy ? 'hoy' : f.date === masDias(hoy, 1) ? 'mañana' : 'el ' + nombreDia(f.date);
