@@ -8,6 +8,11 @@
 // (guard_request_close, RB403 / HINT 'request_closed'); esto solo lo dice ANTES,
 // en el paso de la fecha, para que nadie llene el pedido entero y se entere al final.
 //
+// 0198 (14-dic-2026, pedido del jefe por audio): el cierre es SOLO para las SALIDAS
+// (casa → aeropuerto). «Las llegadas del aeropuerto a la casa las puedes dejar
+// habilitadas, así que las pidan cuando ellas lo requieran». Con f.type === 'lle'
+// nada de esto aplica: estado() y primerDia() responden null.
+//
 // LA CUENTA es la misma de la base (crew_request_close_at) y la del corte del
 // Excel (Api.crewRequestDeadline, 0130): el día operativo va de las 2:00
 // (route_night_cutoff_min) a las 2:00 del día siguiente; se cierra el día
@@ -21,9 +26,11 @@
 //     cfg()                    { activo, cierre, noche } — lo último leído (apagado si no se ha leído)
 //     set(cfg)                 para las pruebas
 //     cierreDe(ms)             cuándo cierran los pedidos de un traslado a esa hora (ms) o null
-//     estado(f, ahora)         f = { date:'AAAA-MM-DD', time:'HH:MM' } → null (abierto / apagado)
+//     estado(f, ahora)         f = { date:'AAAA-MM-DD', time:'HH:MM', type } → null (abierto / apagado /
+//                              es una llegada: type 'lle'; sin type se toma como salida)
 //                              o { cerrado:true, cierre:ms, texto }
-//     primerDia(ahora)         primer día con alguna hora abierta ('AAAA-MM-DD') o null si está apagado
+//     primerDia(ahora, f)      primer día con alguna hora abierta ('AAAA-MM-DD') o null si está apagado
+//                              o si f es una llegada
 //     esError(e)               ¿este error es el cierre de pedidos de la base?
 //     hm12(min)                «9:00 p. m.»
 //   }
@@ -34,6 +41,8 @@
   let _cfg = APAGADO;
 
   const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  // 0198: el cierre es solo para las salidas. Una llegada nunca está cerrada.
+  const esLlegada = (f) => !!f && f.type === 'lle';
   const num = (v, def) => (v != null && isFinite(Number(v)) ? Number(v) : def);
   function limpia(c) {
     if (!c || c.activo !== true) return { ...APAGADO, cierre: num(c && c.cierre, 1260), noche: num(c && c.noche, 120) };
@@ -88,7 +97,7 @@
 
   function estado(f, ahora) {
     const c = _cfg;
-    if (!c.activo || !f || !f.date) return null;
+    if (!c.activo || !f || !f.date || esLlegada(f)) return null;
     ahora = ahora != null ? ahora : Date.now();
     const hoy = bogDay(ahora);
     let ts = tsDe(f.date, f.time);
@@ -103,17 +112,17 @@
     let texto;
     if (!sinHora && op !== f.date) {
       // La madrugada: es del día operativo anterior.
-      texto = `La madrugada del ${nombreDia(f.date)} (antes de las ${hm12(c.noche)}) hace parte de la noche del ${nombreDia(op)}, y esos pedidos cerraron ${cuandoCerro}`;
+      texto = `La madrugada del ${nombreDia(f.date)} (antes de las ${hm12(c.noche)}) hace parte de la noche del ${nombreDia(op)}, y esos traslados al aeropuerto cerraron ${cuandoCerro}`;
     } else {
       const dia = f.date === hoy ? 'hoy' : f.date === masDias(hoy, 1) ? 'mañana' : 'el ' + nombreDia(f.date);
-      texto = `Los pedidos para ${dia} cerraron ${cuandoCerro}`;
+      texto = `Los traslados al aeropuerto para ${dia} cerraron ${cuandoCerro}`;
     }
     // «p. m.» ya cierra con punto.
     return { cerrado: true, cierre, texto: texto + ' Si es urgente, escríbele a Coordinación.' };
   }
 
-  function primerDia(ahora) {
-    if (!_cfg.activo) return null;
+  function primerDia(ahora, f) {
+    if (!_cfg.activo || esLlegada(f)) return null;
     ahora = ahora != null ? ahora : Date.now();
     const hoy = bogDay(ahora);
     for (let i = 0; i < 4; i++) {
@@ -126,7 +135,8 @@
   function esError(e) {
     if (!e) return false;
     if (e.hint === 'request_closed' || e.code === 'RB403') return true;
-    return typeof e.message === 'string' && (/^Los pedidos para ese día cerraron/.test(e.message) || /^Ese día ya cerró pedidos/.test(e.message));
+    // Textos de 0197 («Los pedidos…») y de 0198 («Los traslados al aeropuerto…»).
+    return typeof e.message === 'string' && (/^Los (pedidos|traslados al aeropuerto) para ese día cerraron/.test(e.message) || /^Ese día ya cerró (pedidos|los traslados al aeropuerto)/.test(e.message));
   }
 
   window.AuxCierre = { cargar, cfg, set, cierreDe, estado, primerDia, esError, hm12 };

@@ -441,7 +441,7 @@
   const AUX_SUSP_TXT = 'Tu cuenta está suspendida: no puedes pedir traslados nuevos. Habla con tu jefe.';
   const AUX_PAUSA_TXT = 'Tus reservas están pausadas por un pago pendiente. Revisa Pagos.';
   const AUX_MANT_TXT = 'Estamos en mantenimiento: por ahora no recibimos pedidos de traslado por la app.';
-  const AUX_CIERRE_TXT = 'Los pedidos para ese día ya cerraron. Si es urgente, escríbele a Coordinación.';
+  const AUX_CIERRE_TXT = 'Los traslados al aeropuerto para ese día ya cerraron. Si es urgente, escríbele a Coordinación.';
   // La hoja del candado. Con el shell es una hoja (RxSheet del diseño: .rx-sh
   // con su ícono, título, texto y botones) y no un toast que se va en dos
   // segundos: el tripulante tiene que entender por qué no puede pedir. Sin el
@@ -499,7 +499,7 @@
       const txt = (typeof extra === 'string' && extra) ? extra : AUX_CIERRE_TXT;
       html = `<div class="rx-sh">
         <div class="rx-sh-ic mnt">${icono('Clock')}</div>
-        <h3>Ese día ya cerró pedidos</h3>
+        <h3>Los traslados al aeropuerto de ese día ya cerraron</h3>
         <p>${esc(txt)}</p>
         <button class="rx-btn pri" data-pl-lock="close">Entendido</button>
       </div>`;
@@ -1119,7 +1119,8 @@
   // "quedó en la planeación del día" tan tranquila.
   //   pasado  → se bloquea (es un error, no una urgencia)
   //   corto   → se avisa pero se PERMITE: la operación real tiene urgencias.
-  //   cerrado → se bloquea (0197): con el cierre de pedidos encendido, ese día ya
+  //   cerrado → se bloquea (0197; desde 0198 SOLO las salidas: una llegada se pide a
+  //             cualquier hora): con el cierre de pedidos encendido, ese día ya
   //             no recibe pedidos del tripulante; la salida es Coordinación. Se
   //             dice desde que elige el día, aunque todavía no haya puesto la hora.
   function auxCierreEstado(f) {
@@ -1166,7 +1167,10 @@
   // de abajo y el calendario nativo cambian el día en un toque.
   // 0197: con el cierre de pedidos encendido y pasada la hora, mañana ya cerró:
   // arranca en el primer día que todavía recibe pedidos.
-  const auxDefaultDate = () => {
+  // 0198: eso es solo para las salidas; una llegada (f.type 'lle') arranca en
+  // mañana como siempre. Sin tipo todavía se toma como salida y se recalcula al elegirlo.
+  const auxDefaultDate = (f) => {
+    if (f && f.type === 'lle') return auxDayISO(1);
     try {
       const d = window.AuxCierre && typeof AuxCierre.primerDia === 'function' ? AuxCierre.primerDia() : null;
       if (d && d > auxDayISO(1)) return d;
@@ -3724,8 +3728,8 @@
       Promise.resolve(AuxCierre.cargar()).then(() => {
         if (auxState.view !== 'form' || !auxState.form) return;
         const f = auxState.form;
-        if (!f._fechaTocada && !f.time && f.date === auxDayISO(1) && auxDefaultDate() !== f.date) {
-          f.date = auxDefaultDate();
+        if (!f._fechaTocada && !f.time && f.date === auxDayISO(1) && auxDefaultDate(f) !== f.date) {
+          f.date = auxDefaultDate(f);
           auxRender();
           return;
         }
@@ -4017,7 +4021,7 @@
           groundOps: window.Auxiliar.isGround(last),
           // La reserva (0121) NO: un día va en vuelo y otro de reserva.
           viaje: 'vuelo', reservePlace: null,
-          date: auxDefaultDate(),
+          date: auxDefaultDate({ type: last.type }),
           // Las notas guardadas llevan pegados el vuelo de ESA vez («Vuelo AV9412. »,
           // createReservation) y la marca del regreso. Repetirlos metía un vuelo viejo
           // en el pedido nuevo: el admin lo leía como el de hoy (_flightFromNotes).
@@ -4145,7 +4149,11 @@
       }
       else if (a === 'type') {
         const tipo = el.dataset.type;
-        auxState.form.type = tipo; auxRender();
+        auxState.form.type = tipo;
+        // 0198: el cierre es solo para las salidas, así que el día que la app pone sola
+        // depende del tipo. Si nadie ha tocado la fecha ni la hora, se vuelve a poner.
+        { const f0 = auxState.form; if (!f0._fechaTocada && !f0.time) f0.date = auxDefaultDate(f0); }
+        auxRender();
         // Rediseño: el paso 1 avanza solo a los 260 ms (como rx-book.jsx). Sin
         // él, el «Continuar» de siempre.
         if (auxShellOn()) {
