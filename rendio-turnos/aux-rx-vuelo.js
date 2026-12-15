@@ -234,7 +234,8 @@
     // 0197 · cierre de pedidos: no se pasa un traslado de un día todavía abierto
     // a uno que ya cerró (eso es pedir tarde). Dentro de lo ya cerrado sí se
     // cambia: un vuelo que se atrasa. La base tiene la última palabra.
-    try {
+    // 0198: solo las salidas; una llegada se cambia para cuando sea.
+    if (!isLle(t)) try {
       const C = window.AuxCierre;
       if (C && typeof C.estado === 'function') {
         const cer = C.estado({ date: fv.date, time: hmOnly(fv.time) });

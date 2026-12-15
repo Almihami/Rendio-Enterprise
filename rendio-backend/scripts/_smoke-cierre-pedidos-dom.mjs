@@ -1,4 +1,4 @@
-// 0197 · Cierre de pedidos (9:00 p. m.) — prueba jsdom de la app del tripulante y de Ajustes.
+// 0197 + 0198 · Cierre de pedidos (9:00 p. m., solo salidas) — prueba jsdom de la app del tripulante y de Ajustes.
 //
 // Carga la app real (index.html + api.js + el shell + aux-cierre.js + auxiliar.js +
 // aux-rx-pedir.js + aux-rx-vuelo.js) con el RELOJ SIMULADO y un Supabase de mentira.
@@ -12,7 +12,12 @@
 //   · encendido después del cierre: el pedido arranca en pasado mañana; mañana y la
 //     madrugada siguiente salen cerrados con su texto; el aviso se PINTA en el paso;
 //   · si la base frena (RB403 / request_closed) aunque la pantalla no supiera: sale la
-//     hoja «Ese día ya cerró pedidos» con el texto de la base, sin «Intentar otra vez»;
+//     hoja «Los traslados al aeropuerto de ese día ya cerraron» con el texto de la base,
+//     sin «Intentar otra vez»;
+//   · 0198: el cierre es SOLO para la salida (Casa → Aeropuerto). La llegada
+//     (Aeropuerto → Casa) no se bloquea nunca; al elegir el tipo, la fecha que la app
+//     pone sola se acomoda (llegada = mañana; salida = primer día abierto) y la que
+//     eligió la persona no se le mueve;
 //   · Api.getRequestClose contra una base CON y SIN la 0197; Api.saveSettings manda
 //     el interruptor y la hora; Ajustes pinta y recoge los dos campos.
 //
@@ -37,7 +42,8 @@ const B = (dia, hm) => Date.parse(`${dia}T${hm}:00-05:00`);
 
 const ENC = { activo: true, cierre: 1260, noche: 120, enBase: true };
 const APA = { activo: false, cierre: 1260, noche: 120, enBase: true };
-const MSG_BASE = 'Los pedidos para ese día cerraron el domingo 13 a las 9:00 p. m. Si es urgente, escríbele a Coordinación.';
+const MSG_BASE = 'Los traslados al aeropuerto para ese día cerraron el domingo 13 a las 9:00 p. m. Si es urgente, escríbele a Coordinación.';
+const MSG_BASE_0197 = 'Los pedidos para ese día cerraron el domingo 13 a las 9:00 p. m. Si es urgente, escríbele a Coordinación.';   // la base antes de 0198
 
 // El reloj de la ventana: new Date() y Date.now() dan la hora simulada.
 function reloj(w, ms) {
@@ -106,15 +112,27 @@ console.log('\n── La cuenta (la misma de la base) ──');
   t('8:59 p. m.: todavía abierto', est('2026-12-14', '05:00', B('2026-12-13', '20:59')) === null);
   t('9:30 p. m.: martes 1:30 a. m. cerrado, 2:00 a. m. abierto', !!est('2026-12-15', '01:30', B('2026-12-13', '21:30')) && est('2026-12-15', '02:00', B('2026-12-13', '21:30')) === null);
   t('hoy siempre está cerrado (cerró anoche)', !!est('2026-12-13', '23:00', B('2026-12-13', '10:00')));
-  t('texto de mañana', est('2026-12-14', '05:00', B('2026-12-13', '21:30')).texto === 'Los pedidos para mañana cerraron hoy a las 9:00 p. m. Si es urgente, escríbele a Coordinación.', est('2026-12-14', '05:00', B('2026-12-13', '21:30')).texto);
-  t('texto de hoy', est('2026-12-13', '23:00', B('2026-12-13', '10:00')).texto === 'Los pedidos para hoy cerraron ayer a las 9:00 p. m. Si es urgente, escríbele a Coordinación.', est('2026-12-13', '23:00', B('2026-12-13', '10:00')).texto);
-  t('texto de la madrugada', est('2026-12-15', '01:00', B('2026-12-13', '21:30')).texto === 'La madrugada del martes 15 (antes de las 2:00 a. m.) hace parte de la noche del lunes 14, y esos pedidos cerraron hoy a las 9:00 p. m. Si es urgente, escríbele a Coordinación.', est('2026-12-15', '01:00', B('2026-12-13', '21:30')).texto);
+  t('texto de mañana', est('2026-12-14', '05:00', B('2026-12-13', '21:30')).texto === 'Los traslados al aeropuerto para mañana cerraron hoy a las 9:00 p. m. Si es urgente, escríbele a Coordinación.', est('2026-12-14', '05:00', B('2026-12-13', '21:30')).texto);
+  t('texto de hoy', est('2026-12-13', '23:00', B('2026-12-13', '10:00')).texto === 'Los traslados al aeropuerto para hoy cerraron ayer a las 9:00 p. m. Si es urgente, escríbele a Coordinación.', est('2026-12-13', '23:00', B('2026-12-13', '10:00')).texto);
+  t('texto de la madrugada', est('2026-12-15', '01:00', B('2026-12-13', '21:30')).texto === 'La madrugada del martes 15 (antes de las 2:00 a. m.) hace parte de la noche del lunes 14, y esos traslados al aeropuerto cerraron hoy a las 9:00 p. m. Si es urgente, escríbele a Coordinación.', est('2026-12-15', '01:00', B('2026-12-13', '21:30')).texto);
   t('día entero cerrado sin hora (mañana, después del cierre)', !!C.estado({ date: '2026-12-14' }, B('2026-12-13', '21:30')));
   t('día con horas abiertas sin hora: no se dice nada (martes)', C.estado({ date: '2026-12-15' }, B('2026-12-13', '21:30')) === null);
   t('primer día abierto: antes del cierre mañana, después pasado mañana', C.primerDia(B('2026-12-13', '20:30')) === '2026-12-14' && C.primerDia(B('2026-12-13', '21:30')) === '2026-12-15');
-  t('reconoce el error de la base', C.esError({ code: 'RB403' }) && C.esError({ hint: 'request_closed' }) && C.esError({ message: MSG_BASE }) && !C.esError({ code: 'RB402', hint: 'billing_paused', message: 'Tus reservas están pausadas' }) && !C.esError(null));
+  t('reconoce el error de la base', C.esError({ code: 'RB403' }) && C.esError({ hint: 'request_closed' }) && C.esError({ message: MSG_BASE }) && C.esError({ message: MSG_BASE_0197 })
+    && C.esError({ message: 'Ese día ya cerró los traslados al aeropuerto (el domingo 13 a las 9:00 p. m.): no puedes pasar el tuyo para allá. Si es urgente, escríbele a Coordinación.' })
+    && C.esError({ message: 'Ese día ya cerró pedidos (el domingo 13 a las 9:00 p. m.): no puedes pasar tu traslado para allá. Si es urgente, escríbele a Coordinación.' })
+    && !C.esError({ code: 'RB402', hint: 'billing_paused', message: 'Tus reservas están pausadas' }) && !C.esError(null));
+  // 0198: el cierre es solo para las salidas.
+  const estL = (date, time, ahora) => C.estado({ date, time, type: 'lle' }, ahora);
+  t('LLEGADA: mañana 5:00 a. m. después del cierre: abierta', estL('2026-12-14', '05:00', B('2026-12-13', '21:30')) === null);
+  t('LLEGADA: hoy 11:00 p. m.: abierta', estL('2026-12-13', '23:00', B('2026-12-13', '10:00')) === null);
+  t('LLEGADA: la madrugada del martes 1:00 a. m.: abierta', estL('2026-12-15', '01:00', B('2026-12-13', '21:30')) === null);
+  t('LLEGADA: el día entero sin hora: abierto', C.estado({ date: '2026-12-14', type: 'lle' }, B('2026-12-13', '21:30')) === null);
+  t('LLEGADA: no hay «primer día abierto» que correr', C.primerDia(B('2026-12-13', '21:30'), { type: 'lle' }) === null);
+  t('SALIDA dicha con su tipo: igual de cerrada que sin tipo', !!C.estado({ date: '2026-12-14', time: '05:00', type: 'sal' }, B('2026-12-13', '21:30'))
+    && C.primerDia(B('2026-12-13', '21:30'), { type: 'sal' }) === '2026-12-15');
   C.set({ activo: true, cierre: 1230, noche: 120 });
-  t('con el cierre a las 8:30, a las 8:40 mañana está cerrado y lo dice', (C.estado({ date: '2026-12-14', time: '05:00' }, B('2026-12-13', '20:40')) || {}).texto === 'Los pedidos para mañana cerraron hoy a las 8:30 p. m. Si es urgente, escríbele a Coordinación.');
+  t('con el cierre a las 8:30, a las 8:40 mañana está cerrado y lo dice', (C.estado({ date: '2026-12-14', time: '05:00' }, B('2026-12-13', '20:40')) || {}).texto === 'Los traslados al aeropuerto para mañana cerraron hoy a las 8:30 p. m. Si es urgente, escríbele a Coordinación.');
   C.set(APA);
   t('apagado: nada está cerrado y no hay «primer día»', C.estado({ date: '2026-12-13', time: '23:00' }, B('2026-12-13', '22:00')) === null && C.primerDia(B('2026-12-13', '22:00')) === null);
   t('sin errores de consola', b.errors.length === 0, b.errors.slice(0, 3));
@@ -147,7 +165,7 @@ console.log('\n── Encendido · domingo 8:30 p. m. ──');
   A.state.form.time = '';
   A.state.form.date = '2026-12-13';
   const h = A.timeHint();
-  t('elige «Hoy» y, sin hora todavía, ya le dice que cerró', !!h && h.level === 'bad' && h.text === 'Los pedidos para hoy cerraron ayer a las 9:00 p. m. Si es urgente, escríbele a Coordinación.', h);
+  t('elige «Hoy» y, sin hora todavía, ya le dice que cerró', !!h && h.level === 'bad' && h.text === 'Los traslados al aeropuerto para hoy cerraron ayer a las 9:00 p. m. Si es urgente, escríbele a Coordinación.', h);
   A.goStep('vuelo'); await wait(40);
   t('…y en el paso de la fecha no puede continuar', A.ctaState().disabled === true, A.ctaState());
   t('sin errores de consola', b.errors.length === 0, b.errors.slice(0, 3));
@@ -169,12 +187,80 @@ console.log('\n── Encendido · domingo 9:30 p. m. ──');
   await wait(60);
   t('toca «Mañana»: queda elegido', A.state.form.date === '2026-12-14');
   const nota = b.ui().querySelector('#ax-time-hints .rx-note.bad');
-  t('…y el aviso rojo se PINTA en el paso, con el texto', !!nota && txt(nota) === 'Los pedidos para mañana cerraron hoy a las 9:00 p. m. Si es urgente, escríbele a Coordinación.', txt(b.ui().querySelector('#ax-time-hints')));
+  t('…y el aviso rojo se PINTA en el paso, con el texto', !!nota && txt(nota) === 'Los traslados al aeropuerto para mañana cerraron hoy a las 9:00 p. m. Si es urgente, escríbele a Coordinación.', txt(b.ui().querySelector('#ax-time-hints')));
   t('…y no puede continuar', A.ctaState().disabled === true);
   Object.assign(A.state.form, { date: '2026-12-15', time: '01:00' });
   t('martes 1:00 a. m.: cerrado, con el texto de la madrugada', (A.timeHint() || {}).level === 'bad' && /^La madrugada del martes 15 \(antes de las 2:00 a\. m\.\) hace parte de la noche del lunes 14/.test(A.timeHint().text), A.timeHint());
   Object.assign(A.state.form, { date: '2026-12-15', time: '06:00' });
   t('martes 6:00 a. m.: abierto', (A.timeHint() || {}).level !== 'bad', A.timeHint());
+  t('sin errores de consola', b.errors.length === 0, b.errors.slice(0, 3));
+}
+
+console.log('\n── Encendido · domingo 9:30 p. m. · LLEGADA (0198: se pide a cualquier hora) ──');
+{
+  const b = await boot(B('2026-12-13', '21:30'), ENC);
+  const { A, w } = b;
+  const toca = (el) => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
+  const tipo = (x) => b.ui().querySelector(`[data-ax="type"][data-type="${x}"]`);
+  t('abre el pedido', A.newTrip() === true);
+  await wait(40);
+  t('sin tipo todavía arranca en pasado mañana (como salida)', A.state.form.date === '2026-12-15', A.state.form.date);
+  t('el paso 1 pinta las dos opciones', !!tipo('sal') && !!tipo('lle'));
+  toca(tipo('lle'));
+  t('toca «Aeropuerto → Casa»: la fecha vuelve a MAÑANA', A.state.form.type === 'lle' && A.state.form.date === '2026-12-14', A.state.form.date);
+  await wait(420);   // el paso 1 avanza solo
+  t('pasa al paso del vuelo', !!b.ui().querySelector('[data-ax="date"]'));
+  t('mañana, sin hora: sin aviso rojo', !b.ui().querySelector('#ax-time-hints .rx-note.bad'), txt(b.ui().querySelector('#ax-time-hints')));
+  A.state.form.time = '16:15';
+  t('mañana 4:15 p. m.: sin bloqueo', (A.timeHint() || {}).level !== 'bad', A.timeHint());
+  const hoyChip = [...b.ui().querySelectorAll('[data-ax="date"]')].find((c) => c.getAttribute('data-iso') === '2026-12-13');
+  t('«Hoy» está entre los días', !!hoyChip);
+  A.state.form.time = '';
+  toca(hoyChip); await wait(60);
+  t('toca «Hoy»: queda elegido y sin aviso rojo', A.state.form.date === '2026-12-13' && !b.ui().querySelector('#ax-time-hints .rx-note.bad'), txt(b.ui().querySelector('#ax-time-hints')));
+  A.state.form.time = '23:40';
+  t('hoy 11:40 p. m.: no se bloquea (a lo sumo el aviso de poca anticipación)', (A.timeHint() || {}).level !== 'bad', A.timeHint());
+  Object.assign(A.state.form, { date: '2026-12-14', time: '01:00' });
+  t('la madrugada 1:00 a. m.: no se bloquea', (A.timeHint() || {}).level !== 'bad', A.timeHint());
+  t('…y la misma hora como SALIDA sí', (A.leadCheck({ ...A.state.form, type: 'sal' }) || {}).level === 'bad');
+  t('sin errores de consola', b.errors.length === 0, b.errors.slice(0, 3));
+}
+
+console.log('\n── Encendido · domingo 9:30 p. m. · cambiar de tipo en el paso 1 ──');
+{
+  const b = await boot(B('2026-12-13', '21:30'), ENC);
+  const { A, w } = b;
+  const toca = (el) => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
+  const tipo = (x) => b.ui().querySelector(`[data-ax="type"][data-type="${x}"]`);
+  A.newTrip(); await wait(40);
+  toca(tipo('lle'));
+  t('llegada: mañana', A.state.form.date === '2026-12-14', A.state.form.date);
+  A.goStep('tipo'); await wait(60);
+  toca(tipo('sal'));
+  t('la cambia a «Casa → Aeropuerto» sin haber tocado la fecha: pasa a pasado mañana', A.state.form.type === 'sal' && A.state.form.date === '2026-12-15', A.state.form.date);
+  await wait(420);
+  const man = [...b.ui().querySelectorAll('[data-ax="date"]')].find((c) => c.getAttribute('data-iso') === '2026-12-14');
+  toca(man); await wait(60);
+  t('elige «Mañana» ella misma: aviso rojo del traslado al aeropuerto', txt(b.ui().querySelector('#ax-time-hints .rx-note.bad')) === 'Los traslados al aeropuerto para mañana cerraron hoy a las 9:00 p. m. Si es urgente, escríbele a Coordinación.', txt(b.ui().querySelector('#ax-time-hints')));
+  t('…y no puede continuar', A.ctaState().disabled === true);
+  A.goStep('tipo'); await wait(60);
+  toca(tipo('lle'));
+  t('vuelve a «Aeropuerto → Casa»: la fecha que ELLA eligió se respeta (mañana)', A.state.form.date === '2026-12-14', A.state.form.date);
+  await wait(420);
+  t('…y ya sin aviso rojo', !b.ui().querySelector('#ax-time-hints .rx-note.bad'), txt(b.ui().querySelector('#ax-time-hints')));
+  A.goStep('tipo'); await wait(60);
+  toca(tipo('sal'));
+  t('y si vuelve a salida, su fecha tampoco se le corre sola', A.state.form.date === '2026-12-14', A.state.form.date);
+  t('sin errores de consola', b.errors.length === 0, b.errors.slice(0, 3));
+}
+
+console.log('\n── Apagado · LLEGADA: igual que siempre ──');
+{
+  const b = await boot(B('2026-12-13', '21:30'), APA);
+  const { A, w } = b;
+  A.newTrip(); await wait(40);
+  b.ui().querySelector('[data-ax="type"][data-type="lle"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
+  t('apagado: la llegada arranca en mañana', A.state.form.date === '2026-12-14', A.state.form.date);
   t('sin errores de consola', b.errors.length === 0, b.errors.slice(0, 3));
 }
 
@@ -189,7 +275,7 @@ console.log('\n── La base frena aunque la pantalla no supiera (lo encendiero
   b.mundo.cierre = { ...ENC };
   w.Api.createReservation = async () => { throw { code: 'RB403', hint: 'request_closed', message: MSG_BASE }; };
   await A.submit({ primed: true }); await wait(80);
-  t('sale la hoja «Ese día ya cerró pedidos»', b.hoja() === 'Ese día ya cerró pedidos', b.hoja());
+  t('sale la hoja «Los traslados al aeropuerto de ese día ya cerraron»', b.hoja() === 'Los traslados al aeropuerto de ese día ya cerraron', b.hoja());
   const sh = w.document.querySelector('.rx-sh');
   t('…con el texto de la base', !!sh && txt(sh.querySelector('p')) === MSG_BASE, sh && txt(sh));
   t('…y sin «Intentar otra vez» (no es un fallo de red)', !!sh && !sh.querySelector('[data-pl-save]') && txt(sh.querySelector('.rx-btn.pri')) === 'Entendido');
