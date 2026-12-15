@@ -23,10 +23,11 @@
 //     desde las 2:00 p. m. frena con RB403 / request_closed) y el texto dice el día y la hora;
 //   · presentación a las 2:00 y a las 3:40: igual que hoy (cierra a las 9:00 p. m. del día anterior);
 //   · cambiar la hora del ajuste mueve el cierre; el rango (0 a 1439) se respeta;
-//   · la LLEGADA pasa siempre; el jefe pasa siempre;
+//   · la LLEGADA pasa siempre; en dev, además, el jefe pasa siempre;
 //   · cambiar una salida hacia la franja (frena después de las 2:00 p. m.), dentro de la franja
 //     y fuera de ella.
-// El jefe se prueba sin cambiar de rol, con la sesión simulada de su perfil, y TODO se deshace.
+// Solo en dev el jefe se prueba con la sesión simulada de su perfil (crea la salida en la franja
+// cerrada). En PRODUCCIÓN el ensayo NO crea nada a nombre del jefe: ni lo busca ni lo simula. TODO se deshace.
 // En dev va junto con la migración. En producción va aparte (--ensayo): la migración toma la
 // tabla app_settings un instante (la lee toda la app) y esa transacción tiene que durar lo mínimo.
 // Solo con --aplicar se confirma la migración; en seco se deshace.
@@ -177,7 +178,7 @@ try {
   }
   t('hay un tripulante de siempre que hoy puede pedir salida y llegada (para comparar después)', !!A, 'ninguno pudo: ' + JSON.stringify(porque));
   if (!A) throw new Error('sin tripulante para comparar');
-  const [J] = await q(`SELECT p.id jefe FROM public.profiles p WHERE p.organization_id = $1 AND p.role::text = 'admin' AND p.deleted_at IS NULL AND p.is_active IS DISTINCT FROM false ORDER BY p.created_at LIMIT 1`, [A.org]);
+  const [J] = prod ? [{}] : await q(`SELECT p.id jefe FROM public.profiles p WHERE p.organization_id = $1 AND p.role::text = 'admin' AND p.deleted_at IS NULL AND p.is_active IS DISTINCT FROM false ORDER BY p.created_at LIMIT 1`, [A.org]);
 
   // ── 2. La migración ────────────────────────────────────────────────────────
   if (!soloEnsayo) {
@@ -262,12 +263,13 @@ try {
       t('9:00 p. m. · presentación mañana 2:00 a. m. → ya no', (await sal(E(1, '02:00'))) === 'request_closed');
       t('9:00 p. m. · presentación pasado mañana 2:00 a. m. → sí', (await sal(E(2, '02:00'))) === 'sí');
 
-      console.log('  — la llegada pasa siempre, el jefe también —');
+      console.log(prod ? '  — la llegada pasa siempre —' : '  — la llegada pasa siempre, el jefe también —');
       await ahora(E(1, '16:00'));
       t('la LLEGADA con presentación 0:30 de esa misma noche → sí', (await lle(E(2, '00:30'))) === 'sí');
       t('la LLEGADA con presentación 1:59 de hoy mismo → sí', (await lle(E(1, '01:59'))) === 'sí');
       t('la SALIDA con presentación 0:30 de esa noche → ya no (control)', (await sal(E(2, '00:30'))) === 'request_closed');
-      t('el jefe SÍ crea la salida de 0:30 de esa noche', motivo(await comoDueno(J.jefe, SAL, [A.aux, E(2, '00:30')])) === 'sí');
+      if (!prod) t('el jefe SÍ crea la salida de 0:30 de esa noche (solo en dev)', motivo(await comoDueno(J.jefe, SAL, [A.aux, E(2, '00:30')])) === 'sí');
+      else console.log('  · en producción el ensayo no crea nada a nombre del jefe (se prueba en dev)');
 
       console.log('  — cambiar el ajuste —');
       await q(`UPDATE public.app_settings SET crew_request_close_night_min = 1020 WHERE id = 'singleton'`);
