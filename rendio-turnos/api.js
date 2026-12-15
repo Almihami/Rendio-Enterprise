@@ -1213,10 +1213,13 @@
     }
     // 0197: el cierre de pedidos (9:00 p. m.) y su interruptor, aparte igual. Solo
     // si Ajustes los manda (los campos se apagan cuando la base no tiene las columnas).
-    if (s.crew_request_close_enabled != null || s.crew_request_close_min != null) {
+    // 0199: la hora de la madrugada (2:00 p. m. del día anterior) viaja en el mismo
+    // update, y solo si Ajustes la manda (el campo se apaga sin la columna).
+    if (s.crew_request_close_enabled != null || s.crew_request_close_min != null || s.crew_request_close_night_min != null) {
       const cie = {};
       if (s.crew_request_close_enabled != null) cie.crew_request_close_enabled = s.crew_request_close_enabled === true;
       if (s.crew_request_close_min != null) cie.crew_request_close_min = s.crew_request_close_min;
+      if (s.crew_request_close_night_min != null) cie.crew_request_close_night_min = s.crew_request_close_night_min;
       ({ error } = await upd(cie));
       if (error) throw error;
     }
@@ -1250,19 +1253,32 @@
   // el día siguiente) y su interruptor. Lectura propia, como el corte del Excel.
   // Sin la migración: apagado y `enBase` falso (Ajustes apaga los campos). null =
   // no se pudo leer (quien llama se queda con lo que tenía).
+  // 0199: la hora de cierre de la madrugada (crew_request_close_night_min, 2:00 p. m.
+  // del día anterior). `madrugada` es null si la base no tiene la columna o viene
+  // nula: la app usa entonces la regla de antes (la que esa base va a aplicar) y
+  // Ajustes apaga el campo (`madrugadaEnBase` falso). Se lee en la MISMA ida; si la
+  // columna no existe esa ida falla entera (42703), así que se repite sin ella:
+  // una base con la 0197 pero sin la 0199 NO puede quedar como «sin cierre».
   async function getRequestClose() {
+    const base = 'crew_request_close_enabled, crew_request_close_min, route_night_cutoff_min';
+    const leer = (cols) => sb.from('app_settings').select(cols).eq('id', 'singleton').maybeSingle();
     try {
-      const { data, error } = await sb.from('app_settings').select('crew_request_close_enabled, crew_request_close_min, route_night_cutoff_min').eq('id', 'singleton').maybeSingle();
+      let r = await leer(base + ', crew_request_close_night_min');
+      if (r.error && /crew_request_close_night_min/.test(String(r.error.message || '') + ' ' + String(r.error.details || ''))) r = await leer(base);
+      const { data, error } = r;
       if (error) {
         const m = String(error.message || '') + ' ' + String(error.details || '');
-        if (error.code === '42703' || /crew_request_close/.test(m)) return { activo: false, cierre: 1260, noche: 120, enBase: false };
+        if (error.code === '42703' || /crew_request_close/.test(m)) return { activo: false, cierre: 1260, noche: 120, madrugada: null, enBase: false, madrugadaEnBase: false };
         return null;
       }
       if (!data) return null;
+      const mad = data.crew_request_close_night_min != null ? Number(data.crew_request_close_night_min) : null;
       return { activo: data.crew_request_close_enabled === true,
         cierre: data.crew_request_close_min != null ? Number(data.crew_request_close_min) : 1260,
         noche: data.route_night_cutoff_min != null ? Number(data.route_night_cutoff_min) : 120,
-        enBase: data.crew_request_close_min != null };
+        madrugada: mad != null && isFinite(mad) ? mad : null,
+        enBase: data.crew_request_close_min != null,
+        madrugadaEnBase: mad != null && isFinite(mad) };
     } catch (_) { return null; }
   }
   // El corte que le toca a un traslado (la misma cuenta que crew_request_deadline,
