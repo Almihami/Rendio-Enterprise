@@ -441,6 +441,18 @@ console.log('\n── Api: leer y guardar (la Api real contra una base de mentir
     t('…repitiendo la lectura sin la columna nueva (2 idas, la segunda sin ella)', selects.length === 2 && /night_min/.test(selects[0]) && !/night_min/.test(selects[1]), selects);
   }
   {
+    // Revisión r1, hallazgo 3: un 42703 que NO nombra la columna nueva también repite la lectura sin ella.
+    const { w, selects } = await api((cols) => (/night_min/.test(cols) ? { data: null, error: { code: '42703', message: 'undefined column' } } : { data: { crew_request_close_enabled: true, crew_request_close_min: 1230, route_night_cutoff_min: 120 }, error: null }));
+    const r = await w.Api.getRequestClose();
+    t('42703 que NO nombra la columna: repite sin ella, el cierre sigue ENCENDIDO y rige la regla de hoy', !!r && r.activo === true && r.cierre === 1230 && r.madrugada === null && r.madrugadaEnBase === false && r.enBase === true && selects.length === 2 && !/night_min/.test(selects[1]), { r, selects });
+  }
+  {
+    // Y si la segunda lectura también da 42703 (falta la 0197), sigue como antes: apagado.
+    const { w, selects } = await api({ data: null, error: { code: '42703', message: 'column app_settings.crew_request_close_enabled does not exist' } });
+    const r = await w.Api.getRequestClose();
+    t('42703 en las dos lecturas (falta la 0197): apagado y campos apagados', !!r && r.activo === false && r.enBase === false && r.madrugadaEnBase === false && selects.length === 2, { r, selects });
+  }
+  {
     const { w } = await api({ data: { crew_request_close_enabled: true, crew_request_close_min: 1230, route_night_cutoff_min: 120, crew_request_close_night_min: null }, error: null });
     const r = await w.Api.getRequestClose();
     t('…con la columna pero nula: madrugada null (la regla de antes) y el campo apagado', !!r && r.activo === true && r.madrugada === null && r.madrugadaEnBase === false, r);

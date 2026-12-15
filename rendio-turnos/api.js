@@ -1258,13 +1258,15 @@
   // nula: la app usa entonces la regla de antes (la que esa base va a aplicar) y
   // Ajustes apaga el campo (`madrugadaEnBase` falso). Se lee en la MISMA ida; si la
   // columna no existe esa ida falla entera (42703), así que se repite sin ella:
-  // una base con la 0197 pero sin la 0199 NO puede quedar como «sin cierre».
+  // una base con la 0197 pero sin la 0199 NO puede quedar como «sin cierre». La
+  // repetición vale para cualquier 42703 aunque el mensaje no nombre la columna.
   async function getRequestClose() {
     const base = 'crew_request_close_enabled, crew_request_close_min, route_night_cutoff_min';
     const leer = (cols) => sb.from('app_settings').select(cols).eq('id', 'singleton').maybeSingle();
     try {
       let r = await leer(base + ', crew_request_close_night_min');
-      if (r.error && /crew_request_close_night_min/.test(String(r.error.message || '') + ' ' + String(r.error.details || ''))) r = await leer(base);
+      // Ante CUALQUIER 42703 (o un error que nombre la columna) se repite sin ella; la segunda lectura decide si falta la 0197.
+      if (r.error && (r.error.code === '42703' || /crew_request_close_night_min/.test(String(r.error.message || '') + ' ' + String(r.error.details || '')))) r = await leer(base);
       const { data, error } = r;
       if (error) {
         const m = String(error.message || '') + ' ' + String(error.details || '');
