@@ -1308,7 +1308,7 @@
     const P = lle ? null : presVista(p.g.map((g) => (rt.rv2AuxSolas || {})[g.rid]), p.pickup);
     const estado = p.fija === 'completed' ? '<small class="done">Terminada</small>'
       : fin === 'sinmarcar' ? '<small>Pasó su hora sin marcar</small>'
-      : `${presHTML(P)}${(p.tardes || []).map((x) => `<small class="late">${esc(x.n)} se presenta ${hhmm(x.pres)} · la ruta llega ${hhmm(p.llega)}</small>`).join('')}<small>${plural(p.g.length, 'persona', 'personas')}</small>`;
+      : `${presHTML(P)}${(p.tardes || []).map((x) => `<small class="late">${esc(x.n)} se presenta ${hhmm(x.pres)} · deben estar ${hhmm(p.llega)}</small>`).join('')}<small>${plural(p.g.length, 'persona', 'personas')}</small>`;
     // 18-nov: la que sale pasada la medianoche (o trae gente de ayer) también va como
     // fila propia; si era del tablero y no tiene conductor ni está para tomar, se dice así.
     const sinNadie = !!v.fuera && !v.driverProfileId && !v.pool;
@@ -1337,6 +1337,8 @@
     if (btns && v.fuera && !v.pool) btns = btns.replace(/<button\b[^>]*\bdata-rj-hora=[^>]*>[^<]*<\/button>/, '');
     const L = vistaFila(p);   // 17-nov: una llegada se lee por la hora del vuelo
     // 21-dic: una salida con «Deben estar» dice también cuándo llega a JMC (como la fila del tablero).
+    // …y con «Deben estar» lo dice por su nombre (como la ruta pegada): «deben estar en JMC».
+    const subSola = !lle && p.llega != null ? 'Recoge → deben estar en JMC' : sub;
     const horaGrande = p.llega != null ? `${hhmm(p.pickup)} → ${hhmm(p.llega)}` : hhmm(p.pickup);
     // 18-nov: por qué esta vuelta va como fila propia (ver rearmarPublicado · pasadas).
     const deQue = v.fuera === 'pasada' && !v.autoCreated
@@ -1346,7 +1348,7 @@
         : ['La armó el sistema', 'Alguien pidió tarde o cambió de vuelo y no cabía en otra vuelta: el sistema le armó esta. Cuando alguien más entra, el que llega de último se recoge de primero, para no moverle la hora a los demás. Puedes ponerle conductor, cambiarle la hora (y con ella el orden) o delegarla aquí mismo; Publicar el tablero no la toca.', 'Vuelta que armó el sistema'];
     const aria = `${deQue[2]}, ${TYPE[p.type]}${L ? ', ' + horaLeida(p) : ' de las ' + hhmm(p.pickup)}${(p.tardes || []).length ? ', llega tarde para ' + p.tardes.map((x) => x.n).join(', ') : ''}, ${p.g.map((g) => g.name).join(', ')}`;
     return `<div class="rv2-row rv2-row--sola" data-sola="${esc(v.id)}" data-s="${(p.tardes || []).length ? 'risk' : v.driverProfileId ? 'ok' : 'nodriver'}"${fin ? ` data-fin="${fin}"` : ''} aria-label="${esc(aria)}">` +
-      `<div class="when">${L ? vistaHTML(L) : `<b class="mono">${horaGrande}</b><small>${sub}</small>`}${estado}</div>` +
+      `<div class="when">${L ? vistaHTML(L) : `<b class="mono">${horaGrande}</b><small>${subSola}</small>`}${estado}</div>` +
       `<div class="main"><div class="l1"><span class="rv2-pill ${p.type}">${TYPE[p.type]}</span>` +
       `<span class="tag rj-tag" title="${esc(deQue[1])}">${esc(deQue[0])}</span>` +
       `${quien}${btns ? btnCancelar((v.pendientes || []).map((g) => ({ rid: g.rid, nm: g.name || 'Tripulante' }))) : ''}</div><div class="people">${chips}</div>${!lle && deQue[0] === 'La armó el sistema' && p.g.length > 1 ? '<small class="rj-regla">Cuando alguien entra, se recoge de primero: no le mueve la hora a los demás.</small>' : ''}${btns ? `<div class="rj-acts">${btns}</div>` : ''}</div></div>`;

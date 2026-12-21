@@ -1043,7 +1043,11 @@
     const S = sheet(); const v = pegadaPorId(id);
     if (!S || !v) return;
     const lle = v.type === 'lle';
-    const gente = gentePeg(v).filter((g) => g.stopId);
+    // 21-dic-2026: la hoja dice «el orden de recogida es el de las horas», así que las filas salen
+    // por hora (en empate, por su orden en la base). Una vuelta con horas cambiadas con la función
+    // vieja podía tener `stop_order` distinto del de las horas.
+    const gente = gentePeg(v).filter((g) => g.stopId).map((g, i) => ({ g, i, at: Date.parse(g.etaAt || v.startAt || '') }))
+      .sort((a, b) => (isFinite(a.at) && isFinite(b.at) ? a.at - b.at : 0) || a.i - b.i).map((x) => x.g);
     st.hora = { id, lle, antes: horaPeg(v), orden: gente.map((g) => g.stopId), firma: null };
     const fila = (attrs, txt, valor) => `<label class="rj-h-p"><input type="time" class="rj-h-in" ${attrs} value="${esc(valor)}"><span>${txt}</span></label>`;
     // 21-dic-2026: lo que cada quien pidió (presentación) junto a su hora, para ver de un vistazo si cabe.
@@ -1116,7 +1120,7 @@
       x.value = hm24(new Date(Date.parse(o) + delta).toISOString());
     });
   }
-  // Quién se presenta antes de que la ruta llegue (deadline, ISO). ins: las horas de las recogidas.
+  // Quién se presenta antes del «Deben estar» (deadline, ISO). ins: las horas de las recogidas.
   function deben(ins, deadline) {
     const out = [];
     if (!deadline) return out;
@@ -1153,8 +1157,9 @@
       }
       args = { stops, deadline };
       nueva = bogHM(stops.slice().sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0].at);
-      // 21-dic-2026 (Lina, 16:50, con la ruta llegando 17:05): antes de guardar, si «Deben estar»
-      // queda después de la presentación de alguien se dice quién y se pide confirmación.
+      // 21-dic-2026 (Lina, 16:50, con «Deben estar» 17:05): antes de guardar, si «Deben estar»
+      // queda después de la presentación de alguien se dice quién y se pide confirmación. Se
+      // compara con el «Deben estar» (no con la llegada que calcula la base): se llama por su nombre.
       // No bloquea: el jefe puede tener una razón que el sistema no conoce.
       const tardes = deben(de('stop'), deadline);
       const firma = JSON.stringify([deadline, tardes.map((t) => t.nm + t.pres)]);
@@ -1162,8 +1167,8 @@
         st.hora.firma = firma;
         const av = sh.querySelector('#rj-h-aviso');
         if (av) {
-          av.innerHTML = `<b>La ruta llegaría a JMC a las ${esc(bogHM(deadline))} y alguien se presenta antes:</b><ul>`
-            + tardes.map((t) => `<li>${esc(t.nm)} se presenta ${esc(t.pres)} · la ruta llega ${esc(bogHM(deadline))} (${t.min} min después)</li>`).join('')
+          av.innerHTML = `<b>Con «Deben estar» a las ${esc(bogHM(deadline))}, alguien se presenta antes:</b><ul>`
+            + tardes.map((t) => `<li>${esc(t.nm)} se presenta ${esc(t.pres)} · deben estar ${esc(bogHM(deadline))} (${t.min} min después)</li>`).join('')
             + '</ul>Puedes corregir las horas o guardar de todos modos.'
             + ' <button type="button" class="rv2-btn rv2-btn--sm" data-rj="hora-corregir">Corregir</button>';
           av.hidden = false;
@@ -1183,7 +1188,17 @@
       // `orden`. Contra la función vieja no vienen: todo es opcional y nada falla sin ellos.
       const tarde = r && Array.isArray(r.tarde) ? r.tarde : [];
       const horaTxt = (x) => { if (x == null || x === '') return ''; const s = String(x); return /^\d{1,2}:\d{2}$/.test(s) ? s.replace(/^0/, '') : (bogHM(s) || s); };
-      const avisoTarde = tarde.length ? ' · ' + tarde.map((t) => `${t.nombre || 'Alguien'} llega ${Math.abs(Math.round(Number(t.holgura_min) || 0))} min después de su presentación${horaTxt(t.presentacion) ? ' (' + horaTxt(t.presentacion) + ')' : ''}`).join(' · ') : '';
+      // `tarde` trae a quien se presenta antes de la llegada + el colchón del sistema. Con
+      // holgura negativa llega DESPUÉS de presentarse; con cero o más llega a tiempo, con poco margen.
+      const dePres = (t) => (horaTxt(t.presentacion) ? ' (' + horaTxt(t.presentacion) + ')' : '');
+      const hol = (t) => (t && t.holgura_min != null && t.holgura_min !== '' && isFinite(Number(t.holgura_min)) ? Math.round(Number(t.holgura_min)) : null);
+      const textoTarde = (t) => {
+        const h = hol(t), nm = t.nombre || 'Alguien';
+        return h == null ? `${nm}: revisa su presentación${dePres(t)}`
+          : h < 0 ? `${nm} llega ${-h} min después de su presentación${dePres(t)}`
+          : `${nm} llega a tiempo, con solo ${h} min de margen${dePres(t)}`;
+      };
+      const avisoTarde = tarde.length ? ' · ' + tarde.slice().sort((x, y) => (hol(x) == null ? 0 : hol(x)) - (hol(y) == null ? 0 : hol(y))).map(textoTarde).join(' · ') : '';
       // Reordenó (subió o bajó a alguien) pero la base todavía no devuelve el orden: la función vieja.
       const porHora = st.hora.lle ? [] : ins.filter((x) => x.getAttribute('data-rj-h') === 'stop').map((x, i) => ({ id: x.getAttribute('data-stop'), at: Date.parse(isoCerca(x.value, x.getAttribute('data-orig')) || ''), i }))
         .sort((p, q) => p.at - q.at || p.i - q.i).map((x) => x.id);
