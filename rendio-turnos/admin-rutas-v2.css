@@ -654,6 +654,18 @@
 .rv2-sheet .rj-h-p input[data-tocado="1"] { border-color: var(--orange); }
 .rv2-sheet .rj-h-p em { font-style: normal; color: var(--ink3); }
 .rv2-sheet .rj-hora .rj-warn { margin: 4px 0 0; font-size: 13px; }
+/* 21-dic-2026 · «Cambiar hora» de una salida: presentación de cada quien, subir/bajar y el aviso de llegada. */
+.rv2-sheet .rj-h-rows { display: flex; flex-direction: column; gap: 8px; }
+.rv2-sheet .rj-h-row { display: flex; gap: 6px; align-items: center; }
+.rv2-sheet .rj-h-row .rj-h-p { flex: 1; min-width: 0; }
+.rv2-sheet .rj-h-mv { display: flex; gap: 4px; flex: none; }
+.rv2-sheet .rj-h-mv .rv2-btn { min-width: 38px; padding: 0 8px; }
+.rv2-sheet .rj-h-mv .rv2-btn:disabled { opacity: .35; }
+.rv2-sheet .rj-h-pres { display: block; font-size: 12px; color: var(--ink3); }
+.rv2-sheet .rj-aviso { margin: 4px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--amber-soft); color: var(--amber-ink); font-size: 13px; line-height: 1.5; }
+.rv2-sheet .rj-aviso ul { margin: 6px 0; padding-left: 18px; }
+.rv2-sheet .rj-aviso b { color: var(--red-ink); }
+#routes-v2 .rv2-row small.rj-regla { display: block; margin-top: 6px; color: var(--ink3); font-size: 12px; }
 
 /* ── 28-oct · «Cambios» de los tripulantes (admin-cambios.js) y «Enrutar» ─────── */
 #routes-v2 #rv2-cambios { position: relative; }

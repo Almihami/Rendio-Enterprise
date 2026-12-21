@@ -324,7 +324,7 @@
     frescos: null, modo: 'rearmar', modoMano: false, sinApp: {}, todos: [], tripOps: {}, tripPts: {}, errores: {}, yaPasoTrip: {} };
   const V2 = () => W.RendioRutasV2 || null;
   const sheet = () => (V2() && V2()._sheet) || null;
-  const say = (m) => { const v = V2(); if (v && v.toast) v.toast(m); else if (W.toast) W.toast(m); };
+  const say = (m, ms) => { const v = V2(); if (v && v.toast) v.toast(m, false, ms || 0); else if (W.toast) W.toast(m); };
   const diaActual = () => (V2() && typeof V2().diaActual === 'function' ? V2().diaActual() : null) || (typeof rt !== 'undefined' ? rt.day : null);
 
   function abrir() {
@@ -351,6 +351,9 @@
       if (k === 'leer') leerYMostrar();
       else if (k === 'publicar') publicar();
       else if (k === 'hora-ok') guardarHora();   // 0145
+      else if (k === 'sube') moverHora(b, -1);   // 21-dic-2026
+      else if (k === 'baja') moverHora(b, 1);
+      else if (k === 'hora-corregir') limpiarAviso();
       else if (k === 'xl') descargarDelAviso(b.getAttribute('data-dia'));
     });
     sh.addEventListener('change', (e) => {
@@ -365,7 +368,7 @@
     });
     sh.addEventListener('input', (e) => {
       if (e.target && e.target.id === 'rj-ta') { st.texto = e.target.value; try { localStorage.setItem(LS(st.dia), st.texto); } catch (_) { /* */ } }
-      if (e.target && e.target.classList && e.target.classList.contains('rj-h-in')) correrHora(e.target);   // 0145
+      if (e.target && e.target.classList && e.target.classList.contains('rj-h-in')) { correrHora(e.target); limpiarAviso(); }   // 0145
     });
   }
   async function leerYMostrar() {
@@ -1041,18 +1044,63 @@
     if (!S || !v) return;
     const lle = v.type === 'lle';
     const gente = gentePeg(v).filter((g) => g.stopId);
-    st.hora = { id, lle, antes: horaPeg(v) };
+    st.hora = { id, lle, antes: horaPeg(v), orden: gente.map((g) => g.stopId), firma: null };
     const fila = (attrs, txt, valor) => `<label class="rj-h-p"><input type="time" class="rj-h-in" ${attrs} value="${esc(valor)}"><span>${txt}</span></label>`;
+    // 21-dic-2026: lo que cada quien pidió (presentación) junto a su hora, para ver de un vistazo si cabe.
+    const pedido = (rid) => { try { const x = V2() && typeof V2().auxPedido === 'function' ? V2().auxPedido(rid) : null; return x || null; } catch (_) { return null; } };
     const cuerpo = lle
       ? fila(`data-rj-h="start" data-orig="${esc(v.startAt || '')}"`, `Sale a recogerlos · ${esc(gente.map((g) => g.name).join(', ') || '—')}`, hm24(v.startAt))
-      : gente.map((g, i) => fila(`data-rj-h="stop" data-i="${i}" data-stop="${esc(g.stopId)}" data-orig="${esc(g.etaAt || v.startAt || '')}"`, `${esc(g.name)}${g.guest ? ' <em>(sin cuenta)</em>' : ''}`, hm24(g.etaAt || v.startAt))).join('')
+      : '<div class="rj-h-rows">' + gente.map((g, i) => {
+        const a = pedido(g.rid);
+        const pres = a && !g.guest && !a.guest && a.dl && a.type !== 'lle' ? a.dl : '';
+        const nom = String(g.name || 'Tripulante');
+        return '<div class="rj-h-row">'
+          + fila(`data-rj-h="stop" data-i="${i}" data-stop="${esc(g.stopId)}" data-orig="${esc(g.etaAt || v.startAt || '')}" data-nm="${esc(nom.split(' ')[0])}"${pres ? ` data-pres="${esc(pres)}"` : ''}`,
+            `${esc(nom)}${g.guest ? ' <em>(sin cuenta)</em>' : ''}${pres ? `<small class="rj-h-pres">se presenta ${esc(pres)}</small>` : ''}`, hm24(g.etaAt || v.startAt))
+          + `<span class="rj-h-mv"><button type="button" class="rv2-btn rv2-btn--sm" data-rj="sube" aria-label="Subir a ${esc(nom)}: cambia su hora con la de arriba">↑</button>`
+          + `<button type="button" class="rv2-btn rv2-btn--sm" data-rj="baja" aria-label="Bajar a ${esc(nom)}: cambia su hora con la de abajo">↓</button></span></div>`;
+      }).join('') + '</div>'
         + fila(`data-rj-h="dl" data-orig="${esc(v.deadlineAt || '')}"`, '<b>Deben estar</b> en JMC', hm24(v.deadlineAt));
+    const regla = !lle && gente.length > 1
+      ? '<p class="rv2-impact" id="rj-h-orden">El orden de recogida es el de las horas: se recoge primero a quien tiene la hora más temprana. Para cambiar el orden usa ↑ y ↓: la persona cambia su hora con la de al lado.</p>' : '';
     S.open(S.head(`Cambiar hora · ${lle ? 'llegada' : 'salida'} de las ${esc(st.hora.antes)}`, lle
       ? 'La hora en que el carro sale a recogerlos. A cada tripulante le llega su hora nueva y al conductor que la tomó, que la vuelta cambió.'
       : 'Si mueves la primera recogida, las demás y el «Deben estar» se corren igual. A cada tripulante le llega su hora nueva y al conductor que la tomó, que la vuelta cambió.')
-      + `<div class="rv2-sh-body rj-hora">${cuerpo}<p class="rj-warn" id="rj-h-msg" hidden></p></div>`
+      + `<div class="rv2-sh-body rj-hora">${regla}${cuerpo}<div class="rj-aviso" id="rj-h-aviso" hidden></div><p class="rj-warn" id="rj-h-msg" hidden></p></div>`
       + '<div class="rv2-sh-foot"><button class="rv2-btn" data-act="sclose">Cancelar</button><button class="rv2-btn rv2-btn--cta" data-rj="hora-ok">Guardar y avisar</button></div>');
     atar();
+    pintarMv();
+    const p1 = document.querySelector('#rv2-sheet .rj-h-in'); if (p1 && typeof p1.focus === 'function') p1.focus();
+  }
+  // Subir y bajar: la persona cambia su hora con la de la vecina y su fila se mueve con ella.
+  // El orden de recogida es el de las horas (la base lo renumera al guardar).
+  function pintarMv() {
+    const filas = [...document.querySelectorAll('#rv2-sheet .rj-h-row')];
+    filas.forEach((f, i) => {
+      const u = f.querySelector('[data-rj="sube"]'), d = f.querySelector('[data-rj="baja"]');
+      if (u) u.disabled = i === 0;
+      if (d) d.disabled = i === filas.length - 1;
+    });
+    filas.forEach((f, i) => { const x = f.querySelector('.rj-h-in'); if (x) x.setAttribute('data-i', String(i)); });
+  }
+  function moverHora(btn, dir) {
+    const fila = btn.closest('.rj-h-row'); if (!fila) return;
+    const vecina = dir < 0 ? fila.previousElementSibling : fila.nextElementSibling;
+    if (!vecina || !vecina.classList.contains('rj-h-row')) return;
+    const a = fila.querySelector('.rj-h-in'), b = vecina.querySelector('.rj-h-in');
+    const va = a.value, vb = b.value, oa = a.getAttribute('data-orig') || '', ob = b.getAttribute('data-orig') || '';
+    a.value = vb; b.value = va; a.setAttribute('data-orig', ob); b.setAttribute('data-orig', oa);
+    a.setAttribute('data-tocado', '1'); b.setAttribute('data-tocado', '1');
+    if (dir < 0) fila.parentNode.insertBefore(fila, vecina); else fila.parentNode.insertBefore(vecina, fila);
+    pintarMv(); limpiarAviso();
+    const otra = btn.disabled ? fila.querySelector(dir < 0 ? '[data-rj="baja"]' : '[data-rj="sube"]') : btn;
+    if (otra && typeof otra.focus === 'function') otra.focus();
+  }
+  function limpiarAviso() {
+    if (st.hora) st.hora.firma = null;
+    const sh = document.getElementById('rv2-sheet'); if (!sh) return;
+    const av = sh.querySelector('#rj-h-aviso'); if (av) { av.hidden = true; av.innerHTML = ''; }
+    const ok = sh.querySelector('[data-rj="hora-ok"]'); if (ok && !ok.disabled) ok.textContent = 'Guardar y avisar';
   }
   // Mover la primera (o la salida de una llegada) corre lo que no se tocó a mano.
   function correrHora(inp) {
@@ -1067,6 +1115,19 @@
       const o = x.getAttribute('data-orig'); if (!o) return;
       x.value = hm24(new Date(Date.parse(o) + delta).toISOString());
     });
+  }
+  // Quién se presenta antes de que la ruta llegue (deadline, ISO). ins: las horas de las recogidas.
+  function deben(ins, deadline) {
+    const out = [];
+    if (!deadline) return out;
+    ins.forEach((x) => {
+      const pres = x.getAttribute('data-pres'); if (!pres) return;
+      const at = isoCerca(x.value, x.getAttribute('data-orig')), p = at ? isoCerca(pres, at) : null;
+      if (!p) return;
+      const min = Math.round((Date.parse(deadline) - Date.parse(p)) / 60000);
+      if (min > 0) out.push({ nm: x.getAttribute('data-nm') || 'Alguien', pres: bogHM(p), min, pm: Date.parse(p) });
+    });
+    return out.sort((a, b) => a.pm - b.pm);
   }
   async function guardarHora() {
     const sh = document.getElementById('rv2-sheet'); if (!sh || !st.hora || st.ocupado) return;
@@ -1092,6 +1153,24 @@
       }
       args = { stops, deadline };
       nueva = bogHM(stops.slice().sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0].at);
+      // 21-dic-2026 (Lina, 16:50, con la ruta llegando 17:05): antes de guardar, si «Deben estar»
+      // queda después de la presentación de alguien se dice quién y se pide confirmación.
+      // No bloquea: el jefe puede tener una razón que el sistema no conoce.
+      const tardes = deben(de('stop'), deadline);
+      const firma = JSON.stringify([deadline, tardes.map((t) => t.nm + t.pres)]);
+      if (tardes.length && st.hora.firma !== firma) {
+        st.hora.firma = firma;
+        const av = sh.querySelector('#rj-h-aviso');
+        if (av) {
+          av.innerHTML = `<b>La ruta llegaría a JMC a las ${esc(bogHM(deadline))} y alguien se presenta antes:</b><ul>`
+            + tardes.map((t) => `<li>${esc(t.nm)} se presenta ${esc(t.pres)} · la ruta llega ${esc(bogHM(deadline))} (${t.min} min después)</li>`).join('')
+            + '</ul>Puedes corregir las horas o guardar de todos modos.'
+            + ' <button type="button" class="rv2-btn rv2-btn--sm" data-rj="hora-corregir">Corregir</button>';
+          av.hidden = false;
+        }
+        const okb = sh.querySelector('[data-rj="hora-ok"]'); if (okb) okb.textContent = 'Guardar de todos modos';
+        return;
+      }
     }
     decir('');
     st.ocupado = true;
@@ -1100,13 +1179,24 @@
       const r = await Api.adminManualRouteSetTimes(st.hora.id, args);
       const S = sheet(); if (S) S.close();
       const n = (r && r.notified) || 0;
+      // 21-dic-2026: la base (0200) devuelve `tarde` (quién llega después de presentarse) y
+      // `orden`. Contra la función vieja no vienen: todo es opcional y nada falla sin ellos.
+      const tarde = r && Array.isArray(r.tarde) ? r.tarde : [];
+      const horaTxt = (x) => { if (x == null || x === '') return ''; const s = String(x); return /^\d{1,2}:\d{2}$/.test(s) ? s.replace(/^0/, '') : (bogHM(s) || s); };
+      const avisoTarde = tarde.length ? ' · ' + tarde.map((t) => `${t.nombre || 'Alguien'} llega ${Math.abs(Math.round(Number(t.holgura_min) || 0))} min después de su presentación${horaTxt(t.presentacion) ? ' (' + horaTxt(t.presentacion) + ')' : ''}`).join(' · ') : '';
+      // Reordenó (subió o bajó a alguien) pero la base todavía no devuelve el orden: la función vieja.
+      const porHora = st.hora.lle ? [] : ins.filter((x) => x.getAttribute('data-rj-h') === 'stop').map((x, i) => ({ id: x.getAttribute('data-stop'), at: Date.parse(isoCerca(x.value, x.getAttribute('data-orig')) || ''), i }))
+        .sort((p, q) => p.at - q.at || p.i - q.i).map((x) => x.id);
+      const cambioOrden = !st.hora.lle && st.hora.orden && porHora.join() !== st.hora.orden.join();
+      const faltaOrden = cambioOrden && !(r && Array.isArray(r.orden)) ? ' · Ojo: la base todavía no reordena la lista (falta la actualización 0200); las horas sí quedaron.' : '';
       say(r && r.unchanged ? 'No cambió ninguna hora.'
-        : `${st.hora.lle ? 'Llegada' : 'Salida'} de las ${st.hora.antes}${nueva && nueva !== st.hora.antes ? ` ahora a las ${nueva}` : ': horas cambiadas'}${n ? ` · avisamos a ${n} ${n === 1 ? 'tripulante' : 'tripulantes'}` : ''}${r && r.driver_notified ? ' y al conductor' : ''}.`);
+        : `${st.hora.lle ? 'Llegada' : 'Salida'} de las ${st.hora.antes}${nueva && nueva !== st.hora.antes ? ` ahora a las ${nueva}` : ': horas cambiadas'}${n ? ` · avisamos a ${n} ${n === 1 ? 'tripulante' : 'tripulantes'}` : ''}${r && r.driver_notified ? ' y al conductor' : ''}.${avisoTarde}${faltaOrden}`,
+        tarde.length || faltaOrden ? 12000 : 0);
       const dia = diaActual();
       if (dia && V2() && typeof V2().cargarDia === 'function') await V2().cargarDia(dia);
     } catch (e) {
       decir('No se pudo: ' + ((e && e.message) || 'error'));
-      if (ok) { ok.disabled = false; ok.textContent = 'Guardar y avisar'; }
+      if (ok) { ok.disabled = false; ok.textContent = st.hora && st.hora.firma ? 'Guardar de todos modos' : 'Guardar y avisar'; }
     } finally { st.ocupado = false; }
   }
   let atadoDia = false;
