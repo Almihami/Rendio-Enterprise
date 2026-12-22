@@ -482,7 +482,9 @@
      1) título + «Pegar ruta» + «⋯» (Más) · 2) el día y si está publicado · 3) buscar.
      «Publicar» va en la barra fija de abajo (#rv2-publishM). «Optimizar» ya no se
      esconde: está en «Más», como en el computador. Lo que se toca mide 44 px. */
-  #routes-v2 .rv2-title { font-size: 18px; flex: 1; min-width: 0; }
+  /* El título no se encoge: con la fuente de la app (más ancha que la de reserva) el día
+     cabía en el primer renglón a costa de partir «Rutas del día» en tres líneas. */
+  #routes-v2 .rv2-title { font-size: 18px; flex: 1 0 auto; white-space: nowrap; }
   #routes-v2 #rv2-julian, #routes-v2 .rv2-maswrap { order: 1; }
   #routes-v2 .rv2-bar > .rv2-btn { height: 44px; padding: 0 12px; }
   #routes-v2 .rv2-day { order: 2; }
