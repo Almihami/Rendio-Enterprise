@@ -612,6 +612,11 @@
     if (tab === 'routes' && pre && window.RendioWhatsApp && typeof window.RendioWhatsApp.abrir === 'function') {
       setTimeout(() => { try { window.RendioWhatsApp.abrir({ dia: pre, fuente: 'pre' }); } catch (e) { /* */ } }, 0);
     }
+    // «💡 Pasar a X la salida de 7:00» (0201): `#/rutas?reparto=1` abre Asignación con
+    // «Reparto en vivo» desplegado, donde está la propuesta y su botón (admin-reparto.js).
+    if (tab === 'routes' && params.get('reparto') && window.AdminReparto && typeof window.AdminReparto.abrir === 'function') {
+      setTimeout(() => { try { window.AdminReparto.abrir(); } catch (e) { /* */ } }, 0);
+    }
     const xl = params.get('excel');
     if (tab === 'routes' && xl && window.RendioRutaJulian && typeof window.RendioRutaJulian.ofrecer === 'function') {
       setTimeout(() => { try { window.RendioRutaJulian.ofrecer(xl); } catch (e) { /* */ } }, 0);

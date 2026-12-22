@@ -1,0 +1,137 @@
+/* admin-reparto.css — «Reparto en vivo» en Asignación (0201, 22-dic-2026).
+   Vive dentro de #routes-v2 (hereda sus tokens: --panel, --ink, --orange…).
+   Todo va con el prefijo .rp- para no chocar con el tablero (.rv2-). */
+
+#routes-v2 .rp { flex: 0 0 auto; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 14px; line-height: 1.35; }
+#routes-v2 .rp.t-aviso { background: linear-gradient(0deg, var(--panel), #FFF8F3); }
+#routes-v2 .rp.t-riesgo { background: linear-gradient(0deg, var(--panel), #FFF6F5); }
+
+/* ---------- Encabezado: una frase que dice cómo va ---------- */
+#routes-v2 .rp-top { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; }
+#routes-v2 .rp-tit { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 8px; border: 0; background: transparent; border-radius: 10px; text-align: left; }
+#routes-v2 .rp-tit:hover { background: var(--panel2); }
+#routes-v2 .rp-rayo { flex: 0 0 auto; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: var(--green-soft); color: var(--green); }
+#routes-v2 .rp.t-aviso .rp-rayo { background: var(--orange-soft); color: var(--orange-ink); }
+#routes-v2 .rp.t-riesgo .rp-rayo { background: var(--red-soft); color: var(--red-ink); }
+#routes-v2 .rp-rayo svg { width: 16px; height: 16px; }
+#routes-v2 .rp-tit-t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+#routes-v2 .rp-tit-t > b { font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); font-weight: 700; }
+#routes-v2 .rp-frase { font-size: 14.5px; color: var(--ink); }
+#routes-v2 .rp-frase b { font-weight: 700; }
+#routes-v2 .rp-chev { flex: 0 0 auto; width: 20px; height: 20px; color: var(--ink3); transition: transform .18s ease; }
+#routes-v2 .rp-chev svg { width: 20px; height: 20px; }
+#routes-v2 .rp.is-plegado .rp-chev { transform: rotate(-90deg); }
+#routes-v2 .rp-acc { flex: 0 0 auto; display: flex; align-items: center; gap: 2px; }
+#routes-v2 .rp-hora { font-size: 11.5px; color: var(--ink3); margin-right: 4px; white-space: nowrap; }
+#routes-v2 .rp-ic { width: 40px; height: 40px; border: 0; border-radius: 10px; background: transparent; color: var(--ink2); display: grid; place-items: center; }
+#routes-v2 .rp-ic:hover, #routes-v2 .rp-ic.is-on { background: var(--panel2); color: var(--ink); }
+#routes-v2 .rp-ic svg { width: 18px; height: 18px; }
+#routes-v2 .rp-ic.is-gira svg { animation: rp-gira .9s linear infinite; }
+@keyframes rp-gira { to { transform: rotate(360deg); } }
+
+/* ---------- Cuerpo ---------- */
+#routes-v2 .rp-cuerpo { padding: 2px 16px 12px; display: flex; flex-direction: column; gap: 12px; max-height: min(46vh, 440px); overflow-y: auto; overscroll-behavior: contain; }
+#routes-v2 .rp-bloque { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+#routes-v2 .rp-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink3); font-weight: 700; }
+#routes-v2 .rp-vacio, #routes-v2 .rp-error, #routes-v2 .rp-nota, #routes-v2 .rp-aj-nota, #routes-v2 .rp-hist-vacio { font-size: 12.5px; color: var(--ink2); }
+#routes-v2 .rp-error { color: var(--red-ink); }
+
+/* Conductores, en el orden en que llegan a JMC */
+#routes-v2 .rp-conds { list-style: none; margin: 0; padding: 0 0 2px; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: thin; }
+#routes-v2 .rp-cond { flex: 0 0 auto; min-width: 190px; max-width: 280px; display: flex; align-items: center; gap: 9px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+#routes-v2 .rp-cond.is-jmc { border-color: #BFE3D3; background: var(--green-soft); }
+#routes-v2 .rp-cond-n { flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--panel2); color: var(--ink2); font: 700 11.5px var(--mono); }
+#routes-v2 .rp-cond.is-jmc .rp-cond-n { background: var(--green); color: #fff; }
+#routes-v2 .rp-cond-t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+#routes-v2 .rp-cond-t b { font-size: 13.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#routes-v2 .rp-cond-t b i { font: 600 10.5px var(--font); color: var(--amber-ink); background: var(--amber-soft); border-radius: 6px; padding: 1px 5px; margin-left: 4px; text-transform: uppercase; letter-spacing: .04em; }
+#routes-v2 .rp-cond-t small { font-size: 12px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#routes-v2 .rp-cond-h { flex: 0 0 auto; font-size: 12px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+#routes-v2 .rp-cond.is-jmc .rp-cond-h { color: var(--green); }
+
+/* Propuestas: qué cambiar, por qué, y un toque */
+#routes-v2 .rp-prop { border: 1px solid #F3C7AE; background: #FFFBF8; border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+#routes-v2 .rp-prop > header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+#routes-v2 .rp-prop h3 { font-size: 15px; font-weight: 700; }
+#routes-v2 .rp-gana { font-size: 12.5px; font-weight: 700; color: var(--green); background: var(--green-soft); border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
+#routes-v2 .rp-cambios { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+#routes-v2 .rp-cambio { display: flex; gap: 10px; align-items: flex-start; }
+#routes-v2 .rp-cambio-i { flex: 0 0 auto; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--orange-soft); color: var(--h2a); }
+#routes-v2 .rp-cambio-i.t-lle { background: var(--green-soft); color: var(--green); }
+#routes-v2 .rp-cambio-i svg { width: 15px; height: 15px; }
+#routes-v2 .rp-cambio-t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+#routes-v2 .rp-cambio-t > b { font-size: 13.5px; font-weight: 600; }
+#routes-v2 .rp-cambio-q { font-size: 14px; }
+#routes-v2 .rp-cambio-q s { color: var(--ink3); }
+#routes-v2 .rp-cambio-t small { font-size: 12.5px; color: var(--ink2); }
+#routes-v2 .rp-prop > footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#routes-v2 .rp-prop > footer .rp-nota { margin-left: auto; }
+
+#routes-v2 .rp-btn { min-height: 40px; padding: 8px 14px; border: 1px solid var(--line2); border-radius: 10px; background: var(--panel); color: var(--ink); font-weight: 700; font-size: 13.5px; }
+#routes-v2 .rp-btn:hover:not(:disabled) { background: var(--panel2); }
+#routes-v2 .rp-btn--cta { background: var(--orange); border-color: var(--orange); color: #fff; }
+#routes-v2 .rp-btn--cta:hover:not(:disabled) { background: var(--orange-ink); }
+#routes-v2 .rp-btn:disabled { opacity: .55; }
+#routes-v2 .rp-btn--min { min-height: 32px; padding: 4px 10px; font-size: 12.5px; text-transform: none; letter-spacing: 0; }
+
+/* Lo que nadie alcanza a cubrir */
+#routes-v2 .rp-riesgos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+#routes-v2 .rp-riesgo { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid #F1C9C4; background: #FFF8F7; border-radius: 12px; font-size: 13.5px; }
+#routes-v2 .rp-riesgo > span:nth-child(2) { flex: 1 1 auto; min-width: 0; }
+#routes-v2 .rp-riesgo-i { flex: 0 0 auto; color: var(--red-ink); display: grid; place-items: center; }
+#routes-v2 .rp-riesgo-i svg { width: 17px; height: 17px; }
+
+/* Lo que necesita decisión: cómo quedaría y las otras opciones con su costo */
+#routes-v2 .rp-apuros { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+#routes-v2 .rp-apuro { border: 1px solid #F1C9C4; background: #FFF8F7; border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+#routes-v2 .rp-apuro-t { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
+#routes-v2 .rp-apuro-t b { font-weight: 700; }
+#routes-v2 .rp-ops { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+#routes-v2 .rp-op { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 10px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); font-size: 13.5px; }
+#routes-v2 .rp-op.is-cuesta { border-color: #F0DDB5; background: #FFFCF4; }
+#routes-v2 .rp-op > span { flex: 1 1 auto; min-width: 0; }
+#routes-v2 .rp-op .rp-btn { flex: 0 0 auto; }
+#routes-v2 .rp-apuro-b { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Pie: en qué modo está y el rastro */
+#routes-v2 .rp-pie { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+#routes-v2 .rp-modo { font-size: 12px; color: var(--ink2); background: var(--panel2); border-radius: 999px; padding: 3px 10px; }
+#routes-v2 .rp-link { border: 0; background: transparent; padding: 8px 2px; color: var(--orange-ink); font-weight: 700; font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; }
+#routes-v2 .rp-hist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+#routes-v2 .rp-hist li { display: flex; gap: 10px; align-items: baseline; font-size: 13px; padding: 4px 0; border-top: 1px solid var(--line); }
+#routes-v2 .rp-hist li > span:nth-child(2) { flex: 1 1 auto; min-width: 0; }
+#routes-v2 .rp-hist li .mono { font-size: 11.5px; color: var(--ink3); white-space: nowrap; }
+#routes-v2 .rp-hist li small { color: var(--ink3); font-size: 12px; white-space: nowrap; }
+
+/* Ajustes del reparto */
+#routes-v2 .rp-ajustes { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--line); border-radius: 14px; padding: 6px 12px 10px; background: var(--panel2); }
+#routes-v2 .rp-aj { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+#routes-v2 .rp-aj.is-off { opacity: .55; cursor: not-allowed; }
+#routes-v2 .rp-aj input { flex: 0 0 auto; width: 22px; height: 22px; margin-top: 1px; accent-color: var(--orange); }
+#routes-v2 .rp-aj span { display: flex; flex-direction: column; gap: 2px; }
+#routes-v2 .rp-aj b { font-size: 14px; font-weight: 700; }
+#routes-v2 .rp-aj small { font-size: 12.5px; color: var(--ink2); }
+#routes-v2 .rp-aj-nota { padding-top: 8px; }
+
+/* ---------- Celular ---------- */
+@media (max-width: 767px) {
+  #routes-v2 .rp-top { padding: 4px 8px 4px 4px; }
+  #routes-v2 .rp-hora { display: none; }
+  #routes-v2 .rp-ic { width: 44px; height: 44px; }
+  #routes-v2 .rp-frase { font-size: 14px; }
+  #routes-v2 .rp-cuerpo { padding: 2px 12px 12px; max-height: none; overflow: visible; }
+  #routes-v2 .rp-conds { margin: 0 -12px; padding: 0 12px 4px; scroll-snap-type: x proximity; }
+  #routes-v2 .rp-cond { min-width: 72vw; max-width: 82vw; scroll-snap-align: start; }
+  #routes-v2 .rp-prop { padding: 12px; }
+  #routes-v2 .rp-prop > footer .rp-btn { flex: 1 1 0; min-height: 46px; }
+  #routes-v2 .rp-prop > footer .rp-nota { margin-left: 0; width: 100%; }
+  #routes-v2 .rp-btn--min { min-height: 40px; }
+  #routes-v2 .rp-riesgo { align-items: flex-start; }
+  #routes-v2 .rp-op { flex-direction: column; align-items: stretch; }
+  #routes-v2 .rp-op .rp-btn, #routes-v2 .rp-apuro-b .rp-btn { min-height: 44px; }
+  #routes-v2 .rp-apuro-b .rp-btn { flex: 1 1 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #routes-v2 .rp-ic.is-gira svg { animation: none; }
+  #routes-v2 .rp-chev { transition: none; }
+}
