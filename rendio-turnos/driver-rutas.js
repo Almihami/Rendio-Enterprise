@@ -622,6 +622,8 @@
   // lecturas no deja «Mi día» en blanco. Sin `pre` se lee como siempre.
   async function load(profile, pre) {
     RT.profile = profile;
+    // 0201: la foto del reparto («Para tomar») se pide a la vez que lo demás; no lanza nunca.
+    const pRep = (window.DriverReparto && DriverReparto.cargar) ? DriverReparto.cargar() : null;
     let vs = null;
     if (Array.isArray(pre)) vs = pre;
     else { try { if (window.Api && Api.listMyVueltasForDriver && profile && profile.id) vs = await Api.listMyVueltasForDriver(profile.id); } catch (e) { vs = null; } }
@@ -634,6 +636,9 @@
     if (RT.source === 'live' && window.Api && Api.getMyDriverProfileId) {
       try { RT.driverProfileId = await Api.getMyDriverProfileId(profile.id); } catch (e) { RT.driverProfileId = null; }
     }
+    if (pRep) { try { await pRep; } catch (e) { /* sin reparto: «Vueltas para tomar» de siempre */ } }
+    // Las que el reparto no trae (más allá de sus 3 h) siguen saliendo, con su «Tomar» de siempre.
+    if (window.DriverReparto && DriverReparto.ponerLibres) DriverReparto.ponerLibres(RT.libres);
     RT.loaded = true;
     loadFlights();
     flushQueue();
@@ -702,6 +707,9 @@
       // La lista se rehace solo en «Mi día» (sin detalle ni ruta abiertos): a mitad de
       // una vuelta no se le mueve la pantalla al conductor; se rehace al volver.
       if (cambio && RT.stack.length === 0 && !RT.sheet && !RT.busy) { await load(RT.profile); if (RT.open) repaintBase(); }
+      // 0201: «Para tomar» se trae con este mismo latido (sin otro temporizador). Si
+      // «Mi día» se acaba de rehacer, la foto ya vino con él (load).
+      else if (window.DriverReparto && DriverReparto.latido) { try { await DriverReparto.latido(); } catch (e) { /* queda lo que había */ } }
       // El aviso va DESPUÉS de repintar: repintar borraba el globo antes de que se leyera.
       if (aviso && RT.open) { sonar(); toast(aviso[0], aviso[1], 9000); }
       else if (RT.stack.length === 0 && !RT.sheet) { const p = document.querySelector('#driver-ruta-ui .rt-live.vivo'); if (p) p.title = 'Actualizado ' + bogHM(new Date().toISOString()); }
@@ -741,11 +749,17 @@
     RT.vivoPoll = setInterval(vivoTick, 30000);
     const pedida = opts && opts.startAssignment ? RT.vueltas.find((v) => v.assignmentId === opts.startAssignment && !S(v).done) : null;
     if (pedida) start(pedida.id);
+    // 22-dic-2026: «Ver la vuelta» del Inicio abre ESA vuelta (opts.verAssignment). Antes
+    // dejaba en «Mi día» y había que buscarla y volverla a tocar.
+    const aVer = !pedida && opts && opts.verAssignment ? RT.vueltas.find((v) => v.assignmentId === opts.verAssignment) : null;
+    if (aVer) push(S(aVer).done ? 'done' : 'detail', aVer.id);
+    // 0201: «Para tomar · N» del Inicio y los avisos que traen #/ruta bajan a esa sección.
+    if (opts && opts.paraTomar && !pedida && !aVer) irAParaTomar();
     // 0173: la pestaña «Chat» y su globo (opts.vista === 'chat': abre directo en el chat).
     if (window.ChatTurno) {
-      if (!RT.chatOye) RT.chatOye = ChatTurno.alCambiar(() => { if (RT.open) pintarSeg(); });
+      if (!RT.chatOye) RT.chatOye = ChatTurno.alCambiar(() => { if (RT.open) { pintarSeg(); pintarAccesos(); } });
       if (opts && opts.vista === 'chat' && !pedida) irAlChat();
-      else ChatTurno.refrescarResumen().then(() => { if (RT.open) pintarSeg(); }, () => {});
+      else ChatTurno.refrescarResumen().then(() => { if (RT.open) { pintarSeg(); pintarAccesos(); } }, () => {});
     }
   }
   function rtClose() {
@@ -785,12 +799,40 @@
     const m = /^#\/(?:viaje|ruta)\?(?:r|chat)=([0-9a-f-]{36})/i.exec(String(location.hash || ''));
     return m ? m[1] : null;
   }
+  // 22-dic-2026: «Hay una vuelta libre», «X ofrece una vuelta», «X tomó tu vuelta»,
+  // «Cambió la hora de una vuelta»… traen #/ruta a secas (o #/ruta?tomar=1). Era un
+  // enlace muerto: hashRid exige ?r= o chat=. Ahora abre «Mi día» y baja a «Para tomar».
+  function hashRutaSola() {
+    const m = /^#\/ruta(?:\?(.*))?$/i.exec(String(location.hash || ''));
+    return !!m && !/(?:^|&)(?:r|chat)=/i.test(m[1] || '');
+  }
+  // Baja a «Para tomar» (si hay algo que tomar). Con una hoja abierta no se le mueve
+  // nada al conductor; con una pantalla encima, vuelve a «Mi día» (la barra «en curso»
+  // lo devuelve a la ruta con un toque).
+  function irAParaTomar() {
+    if (!RT.open || RT.sheet) return;
+    if (RT.stack.length) popAll();
+    if (RT.vista !== 'mias') setVista('mias');
+    const b = document.getElementById('rt-base');
+    let sec = b && (b.querySelector('.rt-pt-sec') || b.querySelector('.rt-libre'));
+    if (!sec || (sec.classList.contains('rt-pt-sec') && !sec.childElementCount)) return;
+    // La lista de siempre no tiene caja: se baja a su rótulo («Vueltas para tomar»).
+    const antes = sec.previousElementSibling;
+    if (sec.classList.contains('rt-libre') && antes && antes.classList.contains('rx-lbl')) sec = antes;
+    try { if (typeof sec.scrollIntoView === 'function') sec.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) { /* sin scroll suave */ }
+  }
   async function rtDeepLink(profile) {
     // 0173: «💬 Julián · jefe» trae #/chat-turno: Mi día, en la pestaña del chat.
     if (/^#\/chat-turno/i.test(String(location.hash || ''))) {
       if (!profile || profile.role !== 'driver') return false;
       try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* */ }
       if (!RT.open) await rtOpen(profile, { vista: 'chat' }); else irAlChat();
+      return true;
+    }
+    if (hashRutaSola()) {
+      if (!profile || profile.role !== 'driver') return false;
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* */ }
+      if (!RT.open) await rtOpen(profile, { paraTomar: true }); else irAParaTomar();
       return true;
     }
     const rid = hashRid();
@@ -832,6 +874,7 @@
 
   // ── Pila de pantallas (rt-app.jsx: push / pop / popAll / reset / swapExec) ────
   function layerHTML(L) {
+    if (L.id === 'vista') return vistaCapaHTML(L);   // el equipo, los vuelos o el chat encima de la ruta
     const v = vById(L.vid);
     if (!v) return '<div class="rt-scr"></div>';
     if (L.id === 'detail') return detailHTML(v);
@@ -845,8 +888,8 @@
     if (base) base.classList.toggle('behind', els.length > 0);
     els.forEach((el, i) => el.classList.toggle('behind', i < els.length - 1));
   }
-  function push(id, vid) {
-    const L = { id, vid, key: key() };
+  function push(id, vid, extra) {
+    const L = Object.assign({ id, vid, key: key() }, extra || {});
     RT.stack.push(L);
     const box = document.getElementById('rt-layers'); if (!box) return;
     box.insertAdjacentHTML('beforeend', '<div class="rx-layer" data-key="' + L.key + '">' + layerHTML(L) + '</div>');
@@ -857,6 +900,7 @@
     const el = layerEl(L.key); if (!el) return;
     // Repintar la misma capa no repite las entradas (rx-noanim, tramo generado).
     setTimeout(() => { if (el.isConnected) el.classList.add('rx-noanim'); }, 700);
+    if (L.id === 'vista') { vistaCapaMontar(L); return; }
     const v = vById(L.vid);
     if (L.id === 'detail') mapMount(L.key, el.querySelector('.rt-mapcard .rt-lf'), v, 'detail');
     if (L.id === 'exec') { mapMount(L.key, el.querySelector('.rt-map-full .rt-lf'), v, 'exec'); focusCode(el); sueltaPista(el, v); }
@@ -868,12 +912,13 @@
     const el = layerEl(L.key);
     RT.stack.pop();
     mapDrop(L.key);
+    vistaCapaSoltar(L);
     if (el) { el.classList.add('out'); setTimeout(() => el.remove(), 270); }
     syncBehind();
     refreshVisible();
   }
   function popAll() {
-    RT.stack.forEach((L) => mapDrop(L.key));
+    RT.stack.forEach((L) => { mapDrop(L.key); vistaCapaSoltar(L); });
     RT.stack = [];
     const box = document.getElementById('rt-layers'); if (box) box.innerHTML = '';
     syncBehind();
@@ -887,7 +932,7 @@
   function swapExec(id, vid) {
     const keep = [];
     RT.stack.forEach((L) => {
-      if (L.id === 'exec' || (L.id === 'done' && L.vid === vid)) { mapDrop(L.key); const el = layerEl(L.key); if (el) el.remove(); }
+      if (L.id === 'exec' || L.id === 'vista' || (L.id === 'done' && L.vid === vid)) { mapDrop(L.key); vistaCapaSoltar(L); const el = layerEl(L.key); if (el) el.remove(); }
       else keep.push(L);
     });
     RT.stack = keep;
@@ -898,6 +943,7 @@
     repaintBase();
     RT.stack.forEach((L) => {
       const el = layerEl(L.key); if (!el) return;
+      if (L.id === 'vista') { vistaCapaPintar(L); return; }
       const v = vById(L.vid); if (!v) return;
       if (L.id === 'detail') paintDetail(el, v);
       else if (L.id === 'exec') paintExec(el, v, false);
@@ -975,7 +1021,11 @@
   function libresHTML() {
     const list = RT.libres || [];
     if (!list.length) return '';
-    return '<div class="rx-lbl">Vueltas para tomar</div>' + list.map((o, i) => {
+    return '<div class="rx-lbl">Vueltas para tomar</div>' + list.map(libreHTML).join('');
+  }
+  // La tarjeta de UNA vuelta en espera (la usa también «Para tomar» del reparto, 0201,
+  // para las que quedan fuera de su ventana de 3 h: las de más tarde y las de mañana).
+  function libreHTML(o, i) {
       const lle = o.direction === 'airport_to_home';
       const st = o.stops || [];
       const A = lle ? bAterriza(st, o.planned_start_at) : null;   // 17-nov: la llegada se lee por la hora del vuelo
@@ -997,7 +1047,25 @@
       return '<div class="rt-vc rt-libre rx-in' + (o.cruza === true ? ' is-cruza' : '') + '" style="--d:' + i + '"><span class="rt-vc-t"><em>' + (lle ? 'Llegada' : 'Salida') + '</em><b>' + esc(t) + '</b>' + (cuando ? '<em>' + esc(cuando) + '</em>' : '') + '</span>'
         + '<span class="rt-vc-m"><b>' + esc(`${st.length} ${st.length === 1 ? 'persona' : 'personas'} · ${nombres}`) + '</b><span>' + esc(sub) + '</span></span>'
         + accion + '</div>';
-    }).join('');
+  }
+  // 0201 · «Para tomar». Con la foto del reparto la sección la pinta driver-reparto.js
+  // (quién llega primero, tomar la de un compañero); sin foto —la base no tiene 0201, o
+  // no hubo red— devuelve null y queda la lista de siempre, tal cual.
+  //   donde: 'dia' (Mi día) | 'hecha' («¡Vuelta completa!», compacta).
+  function paraTomarHTML(donde) {
+    const R = window.DriverReparto;
+    let h = null;
+    try { h = R && R.seccionHTML ? R.seccionHTML(donde) : null; } catch (e) { h = null; }
+    if (h != null) return h;
+    // En «¡Vuelta completa!» va en su caja (esa pantalla centra todo lo suyo).
+    return donde === 'hecha' ? (libresHTML() ? '<div class="rt-pt-sec compacta">' + libresHTML() + '</div>' : '') : libresHTML();
+  }
+  // Cuántas hay para tomar (para el texto de «No tienes ruta asignada»).
+  function paraTomarN() {
+    const R = window.DriverReparto;
+    let n = null;
+    try { n = R && R.cuenta ? R.cuenta() : null; } catch (e) { n = null; }
+    return n == null ? (RT.libres || []).length : n;
   }
   // ── 0169 · Mis vueltas · Todo el equipo · Vuelos (17-nov-2026) ──────────────
   // Va encima de la tarjeta verde (Harold: «quiero mantener ese estilo verde»).
@@ -1098,12 +1166,17 @@
     // 9-dic: en una salida, la presentación de cada quien (req_at = la hora que pidió).
     const PB = lle ? [] : horasPres(st.map((x) => ({ name: x.name, reqAt: x.req_at, dl: x.req_at ? bogHM(x.req_at) : '' })));
     const pres = !PB.length ? '' : PB.length > 1 ? 'Presentación ' + PB.map((g) => `${g.hm} ${g.n.join(', ')}`).join(' · ') : 'Presentación ' + PB[0].hm;
-    return '<div class="rt-vc rt-eq' + (o.mine ? ' mia' : '') + (bHecha(o) ? ' hecha' : '') + '" style="--tone:' + ((!o.mine && !o.driver && !o.delegated && !bHecha(o)) ? 'var(--r-warn)' : t) + ';--d:' + i + '">'
+    // 0201: con la foto del reparto, lo que se puede hacer con ESTA vuelta: ofrecer la
+    // mía, tomar la de un compañero que no ha arrancado, y si alguien la ofrece. Sin
+    // foto (R = null) la fila queda como siempre: solo lectura.
+    let R = null;
+    try { R = window.DriverReparto && DriverReparto.filaEquipo ? DriverReparto.filaEquipo(o, { curso: bCurso(o), hecha: bHecha(o) }) : null; } catch (e) { R = null; }
+    return '<div class="rt-vc rt-eq' + (o.mine ? ' mia' : '') + (bHecha(o) ? ' hecha' : '') + (R && R.accion ? ' con-acc' : '') + '" style="--tone:' + ((!o.mine && !o.driver && !o.delegated && !bHecha(o)) ? 'var(--r-warn)' : t) + ';--d:' + i + '">'
       + '<span class="rt-vc-t"><em>' + (lle ? 'Llegada' : 'Salida') + '</em><b>' + esc(bHora(o)) + '</b></span>'
       + '<span class="rt-vc-m"><b>' + esc(lle ? (hotel ? hotel.name + ' → Casas' : 'JMC → Casas') : 'Casas → JMC') + '</b><span>' + esc(lista(st.map((x) => first(x.name))) || 'Sin gente') + '</span>'
       + (pres ? '<span class="rt-eq-pres">' + esc(pres) + '</span>' : '')
-      + (estado || vuelos ? '<span class="rt-eq-x">' + estado + vuelos + '</span>' : '') + '</span>'
-      + bQuien(o) + '</div>';
+      + (estado || vuelos || (R && R.marca) ? '<span class="rt-eq-x">' + estado + ((R && R.marca) || '') + vuelos + '</span>' : '') + '</span>'
+      + bQuien(o) + (R && R.accion ? '<span class="rt-eq-acc">' + R.accion + '</span>' : '') + '</div>';
   }
   function boardEstadoHTML() {
     if (RT.boardErr) return '<div class="rx-note">' + ic('AlertTriangle', 15) + esc(RT.boardErr) + '</div>';
@@ -1121,7 +1194,8 @@
       + (hechas.length ? '<button type="button" class="rt-donetg" data-rt="toggle-team-done" aria-expanded="' + open + '"><span>' + esc(`Hechas · ${hechas.length}`) + '</span><em>' + (open ? 'Ocultar' : 'Ver') + ic('ChevronDown', 16, open ? 'transform:rotate(180deg)' : '') + '</em></button>' + (open ? hechas.map(bFila).join('') : '') : '')
       + boardPieHTML();
   }
-  const boardPieHTML = () => (RT.boardAt ? '<p class="rt-board-pie">Actualizado ' + esc(bogHM(new Date(RT.boardAt).toISOString())) + ' · se actualiza solo. Solo lectura.</p>' : '');
+  // «Solo lectura» mientras no haya reparto en vivo (0201): con él, las filas traen acciones.
+  const boardPieHTML = () => (RT.boardAt ? '<p class="rt-board-pie">Actualizado ' + esc(bogHM(new Date(RT.boardAt).toISOString())) + ' · se actualiza solo.' + (window.DriverReparto && DriverReparto.hay && DriverReparto.hay() ? '' : ' Solo lectura.') + '</p>' : '');
   // Todos los vuelos de las llegadas del día, uno por vuelo (aunque vengan en vueltas distintas).
   function boardVuelos() {
     const m = new Map();
@@ -1183,7 +1257,10 @@
     } catch (e) {
       if (!silencio || !RT.board) RT.boardErr = 'No se pudo cargar el día del equipo: ' + ((e && e.message) || 'revisa la señal') + '.';
     }
-    if (RT.open && deTablero(RT.vista)) { repaintBase(); if (RT.fl) flightPaint(); }
+    if (!RT.open) return;
+    if (deTablero(RT.vista)) repaintBase();
+    const C = capaVista(); if (C && deTablero(C.k)) vistaCapaPintar(C);   // abierto encima de la ruta
+    if (tableroALaVista() && RT.fl) flightPaint();
   }
   const deTablero = (k) => k === 'equipo' || k === 'vuelos';
   function setVista(k) {
@@ -1194,7 +1271,72 @@
     if (RT.boardPoll) { clearInterval(RT.boardPoll); RT.boardPoll = null; }
     if (era === 'chat' && window.ChatTurno) ChatTurno.desmontar();
     repaintBase();
-    if (deTablero(k)) { loadBoard(false); RT.boardPoll = setInterval(() => { if (RT.open && deTablero(RT.vista) && !document.hidden) loadBoard(true); }, 45000); }
+    if (deTablero(k)) { loadBoard(false); RT.boardPoll = setInterval(() => { if (RT.open && tableroALaVista() && !document.hidden) loadBoard(true); }, 45000); }
+  }
+
+  // ── 22-dic-2026 · El chat, el equipo y los vuelos a UN toque desde la ruta ───
+  // Harold: «si voy terminando una vuelta tengo que salirme, devolverme como 3
+  // clics». Desde la Ejecución eran 2–3 toques (volver a «Mi día» → la pestaña).
+  // Ahora la pantalla se abre ENCIMA de la ruta (una capa más de la pila) y al
+  // cerrarla se vuelve a la ruta, no al inicio. Es la misma lista de «Mi día»
+  // (equipoHTML / vuelosHTML / ChatTurno): no hay una segunda versión que mantener.
+  const VISTA_T = { chat: 'Chat del turno', equipo: 'Todo el equipo', vuelos: 'Vuelos' };
+  const capaVista = () => { const L = RT.stack[RT.stack.length - 1]; return L && L.id === 'vista' ? L : null; };
+  const tableroALaVista = () => deTablero(RT.vista) || !!(capaVista() && deTablero(capaVista().k));
+  // Los accesos de la Ejecución. Cada uno sale solo si la base lo tiene (como las pestañas).
+  function accesosHTML(v) {
+    const tablero = !!(window.Api && typeof Api.driverDayBoard === 'function'), chat = chatOn();
+    if (!tablero && !chat) return '';
+    const sin = chat ? (ChatTurno.resumen().n || 0) : 0;
+    const uno = (k, icono, t, extra) => '<button type="button" class="rt-x-ac" data-rt="xvista" data-k="' + k + '" data-v="' + esc(v.id) + '" aria-label="' + esc(VISTA_T[k]) + '">'
+      + ic(icono, 15) + '<span>' + t + '</span>' + (extra || '') + '</button>';
+    return (chat ? uno('chat', 'MessageCircle', 'Chat', sin ? '<i class="ct-n" aria-label="' + sin + ' sin leer">' + (sin > 9 ? '9+' : sin) + '</i>' : '') : '')
+      + (tablero ? uno('equipo', 'Users', 'Equipo') + uno('vuelos', 'Plane', 'Vuelos') : '');
+  }
+  // Solo la fila de accesos (cambió el globo del chat, o el chat quedó disponible).
+  function pintarAccesos() {
+    RT.stack.forEach((L) => {
+      if (L.id !== 'exec') return;
+      const el = layerEl(L.key), v = vById(L.vid), box = el && el.querySelector('.rt-x-acc');
+      if (!box || !v) return;
+      const h = accesosHTML(v);
+      if (box._h !== h) { box.innerHTML = h; box._h = h; }
+    });
+  }
+  function vistaCapaHTML(L) {
+    const k = L.k;
+    return '<div class="rt-scr rt-vcapa" data-vista="' + esc(k) + '">'
+      + '<div class="rt-head"><button type="button" class="rx-ib" data-rt="pop" aria-label="Volver a la ruta">' + ic('ChevronLeft', 22) + '</button>'
+      + '<div class="rt-head-c"><span>Mi día</span><b>' + esc(VISTA_T[k] || '') + '</b></div><span class="rt-vcapa-esp"></span></div>'
+      + '<div class="rt-body">' + (k === 'chat' ? '<div id="rt-chatturno"></div>' : k === 'equipo' ? equipoHTML() : vuelosHTML()) + '</div>'
+      + nowbarHTML()
+      + '</div>';
+  }
+  function vistaCapaAbrir(k, vid) {
+    if (!VISTA_T[k] || capaVista() || RT.sheet) return;
+    if (k === 'chat' ? !chatOn() : !(window.Api && typeof Api.driverDayBoard === 'function')) return;
+    // Un solo chat montado: si «Mi día» (debajo) estaba en su pestaña, vuelve a «Mis vueltas».
+    if (k === 'chat' && RT.vista === 'chat') { RT.vista = 'mias'; if (window.ChatTurno) ChatTurno.desmontar(); repaintBase(); }
+    push('vista', vid, { k });
+  }
+  function vistaCapaMontar(L) {
+    if (L.k === 'chat') { chatTurnoMontar(); return; }
+    loadBoard(false);
+    if (!RT.boardPoll) RT.boardPoll = setInterval(() => { if (RT.open && tableroALaVista() && !document.hidden) loadBoard(true); }, 45000);
+  }
+  // Al quitar la capa: el chat se desmonta y el tablero deja de pedirse si «Mi día» no lo muestra.
+  function vistaCapaSoltar(L) {
+    if (!L || L.id !== 'vista') return;
+    if (L.k === 'chat') { if (window.ChatTurno) ChatTurno.desmontar(); return; }
+    if (!deTablero(RT.vista) && RT.boardPoll) { clearInterval(RT.boardPoll); RT.boardPoll = null; }
+  }
+  // Repinta la lista sin mover el scroll. El chat no se repinta (se perdería lo escrito).
+  function vistaCapaPintar(L) {
+    const el = layerEl(L.key), scr = el && el.querySelector('.rt-scr'); if (!scr) return;
+    if (L.k !== 'chat') { const b = scr.querySelector('.rt-body'); if (b) { b.innerHTML = L.k === 'equipo' ? equipoHTML() : vuelosHTML(); b.classList.add('rx-noanim'); } }
+    const tmp = document.createElement('div'); tmp.innerHTML = nowbarHTML();
+    const a = scr.querySelector('.rt-nowbar'), n = tmp.firstChild;
+    if (a && n) a.replaceWith(n); else if (a) a.remove(); else if (n) scr.appendChild(n);
   }
   // Tocar un vuelo de la lista o de una fila del equipo: el mismo «Ver avión».
   function boardFlightOpen(code, day) {
@@ -1203,22 +1345,30 @@
     if (mia) return flightOpen(mia.id, code);
     flightOpen(null, code, { code, day, quienes: g.quienes.slice(), reqAt: g.ref, recoge: g.ras.map((r) => `${r.hora} · ${r.quien}`).join(' · ') });
   }
-  function liveHTML(on) {
-    return (RT.source === 'live' || RT.loaded ? '<span class="rt-live vivo" title="Esta pantalla se actualiza sola"><i></i>En vivo</span>' : '')
-      + '<span class="rt-live ' + (on ? '' : 'off') + '"><i></i>' + (on ? 'Compartiendo ubicación' : 'Ubicación off') + '</span>';
+  // 22-dic-2026: UNA sola píldora. Eran dos («En vivo» + «Ubicación off») y, al cambiar
+  // el GPS, liveBadges() les escribía lo mismo a las dos: se veía repetida. Ahora «En
+  // vivo» (la pantalla se actualiza sola) dice además cómo va la ubicación, y solo
+  // cuando importa: con una vuelta en curso. Sin vuelta en curso no hay nada que
+  // compartir (el GPS solo sale con la ruta andando): «Ubicación off» ahí confundía.
+  function liveTxt() {
+    const v = active();
+    return '<i></i>En vivo' + (v ? (RT.sharing ? ' · compartiendo ubicación' : ' · sin GPS') : '');
+  }
+  function liveHTML() {
+    return '<span class="rt-live vivo' + (active() && !RT.sharing ? ' sin' : '') + '" title="Esta pantalla se actualiza sola">' + liveTxt() + '</span>';
   }
   const esNueva = (v) => !!(RT.nuevas[v.assignmentId] && RT.nuevas[v.assignmentId] > Date.now() && !S(v).started);
   function dayHTML() {
     const list = RT.vueltas;
-    const head = '<div class="rt-head"><button type="button" class="rx-ib" data-rt="close" aria-label="Volver">' + ic('ChevronLeft', 22) + '</button><span style="flex:1"></span>' + liveHTML(RT.sharing && !!active()) + '</div>';
+    const head = '<div class="rt-head"><button type="button" class="rx-ib" data-rt="close" aria-label="Volver">' + ic('ChevronLeft', 22) + '</button><span style="flex:1"></span>' + liveHTML() + '</div>';
     if (!list.length) {
       return '<div class="rt-scr">' + head + '<div class="rt-body">'
         + '<div class="rt-title"><span>Rutas · ' + esc(fmtDay(null)) + '</span><h1>Mi día</h1><p>Sin vueltas asignadas</p></div>'
         + vistaHTML()
-        + (RT.vista !== 'mias' ? otraVistaHTML() : '<div class="rt-alldone rx-in"><span class="rt-empty-ic">' + ic('Route', 30) + '</span><b>No tienes ruta asignada</b><span>' + ((RT.libres || []).length
+        + (RT.vista !== 'mias' ? otraVistaHTML() : '<div class="rt-alldone rx-in"><span class="rt-empty-ic">' + ic('Route', 30) + '</span><b>No tienes ruta asignada</b><span>' + (paraTomarN()
           ? 'Toma una de las vueltas de abajo: es tuya y los tripulantes saben que los recoges.'
           : 'Cuando coordinación publique el plan con tu nombre, o haya vueltas para tomar, aparecen aquí y te llega una notificación.') + '</span></div>'
-        + libresHTML())
+        + paraTomarHTML('dia'))
         + '</div></div>';
     }
     // 0137: la que pasó su hora sin que nadie la iniciara no se queda de «siguiente»
@@ -1239,7 +1389,7 @@
           ? '<div class="rt-alldone rx-in">' + check(64) + '<b>No te quedan vueltas por delante</b><span>' + esc(`${pasadas.length === 1 ? 'Una pasó' : pasadas.length + ' pasaron'} sin marcar: ábrela${pasadas.length === 1 ? '' : 's'} abajo y marca cómo salió${pasadas.length === 1 ? '' : 'ron'}.`) + '</span></div>'
           : '<div class="rt-alldone rx-in">' + check(64) + '<b>Terminaste tus rutas de hoy</b><span>' + esc(`Las ${list.length} ${list.length === 1 ? 'vuelta quedó entregada' : 'vueltas quedaron entregadas'}.`) + '</span></div>')
       + (later.length ? '<div class="rx-lbl">Más tarde</div>' + later.map((v, i) => vcardHTML(v, i)).join('') : '')
-      + libresHTML()
+      + paraTomarHTML('dia')
       + pasadasHTML(pasadas)
       + completadasHTML(done)
       + '</div>' + nowbarHTML() + '</div>';
@@ -1378,7 +1528,13 @@
   function doneHTML(v) {
     const s = S(v), t = tone(v), c = crew(v);
     const ok = c.filter((l) => RT_ON.includes(s.res[l.rid])), no = c.filter((l) => RT_NO.includes(s.res[l.rid]));
-    const next = RT.vueltas.find((x) => x.id !== v.id && !S(x).done), nt = next && tone(next);
+    // 22-dic-2026: la siguiente es la que TOCA (como en «Mi día», 0137): la primera sin
+    // hacer que no se venció. Si solo quedan vencidas sin marcar, esa (para marcarla).
+    const faltan = RT.vueltas.filter((x) => x.id !== v.id && !S(x).done);
+    const next = faltan.find((x) => !pasada(x)) || faltan[0], nt = next && tone(next);
+    // «Iniciar la siguiente» de UN toque. Antes eran tres: «Ver la vuelta» → el detalle
+    // → «Iniciar ruta». Una vencida no se inicia de un toque: se abre y se marca.
+    const deUna = !!next && !pasada(next);
     const mins = s.startedAt && s.finishedAt ? Math.max(1, Math.round((s.finishedAt - s.startedAt) / 60000)) : minsOf(v);
     return '<div class="rt-scr" style="--tone:' + t.c + '">'
       + (!next ? confetti() : '')
@@ -1392,9 +1548,14 @@
         + '<span class="rt-vc-t"><em>' + esc(`${next.n} · ${nt.l}`) + '</em><b>' + esc(horaV(next)) + '</b></span>'
         + '<span class="rt-vc-m"><b>' + esc(llegadaDe(next) ? (llegadaDe(next).varias ? `Aterrizan ${lleQuienes(llegadaDe(next))}` : `${llegadaDe(next).rot} ${llegadaDe(next).hm}`) : `Sale a las ${next.start}`) + '</b><span>' + esc(`${next.from} → ${next.to} · ${crew(next).length} auxiliares`) + '</span></span>'
         + ic('ChevronRight', 18) + '</button>' : '')
+      // 0201: lo que hay para tomar, aquí mismo (antes había que volver a «Mi día» y bajar).
+      + paraTomarHTML('hecha')
       + '</div>'
       + '<div class="rx-foot">' + (next
-        ? btn(`Ver la vuelta ${next.n}`, { cls: 'tone', style: '--tone:' + nt.c, attrs: { 'data-rt': 'nextv', 'data-v': next.id } }) + btn('Volver a Mi día', { kind: 'ghost', attrs: { 'data-rt': 'popall' } })
+        ? (deUna
+          ? btn(S(next).started ? `Seguir con la ${next.n}` : `Iniciar la siguiente · ${horaV(next)}`, { cls: 'tone', icon: 'Nav', style: '--tone:' + nt.c, attrs: { 'data-rt': 'nextgo', 'data-v': next.id } })
+            + '<div class="rt-done-2">' + btn(`Ver la vuelta ${next.n}`, { kind: 'ghost', attrs: { 'data-rt': 'nextv', 'data-v': next.id } }) + btn('Volver a Mi día', { kind: 'ghost', attrs: { 'data-rt': 'popall' } }) + '</div>'
+          : btn(`Ver la vuelta ${next.n}`, { cls: 'tone', style: '--tone:' + nt.c, attrs: { 'data-rt': 'nextv', 'data-v': next.id } }) + btn('Volver a Mi día', { kind: 'ghost', attrs: { 'data-rt': 'popall' } }))
         : '<p class="rt-last">Terminaste tus rutas de hoy.</p>' + btn('Volver a Mi día', { attrs: { 'data-rt': 'popall' } }))
       + '</div></div>';
   }
@@ -1658,6 +1819,8 @@
       + '<button type="button" class="rt-sos" data-rt="sos" data-v="' + esc(v.id) + '">SOS</button></div>'
       + '<div class="rt-x-tools"><button type="button" class="rx-ib glass" data-rt="bigmap" data-v="' + esc(v.id) + '" aria-label="Mapa grande">' + ic('Expand', 18) + '</button>'
       + '<button type="button" class="rx-ib glass rt-recenter" data-rt="recenter" aria-label="Centrarme" hidden>' + ic('Nav', 18) + '</button></div>'
+      // 22-dic-2026: el chat del turno, el equipo y los vuelos a un toque (ver accesosHTML).
+      + '<div class="rt-x-acc">' + accesosHTML(v) + '</div>'
       + '<div class="rt-xs" data-xs="' + s.idx + '-' + s.phase + '">' + xsHTML(v) + '</div>'
       + '</div>';
   }
@@ -1667,6 +1830,7 @@
     const s = S(v);
     if (!s.started || s.done) return;
     const pill = el.querySelector('.rt-x-pill'); if (pill) pill.innerHTML = pillHTML(v);
+    const acc = el.querySelector('.rt-x-acc'); if (acc) { const h = accesosHTML(v); if (acc._h !== h) { acc.innerHTML = h; acc._h = h; } }
     const xs = el.querySelector('.rt-xs'); if (!xs) return;
     const k = s.idx + '-' + s.phase;
     const changed = xs.dataset.xs !== k;
@@ -1988,6 +2152,14 @@
     if (kind === 'big') mapDrop('big');
     if (kind === 'flight') flightGone();
     if (kind === 'report') RT.report = null;
+  }
+  // Una pregunta de sí o no, en una hoja de la app (nunca el «confirm» del navegador).
+  //   o = { icono, titulo, texto, si, attrs (del botón que confirma), no }
+  function preguntar(kind, o) {
+    return openSheet(kind, '<div class="rx-sh rt-preg"><div class="rx-sh-ic rt-ic warn">' + ic(o.icono || 'AlertTriangle', 26) + '</div>'
+      + '<h3>' + esc(o.titulo) + '</h3><p>' + esc(o.texto) + '</p>'
+      + btn(o.si || 'Sí', { cls: 'dark', attrs: o.attrs })
+      + btn(o.no || 'Ahora no', { kind: 'ghost', attrs: { 'data-rt': 'sheet-close' } }) + '</div>');
   }
   function openGpsConfirm(v, st, km) {
     const n = crew(v).length, apt = st.k === 'apt', f = first(st.name);
@@ -2625,9 +2797,8 @@
   }
   function liveBadges() {
     uiqa('.rt-live').forEach((b) => {
-      const on = RT.sharing && !!active();
-      b.classList.toggle('off', !on);
-      b.innerHTML = '<i></i>' + (on ? 'Compartiendo ubicación' : 'Ubicación off');
+      b.classList.toggle('sin', !!active() && !RT.sharing);
+      b.innerHTML = liveTxt();
     });
     uiqa('.rt-x-live').forEach((b) => {
       b.classList.toggle('off', !RT.sharing);
@@ -2729,10 +2900,17 @@
     await load(RT.profile);
     repaintBase();
   }
-  async function dropPax(vid, stopId) {
+  async function dropPax(vid, stopId, ya) {
     const v = vById(vid); if (!armaLlegada(v) || !stopId) return;
     const leg = v.legs.find((l) => l.stopId === stopId); const n = leg ? first(leg.name) : 'esta persona';
-    if (typeof window.confirm === 'function' && !window.confirm(`¿Soltar a ${n}? Queda en «Vueltas para tomar» y le avisamos a Coordinación.`)) return;
+    // 22-dic-2026: pregunta en una hoja de la app (antes, el «confirm» del navegador:
+    // en la app instalada salía con el nombre del sitio y sin el estilo de la app).
+    if (!ya) {
+      preguntar('soltar-pax', { icono: 'User', titulo: `¿Soltar a ${n}?`, texto: 'Queda en «Vueltas para tomar» y le avisamos a Coordinación.',
+        si: 'Sí, soltar', attrs: { 'data-rt': 'droppax-si', 'data-v': vid, 'data-stop': stopId } });
+      return;
+    }
+    closeSheet();
     try {
       const res = await Api.driverLlegadaSoltar(v.assignmentId, stopId);
       // 0172: a la siguiente recogida (con quién y a qué hora) o a su vuelta; sin 0172, como antes.
@@ -2908,10 +3086,15 @@
   }
 
   // ── 0125: tomar y soltar una vuelta de la ruta de Julián ──────────────────────
-  async function takeRoute(id, b) {
+  async function takeRoute(id, b, ya) {
     if (!id || !window.Api || !Api.driverTakeRoute) return;
-    if (b && b.dataset.cruza === '1' && typeof window.confirm === 'function'
-        && !window.confirm('Se te cruza con otra vuelta tuya. ¿La tomas igual? Le avisamos a Coordinación para que decida.')) return;
+    // Se cruza con otra suya (0151): pregunta antes, en una hoja de la app (22-dic-2026).
+    if (b && b.dataset.cruza === '1' && !ya) {
+      preguntar('tomar-cruza', { icono: 'AlertTriangle', titulo: 'Se te cruza con otra vuelta tuya', texto: '¿La tomas igual? Le avisamos a Coordinación para que decida.',
+        si: 'Sí, tomarla', attrs: { 'data-rt': 'take-si', 'data-id': id } });
+      return;
+    }
+    if (ya) closeSheet();
     if (b) b.disabled = true;
     try {
       const r = await Api.driverTakeRoute(id);
@@ -2920,12 +3103,17 @@
     } catch (e) {
       toast((e && e.message) || 'No se pudo tomar la vuelta', 'AlertTriangle');
     }
-    await load(RT.profile);
-    repaintBase();
+    // Con una pantalla encima («¡Vuelta completa!») se recarga sin sacarlo de ahí.
+    await recargar();
   }
-  async function releaseRoute(vid) {
+  async function releaseRoute(vid, ya) {
     const v = vById(vid); if (!v || !v.assignmentId || !window.Api || !Api.driverReleaseRoute) return;
-    if (typeof window.confirm === 'function' && !window.confirm('¿Soltar esta vuelta? Queda disponible para otro conductor y les avisamos a los jefes.')) return;
+    if (!ya) {
+      preguntar('soltar-vuelta', { icono: 'AlertTriangle', titulo: '¿Soltar esta vuelta?', texto: 'Queda disponible para otro conductor y les avisamos a los jefes.',
+        si: 'Sí, soltarla', attrs: { 'data-rt': 'release-si', 'data-v': vid } });
+      return;
+    }
+    closeSheet();
     try {
       await Api.driverReleaseRoute(v.assignmentId);
       toast('Soltaste la vuelta: quedó disponible para otro conductor.', 'Check');
@@ -2937,6 +3125,71 @@
     await load(RT.profile);
     repaintBase();
   }
+
+  // Vuelve a traer el día SIN sacar al conductor de donde está (tomó u ofreció una
+  // vuelta desde «¡Vuelta completa!», desde el equipo abierto encima de la ruta…).
+  //   · Primero se leen las vueltas: si esa lectura falla (sin señal) NO se toca «Mi
+  //     día» —load() lo dejaría en blanco—; solo se renueva el reparto, si se puede.
+  //   · La vuelta que va andando conserva su avance tal como está en este teléfono
+  //     (al releer, la base puede ir un paso atrás: ver soltarEnJMC).
+  //   · Las vueltas se numeran por orden (V1, V2…): al entrar una nueva, las pantallas
+  //     abiertas se vuelven a amarrar a la suya por su id real.
+  const firmaLegs = (v) => (v.legs || []).map((l) => l.rid || l.stopId || l.k || '').join('|');
+  async function recargar() {
+    for (let i = 0; RT.busy && i < 40; i++) await new Promise((r) => setTimeout(r, 150));
+    const antes = RT.stack.map((L) => { const v = L.vid ? vById(L.vid) : null; return v ? v.assignmentId : null; });
+    const vivos = RT.vueltas.filter((v) => S(v) && S(v).started && !S(v).done && v.assignmentId).map((v) => ({ aid: v.assignmentId, s: S(v), f: firmaLegs(v) }));
+    let pre;   // sin la función de lectura (no pasa en la app), load() lee como siempre
+    if (window.Api && Api.listMyVueltasForDriver && RT.profile && RT.profile.id) {
+      try { pre = await Api.listMyVueltasForDriver(RT.profile.id); } catch (e) { pre = null; }
+      if (!Array.isArray(pre)) {
+        if (window.DriverReparto && DriverReparto.refrescar) { try { await DriverReparto.refrescar(); } catch (e) { /* queda lo que había */ } }
+        return;
+      }
+    }
+    await load(RT.profile, pre);
+    vivos.forEach((o) => {
+      const nv = RT.vueltas.find((x) => x.assignmentId === o.aid);
+      if (nv && !nv.done && firmaLegs(nv) === o.f) nv._s = o.s;
+    });
+    if (!RT.open) return;
+    if (!RT.stack.length) { repaintBase(); return; }
+    let cambio = false, falta = false;
+    RT.stack.forEach((L, i) => {
+      if (!antes[i]) return;
+      const nv = RT.vueltas.find((x) => x.assignmentId === antes[i]);
+      if (!nv) { falta = true; return; }
+      if (nv.id !== L.vid) { L.vid = nv.id; cambio = true; }
+    });
+    // Una vuelta de las abiertas ya no es suya: a «Mi día».
+    if (falta) { popAll(); return; }
+    if (!cambio) { refreshVisible(); return; }
+    // Cambió la numeración: las pantallas se rehacen con su número nuevo.
+    const pila = RT.stack.slice();
+    popAll();
+    pila.forEach((L) => push(L.id, L.vid, L.id === 'vista' ? { k: L.k } : null));
+  }
+  // Lo que driver-reparto.js necesita de esta pantalla (piezas de dibujo, hojas, el
+  // globo y el estado de «Mi día»). La lógica del reparto vive allá; aquí, los ganchos.
+  window.DriverRutas.kit = {
+    esc, ic, btn, chip, first, bogHM, openSheet, closeSheet, toast, recargar, libreHTML,
+    abierta: () => !!RT.open,
+    // Qué se está viendo: 'dia' | 'equipo' | 'hecha' | '' (algo donde el reparto no sale).
+    aLaVista() {
+      const L = RT.stack[RT.stack.length - 1];
+      if (!L) return RT.vista === 'mias' ? 'dia' : RT.vista === 'equipo' ? 'equipo' : '';
+      return L.id === 'done' ? 'hecha' : (L.id === 'vista' && L.k === 'equipo') ? 'equipo' : '';
+    },
+    // Se rehace lo que se ve (la foto pasó a existir o dejó de existir).
+    repintar: () => { if (RT.open) refreshVisible(); },
+    pintarEquipo() {
+      if (!RT.open) return;
+      if (RT.vista === 'equipo') repaintBase();
+      const C = capaVista(); if (C && C.k === 'equipo') vistaCapaPintar(C);
+    },
+    // El día del equipo se vuelve a pedir ya (alguien tomó una vuelta): no espera sus 45 s.
+    tablero: () => { if (RT.open && tableroALaVista()) loadBoard(true); },
+  };
 
   // Al volver a la app: lo que con la app atrás dejó de consultarse se trae de una
   // (las vueltas, los sin leer, el chat de la parada si está abierto y, si ya les
@@ -2966,8 +3219,18 @@
       if (a === 'popall') { popAll(); return; }
       if (a === 'detail') { push('detail', vid); return; }
       if (a === 'done') { push('done', vid); return; }
-      if (a === 'exec') { const v = vById(vid); if (v && S(v).started && !S(v).done) swapExec('exec', vid); return; }
+      if (a === 'exec') {
+        const v = vById(vid); if (!v || !S(v).started || S(v).done) return;
+        // Desde el equipo/los vuelos/el chat abiertos ENCIMA de esa ruta: es volver a ella.
+        const bajo = capaVista() ? RT.stack[RT.stack.length - 2] : null;
+        if (bajo && bajo.id === 'exec' && bajo.vid === vid) pop(); else swapExec('exec', vid);
+        return;
+      }
       if (a === 'nextv') { reset([{ id: 'detail', vid }]); return; }
+      if (a === 'nextgo') { popAll(); start(vid); return; }                  // «Iniciar la siguiente», de un toque
+      if (a === 'xvista') { vistaCapaAbrir(el.dataset.k, vid); return; }      // chat/equipo/vuelos desde la ruta
+      // 0201 · reparto en vivo: tomar, ofrecer (driver-reparto.js).
+      if (a.slice(0, 3) === 'pt-') { if (window.DriverReparto && DriverReparto.clic) DriverReparto.clic(a, el); return; }
       if (a === 'start') { start(vid); return; }
       if (a === 'cerrar-yes') { cerrarYes(vid, el.dataset.next); return; }
       if (a === 'cerrar-ir') { closeSheet(); start(vid); return; }
@@ -3018,12 +3281,15 @@
       if (a === 'recenter') { const L0 = RT.stack[RT.stack.length - 1]; const h = L0 && RT.maps[L0.key]; if (h) { h.follow = true; mapFit(h); } el.hidden = true; return; }
       if (a === 'sheet-close') { closeSheet(); return; }
       if (a === 'take') { takeRoute(el.dataset.id, el); return; }
+      if (a === 'take-si') { takeRoute(el.dataset.id, null, true); return; }
       if (a === 'addpax') { openAddPax(vid); return; }                       // 0151
       if (a === 'addpax-pick') { addPax(vid, el.dataset.rid, el); return; }  // 0151
       if (a === 'droppax') { dropPax(vid, el.dataset.stop); return; }       // 0151
+      if (a === 'droppax-si') { dropPax(vid, el.dataset.stop, true); return; }
       if (a === 'suelta-undo') { sueltaDeshacer(); return; }                 // deslizar para soltar
       if (a === 'suelta-sr') { const cr = el.closest('.rt-cr.sw'); if (cr) sueltaIniciar(cr.dataset.aid, cr.dataset.row); return; }
       if (a === 'release') { releaseRoute(vid); return; }
+      if (a === 'release-si') { releaseRoute(vid, true); return; }
     });
   }
 })();

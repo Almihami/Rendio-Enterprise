@@ -57,9 +57,32 @@
     if (window.ChatTurno && ChatTurno.filaInicio) {
       ChatTurno.filaInicio(document.getElementById('driver-home-chat'), () => { if (window.DriverRutas) DriverRutas.open(state.profile, { vista: 'chat' }); });
     }
+    // 0201: «Para tomar · N» (solo con el reparto en vivo y si hay algo que tomar).
+    driverHomeParaTomar();
     // El aviso del chat (#/chat-turno) abre Mi día en el chat, tenga o no vueltas hoy.
-    if (/^#\/chat-turno/i.test(String(location.hash || '')) && window.DriverRutas && DriverRutas.deepLink) DriverRutas.deepLink(state.profile);
+    // 22-dic-2026: lo mismo los avisos que traen #/ruta a secas («hay una vuelta libre»,
+    // «X ofrece una vuelta»…): antes, sin vueltas hoy, ese enlace no abría nada.
+    const hsh = String(location.hash || '');
+    const rutaSola = /^#\/ruta(?:\?|$)/i.test(hsh) && !/[?&](?:r|chat)=/i.test(hsh);
+    if ((/^#\/chat-turno/i.test(hsh) || rutaSola) && window.DriverRutas && DriverRutas.deepLink) DriverRutas.deepLink(state.profile);
     await renderDriverHomeRuta();
+  }
+
+  // 0201 · «Para tomar · N» en Inicio: cuántas vueltas hay para tomar (las mismas de
+  // «Mi día»). La pinta driver-reparto.js y solo con la foto del reparto: sin ella, o
+  // con 0, no sale nada. Un toque abre «Mi día» en esa sección. La caja se crea aquí
+  // (antes de «Tu día») para no tocar index.html.
+  function driverHomeParaTomar() {
+    if (!(window.DriverReparto && DriverReparto.filaInicio)) return;
+    const ruta = document.getElementById('driver-home-ruta');
+    if (!ruta || !ruta.parentNode) return;
+    let box = document.getElementById('driver-home-ptomar');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'driver-home-ptomar';
+      ruta.parentNode.insertBefore(box, ruta);
+    }
+    Promise.resolve(DriverReparto.filaInicio(box, () => { if (window.DriverRutas) DriverRutas.open(state.profile, { paraTomar: true }); })).catch(() => {});
   }
 
   // "Próxima semana": solo aparece si de verdad quedan jornadas sin marcar.
@@ -111,6 +134,7 @@
     const box = $('#driver-home-ruta');
     if (!box) return;
     if (!callado) box.innerHTML = '';
+    if (callado) driverHomeParaTomar();   // el refresco de cada minuto también trae «Para tomar»
     let vueltas = null;
     try {
       if (window.Api && Api.listMyVueltasForDriver) vueltas = await Api.listMyVueltasForDriver(state.profile.id);
@@ -197,7 +221,7 @@
       // Las paradas de auxiliares son las legs que no son el aeropuerto.
       const n = (v.legs || []).filter(l => l.kind !== 'airport').length;
       return `
-        <button class="rc-card rc-in d2" data-vuelta="${escapeHtml(v.id)}" type="button"
+        <button class="rc-card rc-in d2" data-vuelta="${escapeHtml(v.id)}" data-ra="${escapeHtml(v.assignmentId || '')}" type="button"
                 style="border-left:4px solid ${tono};margin-bottom:8px">
           <span style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
             <span style="font-size:11.5px;font-weight:700;color:${tono};letter-spacing:.5px;text-transform:uppercase">${salida ? 'Salida' : 'Llegada'}</span>
@@ -234,7 +258,9 @@
         </button>${verHechas ? hechas.map(tarjeta).join('') : ''}` : '');
       box.querySelector('[data-vuelta-hechas]')?.addEventListener('click', () => pintar(!verHechas));
       box.querySelectorAll('[data-vuelta]').forEach(b => {
-        b.addEventListener('click', () => { if (window.DriverRutas) DriverRutas.open(state.profile); });
+        // 22-dic-2026: «Ver la vuelta» abre ESA vuelta (antes dejaba en «Mi día» y
+        // había que buscarla y tocarla otra vez).
+        b.addEventListener('click', () => { if (window.DriverRutas) DriverRutas.open(state.profile, b.dataset.ra ? { verAssignment: b.dataset.ra } : undefined); });
       });
       box.querySelectorAll('[data-vuelta-start]').forEach(b => {
         b.addEventListener('click', () => { if (window.DriverRutas) DriverRutas.open(state.profile, { startAssignment: b.dataset.vueltaStart }); });

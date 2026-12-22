@@ -115,6 +115,11 @@ async function app() {
   const top = (s) => `#driver-ruta-ui #rt-layers > .rx-layer:last-child ${s}`;
   await p.click('[data-vuelta]');
   await p.waitForSelector(ui('.rt-hero'));
+  // 22-dic-2026 (0201): «Ver la vuelta» ya abre el Detalle de ESA vuelta encima de
+  // «Mi día»: se vuelve atrás para la foto de «Mi día» y para tocar su tarjeta.
+  // Ajuste hecho SIN correr el guion (necesita el ambiente local).
+  await sleep(600);
+  { const atras = await p.$(top('[data-rt=pop]')); if (atras) { await atras.click(); await sleep(600); } }
   await shot('01-mi-dia');
   await p.click(ui('.rt-hero .rt-crew')); await p.waitForSelector(top('.rt-stops'));
   await shot('02-detalle-salida');

@@ -1635,17 +1635,32 @@ async function bloqueLlegada() {
       // «Mi día» y abre la llegada desde «Más tarde» (Detalle › Iniciar ruta).
       const ver = await pgD.waitForSelector('[data-vuelta]', { state: 'visible', timeout: 10000 }).catch(() => null);
       if (!ver) { bloqueo = '«Tu día» no muestra la llegada'; throw new Error(bloqueo); }
-      await ver.click();
-      // Las tarjetas (la pantalla de carga también tiene título).
-      await pgD.waitForSelector('#driver-ruta-ui .rt-hero, #driver-ruta-ui .rt-vc', { timeout: 15000 });
-      // La hora vigente (S03 la adelantó a ahora+9 min).
-      const ini = (await q1(`SELECT planned_start_at FROM public.route_assignments WHERE id = $1`, [ra.id])).planned_start_at;
-      const tarjeta = await pgD.$(`#driver-ruta-ui .rt-vc:has-text("Llegada"):has-text("${hhmm(ini)}"), #driver-ruta-ui .rt-hero:has-text("Llegada"):has-text("${hhmm(ini)}") .rt-crew`);
-      if (!tarjeta) { bloqueo = '«Mi día» no muestra la llegada publicada'; throw new Error(bloqueo); }
-      await tarjeta.click();
+      // 22-dic-2026 (0201, reparto en vivo): «Ver la vuelta» de «Tu día» ya abre ESA
+      // vuelta (su Detalle encima de «Mi día»), no «Mi día» a secas. Si la llegada
+      // tiene su tarjeta en «Tu día» se entra por ella; si no, se abre la que haya, se
+      // vuelve a «Mi día» y se busca en «Más tarde» como antes (con el Detalle encima,
+      // la tarjeta de «Mi día» no recibiría el toque).
+      // OJO: este ajuste se hizo SIN correr el guion (necesita el ambiente completo).
+      const suya = await pgD.$(`[data-vuelta][data-ra="${ra.id}"]`);
+      if (suya) {
+        await suya.click();
+        camino = 'Tu día › «Ver la vuelta» de la llegada › Detalle › «Iniciar ruta» (el atajo de Tu día era de otra vuelta anterior sin terminar)';
+      } else {
+        await ver.click();
+        // Las tarjetas (la pantalla de carga también tiene título).
+        await pgD.waitForSelector('#driver-ruta-ui .rt-hero, #driver-ruta-ui .rt-vc', { timeout: 15000 });
+        await sleep(500);
+        const atras = await pgD.$('#driver-ruta-ui #rt-layers .rx-layer:last-child [data-rt=pop]');
+        if (atras) { await atras.click(); await sleep(600); }
+        // La hora vigente (S03 la adelantó a ahora+9 min).
+        const ini = (await q1(`SELECT planned_start_at FROM public.route_assignments WHERE id = $1`, [ra.id])).planned_start_at;
+        const tarjeta = await pgD.$(`#driver-ruta-ui .rt-vc:has-text("Llegada"):has-text("${hhmm(ini)}"), #driver-ruta-ui .rt-hero:has-text("Llegada"):has-text("${hhmm(ini)}") .rt-crew`);
+        if (!tarjeta) { bloqueo = '«Mi día» no muestra la llegada publicada'; throw new Error(bloqueo); }
+        await tarjeta.click();
+        camino = 'Mi día › Más tarde › Detalle › «Iniciar ruta» (el atajo de Tu día era de otra vuelta anterior sin terminar)';
+      }
       await pgD.waitForSelector('#driver-ruta-ui #rt-layers .rx-layer:last-child .rx-foot [data-rt=start]', { timeout: 10000 });
       await pgD.click('#driver-ruta-ui #rt-layers .rx-layer:last-child .rx-foot [data-rt=start]');
-      camino = 'Mi día › Más tarde › Detalle › «Iniciar ruta» (el atajo de Tu día era de otra vuelta anterior sin terminar)';
     }
     await esExec(pgD);
     await sleep(1200);

@@ -214,11 +214,19 @@ function conductor() {
   {
     const tomadas = []; const conf = [];
     w.Api.driverTakeRoute = async (id) => { tomadas.push(id); return { id, plate: 'HYU376', cruza: '11:05' }; };
-    w.confirm = (m) => { conf.push(m); return false; };
-    libres[0].querySelector('[data-rt="take"]').click(); await wait(20);
-    t('…al tocar «Tomar» pregunta antes (se te cruza) y si dice que no, no la toma', conf.length === 1 && /Se te cruza con otra vuelta tuya/.test(conf[0]) && tomadas.length === 0, JSON.stringify(conf));
+    // 22-dic-2026 (pedido: sin alert/confirm/prompt del navegador). La pregunta de «se
+    // te cruza» ya no va por window.confirm: es una hoja de la app (driver-rutas.js →
+    // preguntar()). Antes aquí se contestaba confirm() con false y luego con true; ahora
+    // se toca «Ahora no» y luego «Sí, tomarla», y confirm() no debe llamarse nunca.
     w.confirm = (m) => { conf.push(m); return true; };
-    const b0 = root().querySelector('.rt-libre [data-rt="take"][data-cruza="1"]'); if (b0) b0.click(); await wait(60);
+    const hoja = () => w.document.getElementById('rt-sheet-host');
+    libres[0].querySelector('[data-rt="take"]').click(); await wait(20);
+    const preguntaTx = tx(hoja());
+    const no = hoja().querySelector('[data-rt="sheet-close"]'); if (no) no.click(); await wait(320);
+    t('…al tocar «Tomar» pregunta antes (se te cruza) y si dice que no, no la toma', conf.length === 0 && /Se te cruza con otra vuelta tuya/.test(preguntaTx) && /Le avisamos a Coordinación/.test(preguntaTx) && !!no && tomadas.length === 0 && !hoja().querySelector('.rx-sh'),
+      JSON.stringify([conf, preguntaTx, tomadas]));
+    const b0 = root().querySelector('.rt-libre [data-rt="take"][data-cruza="1"]'); if (b0) b0.click(); await wait(20);
+    const si = hoja().querySelector('[data-rt="take-si"]'); if (si) si.click(); await wait(80);
     t('…si dice que sí, la toma y el aviso dice con cuál se cruza y que Coordinación ya sabe', tomadas.length === 1 && /Se te cruza con la de las 11:05: Coordinación ya sabe/.test(tx(w.document.body)), tx(w.document.querySelector('#rt-toast-host') || w.document.body).slice(-200));
   }
   t('la otra también, sin marca de cruce, y nombra a Kriss (sin cuenta)', libres[1] && libres[1].querySelector('[data-rt="take"]:not([data-cruza="1"])') && /Kriss/.test(tx(libres[1])));

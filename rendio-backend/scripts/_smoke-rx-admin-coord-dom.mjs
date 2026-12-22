@@ -657,6 +657,10 @@ console.log('\n── driver-rutas.js · 0125 «Vueltas para tomar» (la ruta de
   };
   w.state = { settings: { aux_wait_minutes: 5 }, profile: { role: 'driver' } };
   const confirms = []; w.confirm = (m) => { confirms.push(m); return true; };
+  // 22-dic-2026: «Soltar» ya no pregunta con el confirm() del navegador sino en una
+  // hoja de la app (driver-rutas.js → preguntar()); la hoja la pinta AuxRxUI, que en la
+  // app siempre está cargado antes que driver-rutas.js. Por eso se carga aquí también.
+  w.eval(read('aux-rx-ui.js'));
   w.eval(read('driver-rutas.js'));
   const root = () => w.document.getElementById('driver-ruta-root');
   const tx = (e) => (e ? e.textContent.replace(/\s+/g, ' ').trim() : '');
@@ -686,7 +690,13 @@ console.log('\n── driver-rutas.js · 0125 «Vueltas para tomar» (la ruta de
   const rel = () => [...root().querySelectorAll('#rt-layers [data-rt="release"]')].pop();
   t('en el detalle de una vuelta tomada (sin arrancar): «Soltar esta vuelta»', rel() && /Soltar esta vuelta/.test(tx(rel())));
   await click('#rt-layers .rx-foot [data-rt="release"]', 200);
-  t('soltar pregunta (y avisa que los jefes se enteran)', /les avisamos a los jefes/.test(confirms[0] || ''), confirms[0]);
+  // 22-dic-2026 (pedido: sin alert/confirm/prompt del navegador). Antes se miraba el
+  // texto que recibía window.confirm; ahora la pregunta es una hoja de la app: se
+  // comprueba la hoja, que confirm() NO se llamó, y que nada se suelta hasta el «Sí».
+  const hojaTx = () => tx(w.document.getElementById('rt-sheet-host'));
+  t('soltar pregunta (y avisa que los jefes se enteran)', /¿Soltar esta vuelta\?/.test(hojaTx()) && /les avisamos a los jefes/.test(hojaTx()) && confirms.length === 0 && soltadas.length === 0,
+    hojaTx() + ' · confirm() llamado ' + confirms.length + ' · soltadas ' + soltadas.length);
+  await click('#rt-sheet-host [data-rt="release-si"]', 200);
   t('…suelta ESA vuelta y vuelve a «Mi día» con las dos para tomar', soltadas.join() === 'POOL1' && /Soltaste la vuelta/.test(toastTx()) && cards().length === 2 && /No tienes ruta asignada/.test(tx(root())), toastTx());
 
   // Una vuelta del tablero (no la pegó Julián) no se suelta.

@@ -146,6 +146,11 @@ async function conductor(ancho) {
   // Ruta del día (v2).
   if (await p.$('[data-vuelta]')) {
     await p.click('[data-vuelta]'); await p.waitForSelector('#driver-ruta-ui .rt-scr', { timeout: 15000 }).catch(() => {});
+    // 22-dic-2026 (0201): «Ver la vuelta» ya abre el Detalle de ESA vuelta encima de
+    // «Mi día». Para la foto de «Mi día» (y para tocar su tarjeta, que quedaría debajo)
+    // se vuelve atrás. Ajuste hecho SIN correr el guion (necesita el ambiente local).
+    await sleep(600);
+    { const atras = await p.$('#driver-ruta-ui #rt-layers .rx-layer:last-child [data-rt=pop]'); if (atras) { await atras.click().catch(() => {}); await sleep(600); } }
     await mirar(p, 'conductor', ancho, 'ruta-mi-dia');
     if (await p.$('#driver-ruta-ui .rt-hero .rt-crew')) {
       await p.click('#driver-ruta-ui .rt-hero .rt-crew'); await sleep(900);

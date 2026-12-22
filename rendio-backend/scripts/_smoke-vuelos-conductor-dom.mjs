@@ -158,7 +158,14 @@ console.log('\n── 0151 · El conductor arma su llegada: «Agregar a alguien�
   await abrir('V1');
   const conf = []; w.confirm = (m) => { conf.push(m); return true; };
   await click(q('[data-rt="droppax"][data-stop="S2"]'), 150);
-  t('«Soltar» a Andrés pregunta y lo suelta (queda para tomar)', conf.length === 1 && /¿Soltar a Andrés\? Queda en «Vueltas para tomar»/.test(conf[0]) && JSON.stringify(log.drop) === JSON.stringify([['A1', 'S2']]), JSON.stringify([conf, log.drop]));
+  // 22-dic-2026 (pedido: sin alert/confirm/prompt del navegador). Antes se miraba el
+  // texto pasado a window.confirm; ahora «Soltar» pregunta en una hoja de la app
+  // (driver-rutas.js → preguntar()): se comprueba la hoja, que confirm() NO se llamó,
+  // que nada se suelta antes del «Sí» y que con el «Sí» se suelta a esa persona.
+  const pregunta = tx(hoja());
+  const antesDelSi = JSON.stringify(log.drop);
+  await click(hoja().querySelector('[data-rt="droppax-si"]'), 150);
+  t('«Soltar» a Andrés pregunta y lo suelta (queda para tomar)', conf.length === 0 && /¿Soltar a Andrés\?/.test(pregunta) && /Queda en «Vueltas para tomar»/.test(pregunta) && antesDelSi === '[]' && JSON.stringify(log.drop) === JSON.stringify([['A1', 'S2']]), JSON.stringify([conf, pregunta, antesDelSi, log.drop]));
   // En una salida no hay nada de esto.
   w.DriverRutas.close(); await wait(40);
   await w.DriverRutas.open({ id: 'pD', full_name: 'Jorge Prueba', role: 'driver' }); await wait(120);
