@@ -140,6 +140,16 @@ const vuelta = (id, startAt, pendientes, extra = {}) => Object.assign({ id, type
   pool: true, paraTomar: true, autoCreated: false, manualDay: null, delegated: false, driverProfileId: null, conductor: 'Sin conductor', pendientes, atendidas: [],
   fin: { estado: 'falta', motivos: [], faltan: 0, at: '', finAt: null, esperado: null, ocultaDesde: null, oculta: false } }, extra);
 
+// 22-dic-2026 (Asignación limpia): en la tarjeta queda a la vista UNA acción —el conductor
+// (data-rj-drv)— y «⋯»; «Cambiar hora» y lo demás van en la hoja de «⋯». Esto la abre y
+// devuelve una copia de lo que trae (null si la fila no tiene «⋯»).
+async function enMas(b, sel) {
+  const m = b.q(`${sel} [data-act="masfila"]`); if (!m) return null;
+  m.click(); await wait(20);
+  const copia = b.q('#rv2-sheet').cloneNode(true);
+  const x = b.q('#rv2-sheet [data-act="sclose"]'); if (x) x.click(); await wait(10);
+  return copia;
+}
 async function boot({ sigue = [], extra = [], ahora = '23:00' } = {}) {
   const dom = new JSDOM(read('index.html'), { runScripts: 'outside-only', pretendToBeVisual: true, url: 'http://localhost/' });
   const w = dom.window;
@@ -217,7 +227,7 @@ console.log('\n── B2 · Con la vuelta que sale a las 00:10: se ve en su día
   t('…con TODA su gente: María Noche, Sara Tarde y el sin cuenta', /María Noche/.test(T) && /Sara Tarde/.test(T) && /Valen Sincuenta/.test(T) && /sin cuenta/.test(T), T);
   t('…se lee por la hora del vuelo, cada una con la suya (23:20 y 23:50)', /23:20/.test(T) && /23:50/.test(T), T);
   t('…en espera, la reparte el sistema', /En espera · la reparte el sistema/.test(T), T);
-  t('…con los botones que aplican por id: «Cambiar hora» y «Asignar conductor»', !!fila && !!fila.querySelector('[data-rj-hora="ra-sig1"]') && !!fila.querySelector('[data-rj-drv="ra-sig1"]'), fila && fila.innerHTML.slice(-400));
+  t('…con el conductor a la vista, por id: «Asignar conductor»', !!fila && /Asignar conductor/.test(txt(fila.querySelector('[data-rj-drv="ra-sig1"]'))) && !fila.querySelector('[data-rj-hora]'), fila && fila.innerHTML.slice(-400));
   t('…y cada persona con cuenta se puede pasar a otra vuelta', !!fila && fila.querySelectorAll('[data-pasar]').length === 2, String(fila && fila.querySelectorAll('[data-pasar]').length));
   const bloque = fila && fila.closest('section, .rv2-hour, .rv2-hgroup, div[data-h]');
   const antes = b.qa('.rv2-row').map((r) => r.getAttribute('data-sola') || r.getAttribute('data-sinv') || r.getAttribute('data-id') || '?');
@@ -227,6 +237,8 @@ console.log('\n── B2 · Con la vuelta que sale a las 00:10: se ve en su día
   t('la hoja de pegar la sigue reconociendo por su cuenta (no entra a «ajenas»)', !(b.rt.rv2Ajenas || []).includes('res-Z') && !!(b.rt.rv2AuxSolas || {})['res-Z'], JSON.stringify(b.rt.rv2Ajenas));
   t('el tablero no cambia: las mismas vueltas y los mismos carros', (b.rt.lanes || []).length === globalThis.__lanes0 && (b.rt.cars || []).map((c) => c.id).join(',') === globalThis.__cars0,
     `${(b.rt.lanes || []).length} vs ${globalThis.__lanes0} · ${(b.rt.cars || []).map((c) => c.id).join(',')}`);
+  const mas1 = await enMas(b, '.rv2-row--sola[data-sola="ra-sig1"]');
+  t('…y «Cambiar hora» por id, en «⋯»', !!mas1 && !!mas1.querySelector('[data-rj-hora="ra-sig1"]'), mas1 ? txt(mas1) : 'la fila no tiene «⋯»');
   t('sin errores de script', b.errors.length === 0, b.errors.join(' | '));
 }
 
@@ -236,12 +248,14 @@ console.log('\n── B3 · La que era del tablero con conductor fijo: sin «Cam
   const b = await boot({ sigue: [conDrv] });
   const fila = b.q('.rv2-row--sola[data-sola="ra-sig7"]'), T = txt(fila) || '';
   t('se ve con su conductor', !!fila && /Diego Salazar/.test(T) && /Sale después de medianoche/.test(T), T);
-  t('no ofrece «Cambiar hora» (esa función solo acepta las de tomar o pegadas)', !!fila && !fila.querySelector('[data-rj-hora]'), fila && fila.innerHTML.slice(-300));
+  const mas7 = await enMas(b, '.rv2-row--sola[data-sola="ra-sig7"]');   // 22-dic: «Cambiar hora» iría en «⋯»: ahí tampoco sale
+  t('no ofrece «Cambiar hora» (esa función solo acepta las de tomar o pegadas), ni en la tarjeta ni en «⋯»', !!fila && !fila.querySelector('[data-rj-hora]') && !!mas7 && !mas7.querySelector('[data-rj-hora]') && !!mas7.querySelector('[data-rj-deleg="ra-sig7"]'), mas7 ? txt(mas7) : 'la fila no tiene «⋯»');
   t('sí ofrece cambiar el conductor', !!fila && !!fila.querySelector('[data-rj-drv="ra-sig7"]'));
   t('María Noche ya no sale «Sin vuelta»', !b.q('.rv2-row--sinv[data-sinv="rZ"]') && !b.rt.pool.includes('rZ'));
   const sinDrv = vuelta('ra-sig8', `${SIG}T00:05:00-05:00`, [parada('st-z', 'res-Z', 'María Noche', 1)], { pool: false, paraTomar: false });
   const c = await boot({ sigue: [sinDrv] });
-  t('del tablero y sin conductor: dice «Sin conductor», no «la reparte el sistema»', /Sin conductor/.test(txt(c.q('.rv2-row--sola[data-sola="ra-sig8"]')) || '') && !/la reparte el sistema/.test(txt(c.q('.rv2-row--sola[data-sola="ra-sig8"]')) || ''), txt(c.q('.rv2-row--sola[data-sola="ra-sig8"]')));
+  // 22-dic-2026: sin conductor, lo que se lee es el botón «Asignar conductor» (antes el texto «Sin conductor» + un botón aparte).
+  t('del tablero y sin conductor: dice «Asignar conductor», no «la reparte el sistema»', /Asignar conductor/.test(txt(c.q('.rv2-row--sola[data-sola="ra-sig8"] [data-rj-drv="ra-sig8"]')) || '') && !/la reparte el sistema/.test(txt(c.q('.rv2-row--sola[data-sola="ra-sig8"]')) || ''), txt(c.q('.rv2-row--sola[data-sola="ra-sig8"]')));
   t('sin errores de script', b.errors.length === 0 && c.errors.length === 0, b.errors.concat(c.errors).join(' | '));
 }
 
@@ -254,7 +268,8 @@ console.log('\n── B4 · El otro lado: la vuelta de las 00:10 de HOY con gent
   t('antes no se pintaba; ahora va como fila propia «Gente de otro día»', !!fila && /Gente de otro día/.test(T), T);
   t('…con todos: Lina, Beto y el sin cuenta', /Lina Deayer/.test(T) && /Beto Deayer/.test(T) && /Otra Sincuenta/.test(T), T);
   t('…en el bloque de madrugada (cierre del turno PM de ayer), a las 00:10', !!fila && !!fila.closest('.rv2-mad') && /00:10/.test(T), T);
-  t('…con sus botones por id', !!fila && !!fila.querySelector('[data-rj-hora="ra-ayer"]') && !!fila.querySelector('[data-rj-drv="ra-ayer"]'));
+  const masA = await enMas(b, '.rv2-row--sola[data-sola="ra-ayer"]');
+  t('…con sus botones por id: el conductor a la vista y «Cambiar hora» en «⋯»', !!fila && !!fila.querySelector('[data-rj-drv="ra-ayer"]') && !!masA && !!masA.querySelector('[data-rj-hora="ra-ayer"]'), masA ? txt(masA) : 'la fila no tiene «⋯»');
   t('no crea un carro de más en el tablero ni una fila del tablero vacía', !(b.rt.cars || []).some((c) => c.id === 'Carro 9') && !(b.rt.lanes || []).some((l) => l.raId === 'ra-ayer'), (b.rt.cars || []).map((c) => c.id).join(','));
   t('el sin cuenta de esa vuelta no cae en «sin carro»', !(b.rt.pool || []).some((k) => /^g/.test(k)), JSON.stringify(b.rt.pool));
   t('las vueltas del tablero del día siguen todas', (b.rt.lanes || []).length === globalThis.__lanes0, `${(b.rt.lanes || []).length} vs ${globalThis.__lanes0}`);

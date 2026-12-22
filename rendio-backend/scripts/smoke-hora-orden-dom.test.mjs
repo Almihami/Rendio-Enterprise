@@ -84,6 +84,9 @@ const B = await boot();
 const { w, q, qa, click, llam, vs, errors } = B;
 const fila = () => q('#rv2-list .rv2-row--sola');
 const ins = () => qa('#rv2-sheet .rj-h-in');
+// 22-dic-2026 (Asignación limpia): «Cambiar hora» ya no es un botón de la tarjeta (a la
+// vista queda el conductor); va en la hoja «⋯» de la fila. Es el mismo botón data-rj-hora.
+const abrirHora = async () => { click(fila().querySelector('[data-act="masfila"]')); await wait(20); click(q('#rv2-sheet [data-rj-hora]')); await wait(30); };
 const poner = (el, v) => { el.value = v; el.dispatchEvent(new w.Event('input', { bubbles: true })); };
 const orden = () => qa('#rv2-sheet .rj-h-row .rj-h-p span').map((s) => (txt(s) || '').split(' ')[0]);
 const chips = () => qa('#rv2-list .rv2-row--sola .rv2-p .nm').map((n) => txt(n).split(' ')[0]);
@@ -105,7 +108,7 @@ console.log('\n── 1 · La fila de la ruta del sistema ──');
 
 console.log('\n── 2 · La hoja «Cambiar hora» ──');
 {
-  click(fila().querySelector('[data-rj-hora]')); await wait(30);
+  await abrirHora();
   t('una hora por persona en orden de hora, y el «Deben estar»: 16:00, 16:15, 16:30, 17:05', ins().map((x) => x.value).join() === '16:00,16:15,16:30,17:05', ins().map((x) => x.value).join());
   t('cada persona con su presentación («se presenta 16:50» para Lina)', /Lina Correa Arroyave\s*se presenta 16:50/.test(txt(q('#rv2-sheet'))) && /Alejandra Romero Mejía\s*se presenta 17:00/.test(txt(q('#rv2-sheet'))) && /Javier Gomez Neira\s*se presenta 17:02/.test(txt(q('#rv2-sheet'))), txt(q('#rv2-sheet')));
   t('dice que el orden de recogida es el de las horas', /El orden de recogida es el de las horas/.test(txt(q('#rj-h-orden'))));
@@ -154,7 +157,7 @@ console.log('\n── 3 · Con la base nueva (0200): orden y `tarde` ──');
   [['H', '16:00', 1], ['M', '16:15', 2], ['N', '16:30', 3]].forEach(([k, hm, o]) => { const p = s.pendientes.find((x) => x.stopId === 'st-' + k); p.etaAt = at(hm); p.order = o; });
   s.pendientes.sort((a, b) => a.order - b.order);
   await B.V2().cargarDia(DAY); await wait(80);
-  click(fila().querySelector('[data-rj-hora]')); await wait(30);
+  await abrirHora();
   const antes = llam.length;
   click(q('#rv2-sheet .rj-h-row:nth-child(3) [data-rj="sube"]')); click(q('#rv2-sheet .rj-h-row:nth-child(2) [data-rj="sube"]')); await wait(10);
   click(q('#rv2-sheet [data-rj="hora-ok"]')); await wait(20);
@@ -178,7 +181,7 @@ console.log('\n── 3 · Con la base nueva (0200): orden y `tarde` ──');
   t('y la fila lee la hora del primero: «16:00 → 17:05»', /16:00 → 17:05/.test(w3), w3);
   // `tarde` vacía, sin reordenar: mensaje normal.
   w.__resp = { notified: 3, tarde: [] };
-  click(fila().querySelector('[data-rj-hora]')); await wait(30);
+  await abrirHora();
   poner(ins()[3], '16:45');
   click(q('#rv2-sheet [data-rj="hora-ok"]')); await wait(150);
   t('sin nadie tarde: el aviso normal, sin nada de más', /horas cambiadas|ahora a las/.test(B.toast()) && !/después de su presentación/.test(B.toast()) && !/0200/.test(B.toast()), B.toast());
@@ -190,7 +193,7 @@ console.log('\n── 3b · Holgura cero y sin número ──');
   w.__resp = { notified: 3, tarde: [{ stop_id: 'st-H', nombre: 'Alejandra', presentacion: at('17:00'), holgura_min: 0 }, { stop_id: 'st-M', nombre: 'Javier', presentacion: at('17:02') }] };
   const s = vs.find((v) => v.id === 'ra-sola'); s.deadlineAt = at('16:45');
   await B.V2().cargarDia(DAY); await wait(80);
-  click(fila().querySelector('[data-rj-hora]')); await wait(30);
+  await abrirHora();
   poner(ins()[3], '16:40');
   click(q('#rv2-sheet [data-rj="hora-ok"]')); await wait(150);
   const t0 = B.toast();
@@ -208,14 +211,14 @@ console.log('\n── 3c · Las filas de la hoja salen por hora, no por el orden
   [['N', '16:30', 1], ['H', '16:00', 2], ['M', '16:15', 3]].forEach(([k, hm, o]) => { const p = s.pendientes.find((x) => x.stopId === 'st-' + k); p.etaAt = at(hm); p.order = o; });
   s.pendientes.sort((a, b) => a.order - b.order);
   await B.V2().cargarDia(DAY); await wait(80);
-  click(fila().querySelector('[data-rj-hora]')); await wait(30);
+  await abrirHora();
   t('las filas salen por hora: Alejandra 16:00, Javier 16:15, Lina 16:30', orden().join() === 'Alejandra,Javier,Lina' && ins().map((x) => x.value).slice(0, 3).join() === '16:00,16:15,16:30', orden().join() + ' · ' + ins().map((x) => x.value).join());
   t('«Subir» de Javier cambia con Alejandra (la vecina por hora), no con Lina', (click(q('#rv2-sheet .rj-h-row:nth-child(2) [data-rj="sube"]')), true) && orden().join() === 'Javier,Alejandra,Lina' && ins().map((x) => x.value).slice(0, 3).join() === '16:00,16:15,16:30', orden().join() + ' · ' + ins().map((x) => x.value).join());
   click(q('#rv2-sheet [data-act="sclose"]')); await wait(10);
   w.__renumera = false; w.__resp = null;
   // Sin tocar nada, con la función vieja: no cree que el jefe reordenó (no sale «falta la 0200»).
   await B.V2().cargarDia(DAY); await wait(80);
-  click(fila().querySelector('[data-rj-hora]')); await wait(30);
+  await abrirHora();
   poner(ins()[3], '17:05');
   poner(ins()[0], '16:05');
   click(q('#rv2-sheet [data-rj="hora-ok"]')); await wait(40);
@@ -232,7 +235,7 @@ console.log('\n── 4 · Sin el dato (rutas viejas) ──');
   await B.V2().cargarDia(DAY); await wait(80);
   const w4 = txt(fila().querySelector('.when'));
   t('sin «Deben estar» la fila queda como antes (solo la hora, sin llegada ni avisos)', /^16:00/.test(w4) && !/16:00 → /.test(w4) && !/se presenta/.test(w4) && fila().dataset.s === 'nodriver', w4 + ' · ' + fila().dataset.s);
-  click(fila().querySelector('[data-rj-hora]')); await wait(30);
+  await abrirHora();
   const antes = llam.length;
   click(q('#rv2-sheet [data-rj="hora-ok"]')); await wait(60);
   t('y guardar sin «Deben estar» no pide confirmación: llama a la base', llam.length === antes + 1 && (!q('#rj-h-aviso') || !txt(q('#rj-h-aviso'))), String(llam.length - antes));

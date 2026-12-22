@@ -69,7 +69,12 @@ async function boot({ antes, publicado = true } = {}) {
   w.RENDIO_CONFIG = {};
   w.state = { settings: { route_traffic_factor: 1 }, profile: { id: 'jefe', role: 'admin' } };
   w.toast = (m) => toasts.push(m);
-  w.confirm = (m) => { confirms.push(m); return w.__confirma !== false; };
+  // 22-dic-2026 (Asignación limpia): la app ya no pregunta con el cuadro del navegador
+  // (window.confirm): usa su propia hoja (RendioRutasV2.confirmar), con el mismo texto y la
+  // misma consecuencia. Si alguien llama al nativo, es un error. El doble de más abajo
+  // contesta la hoja apenas aparece, según w.__confirma, y anota el texto como antes.
+  w.confirm = (m) => { errors.push('se llamó window.confirm nativo: ' + m); return false; };
+  w.alert = (m) => { errors.push('se llamó window.alert nativo: ' + m); };
   w.escapeHtml = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   w.$ = (s) => w.document.querySelector(s); w.$$ = (s) => w.document.querySelectorAll(s);
   w.fetch = async () => { throw new Error('sin red'); };
@@ -98,9 +103,24 @@ async function boot({ antes, publicado = true } = {}) {
   const click = (el) => { if (!el) throw new Error('no existe el elemento'); el.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true })); };
   const type = (el, v) => { el.value = v; el.dispatchEvent(new w.Event('input', { bubbles: true })); };
   const pick = (el, v) => { el.value = v; el.dispatchEvent(new w.Event('change', { bubbles: true })); };
+  new w.MutationObserver(() => {
+    const ok = q('#rv2-sheet #rv2-cf-ok'); if (!ok || ok.__visto) return;
+    ok.__visto = true;
+    confirms.push(q('#rv2-cf-txt').textContent);
+    click(w.__confirma !== false ? ok : q('#rv2-sheet .rv2-sh-foot [data-act="sclose"]'));
+  }).observe(q('#rv2-sheet'), { childList: true, subtree: true });
+  // 22-dic-2026: en la lista, cada tarjeta deja a la vista UNA acción (el conductor) y «⋯»;
+  // «Cambiar hora», «Delegar/Devolver», «Cambiar a quién» y «Cancelar traslado» van en la
+  // hoja de «⋯» (los mismos botones data-rj-*). masDe: lo que trae esa hoja (y la cierra);
+  // enMas: la abre y devuelve el botón pedido, para tocarlo.
+  const masDe = async (fila) => { const m = fila && fila.querySelector('[data-act="masfila"]'); if (!m) return null; click(m); await wait(20); const r = qa('#rv2-masacts > button').map((x) => txt(x.querySelector('b'))); const x = q('#rv2-sheet [data-act="sclose"]'); if (x) click(x); await wait(10); return r; };
+  const enMas = async (fila, sel) => { click(fila && fila.querySelector('[data-act="masfila"]')); await wait(20); return q('#rv2-sheet ' + sel); };
+  // La hoja «Conductor de esta vuelta» del tablero ya no tiene botón de confirmar (dos
+  // toques). En una vuelta publicada, lo que hacía «Solo en el tablero» es esta casilla.
+  const soloTablero = () => { const c = q('#rv2-soloTablero'); if (c && !c.checked) { c.checked = true; c.dispatchEvent(new w.Event('change', { bubbles: true })); } };
   await w.__T.renderRoutes();
   await wait(40);
-  return { w, log, errors, toasts, confirms, q, qa, click, type, pick, J: () => w.RendioRutaJulian, V2: () => w.RendioRutasV2, T: () => w.__T, toastV2: () => txt(q('#rv2-toast')) };
+  return { w, log, errors, toasts, confirms, q, qa, click, type, pick, masDe, enMas, soloTablero, J: () => w.RendioRutaJulian, V2: () => w.RendioRutasV2, T: () => w.__T, toastV2: () => txt(q('#rv2-toast')) };
 }
 
 // Una instancia sola para lo que no necesita pantalla.
@@ -226,7 +246,10 @@ const C = await boot({
 });
 {
   const { w, q, qa, click, type, pick, log, J: JJ } = C;
-  t('Rutas del día tiene «Ruta de Julián» y el Excel del día, antes del WhatsApp', q('#rv2-julian') && q('#rv2-xlsx') && q('#rv2-julian').nextElementSibling === q('#rv2-wa'));
+  // 22-dic-2026 (Asignación limpia): el botón se llama «Pegar ruta» y es lo único, con
+  // Publicar, que queda en la barra; el Excel del día y la PreRuta (WhatsApp) van en «Más».
+  t('Rutas del día tiene «Pegar ruta» en la barra, antes de «Más», donde van el Excel del día y la PreRuta', q('#rv2-julian') && txt(q('#rv2-julian')) === 'Pegar ruta' && q('#rv2-julian').nextElementSibling === q('#rv2-mas').parentElement
+    && !!q('#rv2-xlsx').closest('#rv2-menu') && !!q('#rv2-wa').closest('#rv2-menu') && !q('#rv2-julian').closest('#rv2-menu'), txt(q('#rv2-julian')));
   click(q('#rv2-julian')); await wait();
   const sh = q('#rv2-sheet');
   t('abre la hoja del día: «Ruta de Julián · lun 12 oct» con el cuadro para pegar', sh && /Ruta de Julián · lun 12 oct/.test(txt(sh)) && q('#rj-ta'), txt(sh) && txt(sh).slice(0, 90));
@@ -425,35 +448,33 @@ console.log('\n── D · El día con la ruta de Julián ──');
   let vs1 = qa('.rj-dia .rj-v');
   t('0129: «Asignar conductor» en la libre, «Cambiar conductor» en la tomada, nada en la que va en curso', !drvBtn(vs1[0]) && /Cambiar conductor/.test(txt(drvBtn(vs1[1]))) && /Asignar conductor/.test(txt(drvBtn(vs1[2]))), vs1.map((v) => txt(drvBtn(v)) || '—').join(' | '));
   const idLibre = drvBtn(vs1[2]).getAttribute('data-rj-drv');
+  // 22-dic-2026 (Asignación limpia · dos toques): ya no sale una lista desplegable con
+  // «Asignar» y «Cancelar» dentro de la tarjeta; sale la hoja «Conductor de esta vuelta» y
+  // elegir guarda (lo mismo que hacía «Asignar»: admin_route_set_driver, aviso y recarga).
+  const ops = () => qa('#rv2-sheet [data-rj-drv-pick]');
+  const val = (o) => o.getAttribute('data-rj-drv-pick');
   click(drvBtn(vs1[2])); await wait(10);
-  let pick = q('.rj-dia .rj-pick');
-  const sel = pick && pick.querySelector('select');
-  const opt = sel && [...sel.options].find((o) => o.value && o.value !== '__none');
-  t('0129: sale la lista de conductores ahí mismo, con «Asignar» apagado; una libre no ofrece «Sin conductor»', !!opt && pick.querySelector('[data-rj-drv-ok]').disabled && ![...sel.options].some((o) => o.value === '__none'), pick && txt(pick));
-  sel.value = opt.value; sel.dispatchEvent(new w.Event('change'));
-  t('0129: al elegir, «Asignar» se enciende', !pick.querySelector('[data-rj-drv-ok]').disabled);
-  click(pick.querySelector('[data-rj-drv-ok]')); await wait(100);
-  t('0129: la asigna en la base (esa vuelta, ese conductor)', asign.length === 1 && asign[0][0] === idLibre && asign[0][1] === opt.value, JSON.stringify(asign));
-  t('0129: el aviso dice quién la hace y a cuántos avisó', new RegExp(opt.text + ' hace la vuelta de las \\d{1,2}:\\d\\d · avisamos a 2 tripulantes').test(C.toastV2() || ''), C.toastV2());
+  const opt = ops().find((o) => val(o) !== '__none');
+  const optV = opt && val(opt), optN = opt && opt.getAttribute('data-nombre');
+  t('0129: sale la hoja con los conductores (sin lista ni «Asignar» en la tarjeta); una libre no ofrece «Sin conductor»', !!opt && txt(q('#rv2-shTitle')) === 'Conductor de esta vuelta' && !q('.rj-dia .rj-pick') && !q('[data-rj-drv-ok]') && !q('#rv2-sheet select') && !ops().some((o) => val(o) === '__none'), txt(q('#rv2-sheet')).slice(0, 160));
+  click(opt); await wait(100);
+  t('0129: la asigna en la base (esa vuelta, ese conductor) con solo elegir, y la hoja se cierra', asign.length === 1 && asign[0][0] === idLibre && asign[0][1] === optV && q('#rv2-sheet').hidden, JSON.stringify(asign));
+  t('0129: el aviso dice quién la hace y a cuántos avisó', new RegExp(optN + ' hace la vuelta de las \\d{1,2}:\\d\\d · avisamos a 2 tripulantes').test(C.toastV2() || ''), C.toastV2());
   vs1 = qa('.rj-dia .rj-v');
   const laV = vs1.find((v) => drvBtn(v) && drvBtn(v).getAttribute('data-rj-drv') === idLibre);
-  t('0129: el día se recarga y esa vuelta sale «Tomada por …» con «Cambiar conductor»', laV && laV.dataset.st === 'tomada' && new RegExp('Tomada por ' + opt.text).test(txt(laV)) && /Cambiar conductor/.test(txt(drvBtn(laV))), laV && txt(laV));
+  t('0129: el día se recarga y esa vuelta sale «Tomada por …» con «Cambiar conductor»', laV && laV.dataset.st === 'tomada' && new RegExp('Tomada por ' + optN).test(txt(laV)) && /Cambiar conductor/.test(txt(drvBtn(laV))), laV && txt(laV));
   click(drvBtn(laV)); await wait(10);
-  pick = q('.rj-dia .rj-pick');
-  const sel2 = pick.querySelector('select');
-  t('0129: a la tomada no se le ofrece el mismo conductor, y sí «Sin conductor»', ![...sel2.options].some((o) => o.value === opt.value) && [...sel2.options].some((o) => o.value === '__none'));
-  sel2.value = '__none'; sel2.dispatchEvent(new w.Event('change'));
-  click(pick.querySelector('[data-rj-drv-ok]')); await wait(100);
+  t('0129: a la tomada no se le ofrece el mismo conductor, y sí «Sin conductor»', ops().length > 0 && !ops().some((o) => val(o) === optV) && ops().some((o) => val(o) === '__none'));
+  click(ops().find((o) => val(o) === '__none')); await wait(100);
   t('0129: «Sin conductor» manda null y dice que vuelve a la lista', asign.length === 2 && asign[1][1] === null && /quedó sin conductor: vuelve a la lista para que la tomen/.test(C.toastV2() || ''), JSON.stringify(asign) + ' · ' + C.toastV2());
   click(drvBtn(qa('.rj-dia .rj-v')[3])); await wait(10);
-  click(q('.rj-dia [data-rj-drv-x]')); await wait(60);
-  t('0129: «Cancelar» cierra la lista sin llamar a la base', !q('.rj-dia .rj-pick') && asign.length === 2);
+  click(q('#rv2-sheet .rv2-sh-foot [data-act="sclose"]')); await wait(60);
+  t('0129: «Cancelar» cierra la hoja sin llamar a la base', q('#rv2-sheet').hidden && asign.length === 2);
   w.Api.setVueltaDriver = async () => { throw new Error('Esa vuelta ya arrancó: cámbiala en el tablero y publica'); };
   click(drvBtn(qa('.rj-dia .rj-v')[3])); await wait(10);
-  pick = q('.rj-dia .rj-pick');
-  const sel3 = pick.querySelector('select'); sel3.value = [...sel3.options].find((o) => o.value && o.value !== '__none').value; sel3.dispatchEvent(new w.Event('change'));
-  click(pick.querySelector('[data-rj-drv-ok]')); await wait(60);
-  t('0129: si la base no deja, lo dice y se puede reintentar', /No se pudo: Esa vuelta ya arrancó/.test(C.toastV2() || '') && !q('.rj-dia [data-rj-drv-ok]').disabled, C.toastV2());
+  click(ops().find((o) => val(o) !== '__none')); await wait(60);
+  t('0129: si la base no deja, lo dice y se puede reintentar (la hoja sigue abierta, con sus opciones)', /No se pudo: Esa vuelta ya arrancó/.test(C.toastV2() || '') && !q('#rv2-sheet').hidden && ops().length > 0 && ops().every((o) => !o.disabled), C.toastV2());
+  click(q('#rv2-sheet .rv2-sh-foot [data-act="sclose"]')); await wait(20);
   delete w.Api.setVueltaDriver;
   w.Api.getPublishedPlan = pub1;
   await C.V2().cargarDia(DAY); await wait(80);
@@ -536,8 +557,14 @@ console.log('\n── D2 · Día mezclado: tablero + unas vueltas pegadas ──
   t('arriba queda solo la barra: «Ruta de Julián · lun 12 oct», «2 vueltas pegadas · todas tomadas · 1 delegada» y que van en la lista',
     bloque() && bloque().classList.contains('rj-barra') && q('#rv2-list').firstElementChild === bloque() && /Ruta de Julián · lun 12 oct/.test(txt(bloque())) && /2 vueltas pegadas · todas tomadas · 1 delegada/.test(txt(q('.rj-dia-h'))) && /Van en la lista, en su hora/.test(txt(bloque())) && !/Van aparte/.test(txt(bloque())), txt(bloque()));
   const vM1 = pegada('pool-m1'), vM2 = pegada('pool-m2');
-  t('la delegada: «Delegada · Felix Covault (Placa LLU676)» con «Cambiar a quién», «Devolver» y «Cambiar hora»', vM1.dataset.st === 'delegada' && /Delegada · Felix Covault \(Placa LLU676\)/.test(txt(vM1)) && /Cambiar a quién/.test(txt(vM1)) && /Devolver/.test(txt(vM1)) && /Cambiar hora/.test(txt(vM1)), txt(vM1));
-  t('la tomada: «Tomada por Rubén Díaz» con «Cambiar conductor», «Delegar» y «Cambiar hora»', vM2.dataset.st === 'tomada' && /Tomada por Rubén Díaz/.test(txt(vM2)) && /Cambiar conductor/.test(txt(vM2)) && /Delegar/.test(txt(vM2)) && /Cambiar hora/.test(txt(vM2)), txt(vM2));
+  // 22-dic-2026 (Asignación limpia): a la vista queda quién la hace (es el botón del
+  // conductor) y «⋯»; «Cambiar a quién», «Devolver», «Delegar» y «Cambiar hora» van en su hoja.
+  const masM1 = await M.masDe(vM1), masM2 = await M.masDe(vM2);
+  const soloUna = (f) => qa(`#rv2-list .rv2-row--julian[data-julian="${f.dataset.julian}"] .main button`).map((x) => (x.matches('.rv2-drvbtn') ? 'conductor' : x.matches('[data-act="masfila"]') ? 'mas' : txt(x))).join('|');
+  t('la delegada: «Delegada · Felix Covault (Placa LLU676)» a la vista; en «⋯», «Cambiar hora», «Cambiar a quién» y «Devolver»', vM1.dataset.st === 'delegada' && /Delegada · Felix Covault \(Placa LLU676\)/.test(txt(vM1.querySelector('.drv'))) && soloUna(vM1) === 'conductor|mas'
+    && !!masM1 && ['Cambiar hora', 'Cambiar a quién', 'Devolver'].every((x) => masM1.includes(x)), txt(vM1) + ' // ' + (masM1 || []).join('|'));
+  t('la tomada: «Tomada por Rubén Díaz» es el botón para cambiar el conductor; en «⋯», «Cambiar hora» y «Delegar»', vM2.dataset.st === 'tomada' && /Tomada por Rubén Díaz/.test(txt(vM2.querySelector('.rv2-drvbtn[data-rj-drv="pool-m2"]'))) && soloUna(vM2) === 'conductor|mas'
+    && !!masM2 && masM2.includes('Cambiar hora') && masM2.includes('Delegar') && !masM2.includes('Cambiar conductor'), txt(vM2) + ' // ' + (masM2 || []).join('|'));
   t('arriba están los botones del día pegado: Volver a pegar, Excel del día, Quitar la ruta', q('.rj-barra [data-rj-dia="pegar"]') && q('.rj-barra [data-rj-dia="excel"]') && q('.rj-barra [data-rj-dia="quitar"][data-mixto="1"]'));
   t('Avisos y Conductores se ven', !q('#rv2-summary').hidden && /Avisos/.test(txt(q('#rv2-avisos'))) && /Conductores/.test(txt(q('#rv2-drivers'))), txt(q('#rv2-avisos')) && txt(q('#rv2-avisos')).slice(0, 80));
   t('el detalle de una vuelta del tablero con su mapa', !q('#rv2-mapwrap').hidden && /V-0\d · Vuelta \d/.test(txt(q('#rv2-dhead'))), txt(q('#rv2-dhead')));
@@ -600,8 +627,8 @@ console.log('\n── D2 · Día mezclado: tablero + unas vueltas pegadas ──
 
   // Los botones de cada vuelta pegada funcionan igual dentro de la lista.
   M.confirms.length = 0;
-  click(pegada('pool-m1').querySelector('[data-rj-deleg][data-on="0"]')); await wait(100);
-  t('«Devolver» desde la lista: pregunta y la devuelve en la base', /¿Devolver la vuelta/.test(M.confirms[0] || '') && JSON.stringify(log.julian.deleg) === JSON.stringify([['pool-m1', false]]), JSON.stringify(log.julian.deleg));
+  click(await M.enMas(pegada('pool-m1'), '[data-rj-deleg][data-on="0"]')); await wait(100);   // 22-dic: «Devolver» va en «⋯»
+  t('«Devolver» desde la lista (en «⋯»): pregunta, la devuelve en la base y la hoja se cierra', /¿Devolver la vuelta/.test(M.confirms[0] || '') && JSON.stringify(log.julian.deleg) === JSON.stringify([['pool-m1', false]]) && q('#rv2-sheet').hidden, JSON.stringify(log.julian.deleg));
 
   // «Quitar la ruta» en el día mezclado: su gente vuelve al tablero sin carro.
   M.confirms.length = 0;
@@ -770,7 +797,9 @@ const PX = await boot({
   const x4 = pegada('pool-x4');
   t('la llegada de Kevin (de reserva en el Río Verde): «Llegada», «Sale del Hotel Río Verde → casas», «Disponible · nadie la ha tomado»',
     x4 && /Llegada/.test(txt(x4.querySelector('.rv2-pill'))) && /Sale del Hotel Río Verde → casas/.test(txt(x4)) && /Disponible · nadie la ha tomado/.test(txt(x4)) && x4.dataset.st === 'libre', x4 && txt(x4));
-  t('…con «Cambiar hora», «Asignar conductor» y «Delegar»', /Cambiar hora/.test(txt(x4)) && /Asignar conductor/.test(txt(x4)) && /Delegar/.test(txt(x4)));
+  // 22-dic-2026: a la vista «Asignar conductor» (el botón) y «⋯», con «Cambiar hora» y «Delegar».
+  const masX4 = await PX.masDe(x4);
+  t('…con «Asignar conductor» a la vista y, en «⋯», «Cambiar hora» y «Delegar»', /Asignar conductor/.test(txt(x4.querySelector('.rv2-drvbtn[data-rj-drv="pool-x4"]'))) && !x4.querySelector('[data-rj-hora], [data-rj-deleg]') && !!masX4 && masX4[0] === 'Cambiar hora' && masX4[1] === 'Delegar', (masX4 || []).join('|'));
   t('Manuela y Kevin (van en lo pegado) no salen «sin carro»', !/Manuela Franco no tiene carro|Kevin Uribe no tiene carro/.test(txt(q('#rv2-avisos'))), txt(q('#rv2-avisos')));
   const avs = qa('#rv2-avisos li[data-k="drv"]');
   const jorge = avs.find((li) => /Jorge Pérez/.test(txt(li)));
@@ -801,7 +830,7 @@ console.log('\n── D4 · «Cambiar hora» (0145) ──');
   const ins = () => qa('#rv2-sheet .rj-h-in');
   const poner = (el, v) => { el.value = v; el.dispatchEvent(new w.Event('input', { bubbles: true })); };
   log.julian.horas = [];
-  click(pegada('pool-x1').querySelector('[data-rj-hora]')); await wait(20);
+  click(await PX.enMas(pegada('pool-x1'), '[data-rj-hora]')); await wait(20);   // 22-dic: «Cambiar hora» va en «⋯»
   t('abre «Cambiar hora · salida de las 5:40» con una hora por recogida y el «Deben estar»', /Cambiar hora · salida de las 5:40/.test(txt(q('#rv2-shTitle'))) && ins().map((x) => x.value).join() === '05:40,05:45,06:20', ins().map((x) => x.value).join() + ' · ' + txt(q('#rv2-shTitle')));
   t('…con los nombres («Primo de Manuela (sin cuenta)»)', /Manuela Franco/.test(txt(q('#rv2-sheet'))) && /Primo de Manuela \(sin cuenta\)/.test(txt(q('#rv2-sheet'))));
   poner(ins()[0], '05:50');
@@ -818,17 +847,17 @@ console.log('\n── D4 · «Cambiar hora» (0145) ──');
   t('guarda ESA vuelta: cada parada con su hora de Colombia y el «Deben estar»', h1 && h1[0] === 'pool-x1' && JSON.stringify(h1[1]) === JSON.stringify({ stops: [{ stop_id: 'px-res-N', at: `${DAY}T06:00:00-05:00` }, { stop_id: 'px-Primo de Manuela', at: `${DAY}T06:05:00-05:00` }], deadline: `${DAY}T06:40:00-05:00` }), JSON.stringify(h1));
   t('el aviso: «Salida de las 5:40 ahora a las 6:00 · avisamos a 1 tripulante y al conductor.»', PX.toastV2() === 'Salida de las 5:40 ahora a las 6:00 · avisamos a 1 tripulante y al conductor.', PX.toastV2());
   t('…la hoja se cierra y el día se vuelve a leer', q('#rv2-sheet').hidden && log.publicados.length > antes);
-  click(pegada('pool-x4').querySelector('[data-rj-hora]')); await wait(20);
+  click(await PX.enMas(pegada('pool-x4'), '[data-rj-hora]')); await wait(20);
   t('la llegada (Kevin): una sola hora, cuando sale el carro (15:40)', ins().length === 1 && ins()[0].value === '15:40' && /Kevin Uribe/.test(txt(q('#rv2-sheet'))) && /llegada de las 15:40/.test(txt(q('#rv2-shTitle'))), ins().map((x) => x.value).join());
   poner(ins()[0], '16:00');
   click(q('#rv2-sheet [data-rj="hora-ok"]')); await wait(150);
   t('…guarda { start } con la hora nueva', JSON.stringify(log.julian.horas[1]) === JSON.stringify(['pool-x4', { start: `${DAY}T16:00:00-05:00` }]), JSON.stringify(log.julian.horas[1]));
-  click(pegada('pool-x3').querySelector('[data-rj-hora]')); await wait(20);
+  click(await PX.enMas(pegada('pool-x3'), '[data-rj-hora]')); await wait(20);
   poner(ins()[0], '23:55');
   click(q('#rv2-sheet [data-rj="hora-ok"]')); await wait(150);
   t('pasada la medianoche: 0:20 del 13 → «23:55» es del 12, y el «Deben estar» corre a 0:25 del 13', JSON.stringify(log.julian.horas[2]) === JSON.stringify(['pool-x3', { stops: [{ stop_id: 'px-Pepe', at: `${DAY}T23:55:00-05:00` }], deadline: `${SIG}T00:25:00-05:00` }]), JSON.stringify(log.julian.horas[2]));
   w.__horaFalla = 'Para cambiar la hora de una vuelta falta la actualización 0145 de la base. Mientras tanto, usa «Volver a pegar».';
-  click(pegada('pool-x1').querySelector('[data-rj-hora]')); await wait(20);
+  click(await PX.enMas(pegada('pool-x1'), '[data-rj-hora]')); await wait(20);   // 22-dic: «Cambiar hora» va en «⋯»
   poner(ins()[0], '06:10');
   click(q('#rv2-sheet [data-rj="hora-ok"]')); await wait(80);
   t('si la base no la tiene (sin 0137), lo dice en la hoja y se puede reintentar', /No se pudo: Para cambiar la hora de una vuelta falta la actualización 0145/.test(txt(q('#rj-h-msg'))) && !q('#rv2-sheet [data-rj="hora-ok"]').disabled && !q('#rv2-sheet').hidden, txt(q('#rj-h-msg')));
@@ -838,7 +867,8 @@ console.log('\n── D4 · «Cambiar hora» (0145) ──');
   w.__horaR = null;
   delete w.Api.adminManualRouteSetTimes;
   await PX.V2().cargarDia(DAY); await wait(120);
-  t('sin la función en la app (versión vieja de api.js) no sale el botón', !q('#rv2-list [data-rj-hora]'));
+  const masSin = await PX.masDe(pegada('pool-x1'));
+  t('sin la función en la app (versión vieja de api.js) no sale el botón, tampoco en «⋯»', !q('#rv2-list [data-rj-hora]') && !!masSin && !masSin.includes('Cambiar hora') && masSin.includes('Delegar'), (masSin || []).join('|'));
   t('sin errores de script', PX.errors.length === 0, PX.errors.join(' | '));
 }
 
@@ -1225,7 +1255,8 @@ console.log('\n── T · «Conductor asignado» trae la hora (los tripulantes:
   t('17-nov: la llegada pegada (Natalia) queda en espera, sin conductor', lF() && lF().tomar === true && !dF(), JSON.stringify([lF(), dF()]));
   T0.click(T0.q(`#rv2-list .rv2-row[data-id="${lF().id}"] .when`)); await wait(10);
   T0.click(T0.q(`#routes-v2 [data-act="assign"][data-id="${lF().id}"]`)); await wait(10);
-  T0.click(T0.q('#rv2-sheet [data-pick="d4"]')); await wait(5); T0.click(T0.q('#rv2-doAssign')); await wait(10);
+  // 22-dic-2026: dos toques (ya no hay «Asignar a esta vuelta»); queda en el tablero, como antes.
+  T0.soloTablero(); T0.click(T0.q('#rv2-sheet [data-pick="d4"]')); await wait(10);
   t('17-nov: …y a mano se le pone conductor (Asignar → Diego): sale de espera', !lF().tomar && dF() === 'd4', JSON.stringify([lF(), dF()]));
   await T().rtSavePlan();
   const bodies = log.push.filter((p) => /Conductor asignado/.test(p.title)).map((p) => [p.body, p.profileIds.join()]);
@@ -1479,7 +1510,8 @@ console.log('\n── W · 17-nov (Harold): «cuando lo peguemos en el tablero n
   const lA = () => R.lanes.find((l) => l.id === apoyo[0].id);
   click(q(`#rv2-list .rv2-row[data-id="${lA().id}"] .when`)); await wait(10);
   click(q(`#routes-v2 [data-act="assign"][data-id="${lA().id}"]`)); await wait(10);
-  click(q('#rv2-sheet [data-pick="d5"]')); await wait(5); click(q('#rv2-doAssign')); await wait(10);
+  // 22-dic-2026: dos toques; la casilla hace lo que hacía «Solo en el tablero» (sale con Publicar).
+  W0.soloTablero(); click(q('#rv2-sheet [data-pick="d5"]')); await wait(10);
   t('en caliente: «Asignar» a una llegada en espera le pone conductor (Rubén) y la saca de espera', !lA().tomar && dDe(lA()) === 'd5', JSON.stringify([lA(), dDe(lA())]));
   await T().rtSavePlan();
   const S2 = log.saved[log.saved.length - 1];

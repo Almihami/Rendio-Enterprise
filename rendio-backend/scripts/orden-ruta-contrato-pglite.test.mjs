@@ -158,7 +158,8 @@ async function pantalla(w0, ra) {
     orden: () => qa('#rv2-sheet .rj-h-row .rj-h-p span').map((s) => (txt(s) || '').split(' ')[0]),
     chips: () => qa('#rv2-list .rv2-row--sola .rv2-p .nm').map((n) => txt(n).split(' ')[0]),
     toast: () => txt(qq('#rv2-toast')),
-    abrir: async (p) => { p.click(p.fila().querySelector('[data-rj-hora]')); await wait(30); },
+    // 22-dic-2026 (Asignación limpia): «Cambiar hora» va en la hoja «⋯» de la fila; es el mismo botón data-rj-hora.
+    abrir: async (p) => { p.click(p.fila().querySelector('[data-act="masfila"]')); await wait(20); p.click(p.q('#rv2-sheet [data-rj-hora]')); await wait(30); },
     recargar: async () => { await w.RendioRutasV2.cargarDia(DIA); await wait(80); },
   };
 }

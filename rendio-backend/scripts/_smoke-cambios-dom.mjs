@@ -82,9 +82,13 @@ console.log('\n── El botón y la hoja ──');
   const E = await boot(FILAS);
   const { q, qa, click, pedidos, w } = E;
   const b = q('#rv2-cambios');
-  t('la barra trae «Cambios» antes de la Ruta de Julián', !!b && /Cambios/.test(txt(b)) && b.nextElementSibling && b.nextElementSibling.id !== 'rv2-cambios');
+  // 22-dic-2026 (Asignación limpia): «Cambios» pasó al menú «Más» de la barra (mismo botón,
+  // mismo id; ahora dice «Cambios de tripulantes»). Antes se comprobaba que iba antes de
+  // «Ruta de Julián»; lo que importa ahora es que está en el menú y que «Más» avisa.
+  t('«Cambios de tripulantes» va en el menú «Más» de la barra', !!b && txt(b.querySelector('span:not(.rv2-badge)')) === 'Cambios de tripulantes' && !!b.closest('#rv2-menu') && !!q('#rv2-mas'), b && txt(b));
   t('pide los cambios del día (00:00 → 4:00 del día siguiente)', pedidos.length >= 1 && pedidos[0][0] === new Date(DAY + 'T00:00:00-05:00').toISOString() && pedidos[0][1] === new Date('2026-10-13T04:00:00-05:00').toISOString(), JSON.stringify(pedidos[0]));
   t('el número dice 4 nuevos (los del tripulante y después del corte; no el de Coordinación ni el de antes)', txt(b.querySelector('.rv2-badge')) === '4' && !b.querySelector('.rv2-badge').hidden && b.classList.contains('is-new'), txt(b));
+  t('«Más» lleva el mismo número mientras haya cambios sin ver', txt(q('#rv2-masN')) === '4' && !q('#rv2-masN').hidden && q('#rv2-mas').classList.contains('is-new') && /4 cambios nuevos de tripulantes/.test(q('#rv2-mas').getAttribute('aria-label')), q('#rv2-mas').getAttribute('aria-label'));
   click(b); await wait(40);
   const sh = q('#rv2-sheet');
   t('abre «Cambios de los tripulantes · lun 12 oct»', !sh.hidden && /Cambios de los tripulantes · lun 12 oct/.test(txt(sh)), txt(sh) && txt(sh).slice(0, 80));
@@ -101,6 +105,8 @@ console.log('\n── El botón y la hoja ──');
   click(antes); await wait(10);
   t('…y se despliega (José)', !!q('#rc-body .rc-list--antes') && /José/.test(txt(q('#rc-body .rc-list--antes'))));
   t('al abrirla queda visto: el número se apaga', q('#rv2-cambios .rv2-badge').hidden, txt(q('#rv2-cambios')));
+  await wait(5);
+  t('…y el de «Más» también (22-dic)', q('#rv2-masN').hidden && !q('#rv2-mas').classList.contains('is-new') && q('#rv2-mas').getAttribute('aria-label') === 'Más acciones del día', q('#rv2-mas').getAttribute('aria-label'));
   // «Ubicar» abre la hoja de siempre para ubicar a Manuela.
   // (la hoja se repintó al desplegar: se busca la fila de nuevo)
   const ubicar = qa('#rc-body .rc-row').find((f) => /Manuela/.test(txt(f))).querySelector('[data-act="route"]');

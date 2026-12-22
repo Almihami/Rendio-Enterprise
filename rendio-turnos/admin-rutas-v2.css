@@ -99,10 +99,6 @@
 #routes-v2 .rv2-search input, .rv2-sheet .rv2-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 13.5px; padding: 0; }
 #routes-v2 .rv2-search kbd { font-family: var(--mono); font-size: 10.5px; color: var(--ink3); border: 1px solid var(--line2); border-radius: 5px; padding: 0 5px; }
 #routes-v2 .rv2-spacer { flex: 1; }
-/* Botón de WhatsApp: solo el logo, monocromo en tinta secundaria (sutil). */
-#routes-v2 .rv2-wa { width: 38px; height: 38px; border-radius: 9px; color: var(--ink2); }
-#routes-v2 .rv2-wa svg { width: 19px; height: 19px; }
-#routes-v2 .rv2-wa:hover { color: var(--ink); }
 #routes-v2 .rv2-btn, .rv2-sheet .rv2-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 37px; padding: 0 16px; border-radius: 9px; border: 1px solid var(--line2); background: var(--panel); font-size: 13.5px; font-weight: 700; white-space: nowrap; }
 #routes-v2 .rv2-btn:hover, .rv2-sheet .rv2-btn:hover { border-color: var(--ink3); }
 #routes-v2 .rv2-btn:disabled, .rv2-sheet .rv2-btn:disabled { opacity: .55; }
@@ -222,13 +218,6 @@
 #routes-v2 .rv2-row .when small.done { color: var(--green); font-weight: 700; }
 #routes-v2 .rv2-row .l1 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; min-width: 0; }
 #routes-v2 .rv2-row .l1 .car { font-weight: 800; }
-/* 27-oct (Camilo): «Cambiar hora» en todas las vueltas, a la derecha de la fila. */
-/* 17-nov (Harold: «ese rojo es muy rojo»): el rojo suave del sistema (el de los avisos), no un botón relleno. */
-#routes-v2 .rv2-row .l1 .rv2-xbtn { margin-left: auto; height: 28px; padding: 0 10px; font-size: 12px; flex: 0 0 auto; background: var(--red-soft); border-color: transparent; color: var(--red-ink); }
-#routes-v2 .rv2-row .l1 .rv2-xbtn:hover { border-color: var(--red-ink); }
-#routes-v2 .rv2-row .l1 .rv2-hbtn { margin-left: auto; height: 28px; padding: 0 10px; font-size: 12px; flex: 0 0 auto; }
-#routes-v2 .rv2-caprow { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
-#routes-v2 .rv2-caprow .rv2-cap { margin: 0; }
 #routes-v2 .rv2-row .l1 .drv { color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #routes-v2 .rv2-row .l1 .drv.none { color: var(--red-ink); font-weight: 700; }
 #routes-v2 .rv2-row .l1 .tag { font-size: 11.5px; font-weight: 700; color: var(--green); background: var(--green-soft); border-radius: 999px; padding: 2px 8px; }
@@ -323,8 +312,6 @@
 #routes-v2 .rv2-stops li.end .mono.neg { color: var(--red-ink); }
 #routes-v2 .rv2-stops .rv2-ic { color: var(--orange); }
 #routes-v2 .rv2-stops .rv2-ic:disabled { color: var(--ink3); }
-#routes-v2 .rv2-dfoot { display: flex; gap: 8px; padding: 12px 18px 16px; border-top: 1px solid var(--line); }
-#routes-v2 .rv2-dfoot .rv2-btn { flex: 1; padding: 0 8px; }
 #routes-v2 .rv2-dempty { margin: auto; padding: 40px; text-align: center; color: var(--ink3); font-size: 13.5px; }
 #routes-v2 .rv2-dtop, #routes-v2 .rv2-dbot { display: flex; flex-direction: column; gap: 14px; }
 #routes-v2 .rv2-dtop:empty, #routes-v2 .rv2-dbot:empty { display: none; }
@@ -363,7 +350,7 @@
 
 /* Hojas (modal en PC, hoja inferior en celular) */
 .rv2-scrim { position: fixed; inset: 0; background: rgba(30, 28, 25, .42); z-index: 60; backdrop-filter: blur(2px); }
-.rv2-sheet { position: fixed; z-index: 70; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(500px, 94vw); max-height: 86dvh; display: flex; flex-direction: column; background: var(--panel); border-radius: 20px; box-shadow: var(--shadow-lg); overflow: hidden; }
+.rv2-sheet { position: fixed; z-index: 70; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(500px, 94vw); max-height: 86vh; max-height: 86dvh; display: flex; flex-direction: column; background: var(--panel); border-radius: 20px; box-shadow: var(--shadow-lg); overflow: hidden; }
 .rv2-sheet .rv2-sh-head { display: flex; align-items: flex-start; gap: 10px; padding: 18px 20px 10px; }
 .rv2-sheet .rv2-sh-head h2 { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -.01em; }
 .rv2-sheet .rv2-sh-head p { margin: 3px 0 0; font-size: 12.5px; color: var(--ink2); }
@@ -491,14 +478,21 @@
      20 px del tope, con filas asomándose por encima. */
   #app-main:has(section[data-panel="routes"]:not(.hidden) > #routes-v2:not([hidden])) { padding-top: 0; padding-bottom: 0; }
   #routes-v2 .rv2-bar { padding: 10px 12px; gap: 8px; }
-  #routes-v2 .rv2-title { font-size: 18px; flex: 1; }
+  /* 22-dic-2026 · La barra en el celular, en renglones que no se montan:
+     1) título + «Pegar ruta» + «⋯» (Más) · 2) el día y si está publicado · 3) buscar.
+     «Publicar» va en la barra fija de abajo (#rv2-publishM). «Optimizar» ya no se
+     esconde: está en «Más», como en el computador. Lo que se toca mide 44 px. */
+  #routes-v2 .rv2-title { font-size: 18px; flex: 1; min-width: 0; }
+  #routes-v2 #rv2-julian, #routes-v2 .rv2-maswrap { order: 1; }
+  #routes-v2 .rv2-bar > .rv2-btn { height: 44px; padding: 0 12px; }
+  #routes-v2 .rv2-day { order: 2; }
   #routes-v2 .rv2-day .rv2-ic { width: 44px; height: 44px; }
   #routes-v2 .rv2-day b { min-width: 76px; }
-  #routes-v2 .rv2-wa { width: 44px; height: 44px; }
-  #routes-v2 .rv2-pub { order: 4; }
+  #routes-v2 .rv2-pub { order: 3; margin-left: auto; }
   #routes-v2 .rv2-search { order: 5; width: 100%; height: 44px; }
+  #routes-v2 .rv2-search input { font-size: 16px; }   /* con menos de 16 px el iPhone acerca la página al escribir */
   #routes-v2 .rv2-search kbd { display: none; }
-  #routes-v2 .rv2-bar .rv2-spacer, #routes-v2 #rv2-reopt, #routes-v2 #rv2-publish { display: none; }
+  #routes-v2 .rv2-bar .rv2-spacer, #routes-v2 #rv2-publish { display: none; }
 
 
   #routes-v2 .rv2-stage { padding: 0 12px 12px; gap: 0; flex: none; min-height: auto; }
@@ -511,8 +505,6 @@
   #routes-v2 .rv2-al { max-height: 200px; }
   #routes-v2 .rv2-al li { flex-wrap: nowrap; }
   #routes-v2 .rv2-al li .rv2-btn--sm { height: 40px; }
-  #routes-v2 .rv2-row .l1 .rv2-hbtn { height: 36px; }
-  #routes-v2 .rv2-row .l1 .rv2-xbtn { height: 36px; }
   #routes-v2 .rv2-p { min-height: 40px; align-items: center; }
   #routes-v2 .rv2-map { height: 38vh; }
   #routes-v2 .rv2-stops .rv2-mv { height: 44px; }
@@ -527,15 +519,13 @@
   #routes-v2 .rv2-dbody { padding: 12px; }
   #routes-v2 .rv2-stops .rv2-ic { width: 44px; height: 44px; border-radius: 12px; }
   #routes-v2 .rv2-drv .rv2-ic { width: 44px; height: 44px; border-radius: 12px; }
-  #routes-v2 .rv2-drv .rv2-btn--sm, #routes-v2 .rv2-sug .rv2-btn--sm { height: 44px; padding: 0 16px; }
-  #routes-v2 .rv2-dfoot { padding: 12px 12px calc(14px + env(safe-area-inset-bottom)); }
-  #routes-v2 .rv2-dfoot .rv2-btn { height: 46px; border-radius: 12px; }
+  #routes-v2 .rv2-dacts .rv2-btn--sm, #routes-v2 .rv2-sug .rv2-btn--sm { height: 44px; padding: 0 16px; }
   #routes-v2:where([data-fila="tarjeta"]) .rv2-row .rv2-btn--sm { height: 44px; }
 
   #routes-v2 .rv2-mbar { display: block; position: sticky; bottom: 0; z-index: 5; padding: 12px 12px calc(14px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); margin-top: auto; }
 
   /* Hoja inferior */
-  .rv2-sheet { left: 0; right: 0; top: auto; bottom: 0; transform: none; width: 100%; max-height: 88dvh; border-radius: 22px 22px 0 0; }
+  .rv2-sheet { left: 0; right: 0; top: auto; bottom: 0; transform: none; width: 100%; max-height: 88vh; max-height: 88dvh; border-radius: 22px 22px 0 0; }
   .rv2-sheet .rv2-handle { display: block; width: 40px; height: 5px; border-radius: 3px; background: var(--line2); margin: 10px auto 0; }
   .rv2-sheet .rv2-sh-head { padding: 10px 16px 8px; }
   .rv2-sheet .rv2-sh-head .rv2-ic { width: 44px; height: 44px; }
@@ -546,7 +536,7 @@
   .rv2-sheet .rv2-opt { min-height: 56px; }
   .rv2-sheet .rv2-ack { min-height: 44px; align-items: center; }
   .rv2-sheet .rv2-linkbtn { min-height: 44px; }
-  .rv2-toast { bottom: 96px; }
+  .rv2-toast { bottom: calc(86px + env(safe-area-inset-bottom, 0px)); }   /* encima de la barra de Publicar, también con el borde inferior del iPhone */
   /* 6-dic-2026 · En el celular la hoja sale de abajo y el aviso («… Deshacer», 6 s) quedaba
      ENCIMA de ella: tapaba los campos de «Cambiar hora» (con una sola persona, el campo
      entero) y había que esperar a que se fuera. Con una hoja abierta el aviso sube al borde
@@ -619,8 +609,6 @@
 #routes-v2 .rj-hechas b { font-size: 13.5px; color: var(--green); }
 #routes-v2 .rj-hechas small { font-size: 12.5px; color: var(--ink2); white-space: nowrap; }
 /* 0129: «Asignar conductor» en una vuelta de la ruta de Julián: la lista sale ahí mismo. */
-#routes-v2 .rj-pick { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-#routes-v2 .rj-pick select { font: inherit; font-size: 16px; min-height: 34px; max-width: 220px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); }
 @media (max-width: 767px) {
   #routes-v2 .rj-dia { padding: 12px 16px 24px; }
   /* Volver a pegar · Excel del día · Quitar la ruta: con el dedo (44 px). */
@@ -668,9 +656,8 @@
 #routes-v2 .rv2-row small.rj-regla { display: block; margin-top: 6px; color: var(--ink3); font-size: 12px; }
 
 /* ── 28-oct · «Cambios» de los tripulantes (admin-cambios.js) y «Enrutar» ─────── */
-#routes-v2 #rv2-cambios { position: relative; }
-#routes-v2 #rv2-cambios .rv2-badge { background: var(--orange); color: #FFF; }
-#routes-v2 #rv2-cambios.is-new { border-color: var(--orange); color: var(--orange-ink); }
+/* 22-dic-2026: «Cambios» va en el menú «Más» (estilos al final: «Asignación limpia»). */
+#routes-v2 #rv2-cambios.is-new { color: var(--orange-ink); }
 .rv2-sheet .rc-body { display: flex; flex-direction: column; gap: 10px; }
 .rv2-sheet .rc-sum { margin: 0; font-size: 13.5px; color: var(--ink2); }
 .rv2-sheet .rc-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
@@ -693,8 +680,6 @@
   .rv2-sheet .rc-at { flex-direction: row; gap: 8px; grid-column: 1 / -1; }
   .rv2-sheet .rc-ahora { grid-column: 1 / 2; }
   .rv2-sheet .rc-row .rv2-btn--sm { grid-column: 2; grid-row: 2 / span 2; }
-  #routes-v2 #rv2-cambios span:not(.rv2-badge), #routes-v2 #rv2-enrutar span { display: none; }
-  #routes-v2 #rv2-cambios, #routes-v2 #rv2-enrutar { width: 44px; height: 44px; padding: 0; justify-content: center; }
 }
 
 /* 16-nov-2026: la vuelta que armó el sistema, como fila de la lista (solo lectura). */
@@ -722,3 +707,90 @@
 /* 26-nov: dónde iría el que no tiene carro, y la vuelta donde entró aflojando un tope */
 #routes-v2 .rv2-sugerencia { display: block; margin-top: 6px; font-size: 12.5px; line-height: 1.35; color: var(--red-ink); }
 #routes-v2 .rv2-forzada { display: block; margin-top: 2px; font-weight: 600; }
+
+/* =====================================================================
+   22-dic-2026 · ASIGNACIÓN LIMPIA
+   · La barra: Pegar ruta, «Más» y Publicar. Lo demás va en el menú «Más»
+     (ventanita en el computador, hoja de abajo en el celular).
+   · Cada tarjeta: UNA acción a la vista (el conductor) y «⋯» para lo demás.
+   · El detalle: un solo bloque de acciones.
+   · Las preguntas («¿Seguro…?») salen en la hoja de la app, no en el cuadro
+     del navegador.
+   ===================================================================== */
+
+/* ── «Más»: el menú de la barra ── */
+#routes-v2 .rv2-maswrap { position: relative; flex: 0 0 auto; }
+#routes-v2 #rv2-julian { margin-left: auto; }   /* si la barra se parte en dos renglones, los botones siguen a la derecha */
+#routes-v2 #rv2-mas { position: relative; gap: 6px; padding: 0 12px; }
+#routes-v2 #rv2-mas svg { width: 18px; height: 18px; }
+#routes-v2 #rv2-mas[aria-expanded="true"] { border-color: var(--ink3); background: var(--panel2); }
+#routes-v2 #rv2-mas.is-new { border-color: var(--orange); }
+#routes-v2 #rv2-mas .rv2-badge, #routes-v2 .rv2-mi .rv2-badge { background: var(--orange); color: #FFF; }
+#routes-v2 .rv2-menu { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; }
+#routes-v2 .rv2-menu-box { display: flex; flex-direction: column; gap: 2px; min-width: 268px; max-width: calc(100vw - 32px); max-height: min(70vh, 460px); overflow: auto; padding: 6px; background: var(--panel); border: 1px solid var(--line2); border-radius: 14px; box-shadow: var(--shadow-lg); }
+#routes-v2 .rv2-mi { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); font-size: 14px; font-weight: 600; text-align: left; white-space: nowrap; flex: 0 0 auto; }
+#routes-v2 .rv2-mi:hover:not(:disabled), #routes-v2 .rv2-mi:focus-visible { background: var(--panel2); }
+#routes-v2 .rv2-mi:disabled { opacity: .45; }
+#routes-v2 .rv2-mi svg { width: 17px; height: 17px; flex: 0 0 auto; color: var(--ink2); }
+#routes-v2 .rv2-mi > span:not(.rv2-badge) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* La barra en dos renglones (computador o tableta con menos de ~1340 px: lo mide
+   admin-rutas-v2.js › medir). Arriba: título, día y si está publicado. Abajo: buscar,
+   que ocupa lo que sobre, y Pegar ruta · Más · Publicar a la derecha. El separador de
+   la barra (.rv2-spacer) se usa para cortar el renglón. */
+#routes-v2:where([data-barra="dos"]) .rv2-bar { row-gap: 0; }
+#routes-v2:where([data-barra="dos"]) .rv2-spacer { order: 1; flex: 0 0 100%; height: 0; }
+#routes-v2:where([data-barra="dos"]) :is(.rv2-search, #rv2-julian, .rv2-maswrap, #rv2-publish) { order: 2; margin-top: 10px; }
+#routes-v2:where([data-barra="dos"]) .rv2-search { flex: 1 1 200px; width: auto; min-width: 160px; }
+#routes-v2:where([data-barra="dos"]) #rv2-julian { margin-left: 0; }
+
+/* ── La tarjeta: el conductor (la única acción a la vista) y «⋯» ── */
+#routes-v2 .rv2-row .main { position: relative; min-width: 0; }
+#routes-v2 .rv2-row .l1:has(~ .rv2-masbtn) { padding-right: 36px; }   /* el sitio del «⋯» */
+#routes-v2 .rv2-row .l1 .rv2-drvbtn { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 32px; padding: 0 8px 0 9px; border: 1px solid var(--line2); border-radius: 9px; background: var(--panel); font-weight: 700; color: var(--ink); overflow: hidden; }
+#routes-v2 .rv2-row .l1 .rv2-drvbtn:hover { border-color: var(--ink3); }
+#routes-v2 .rv2-row .l1 .rv2-drvbtn .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#routes-v2 .rv2-row .l1 .rv2-drvbtn svg { width: 14px; height: 14px; flex: 0 0 auto; color: var(--ink3); }
+#routes-v2 .rv2-row .l1 .rv2-drvbtn.none { background: var(--orange-soft); border-color: #EE9A74; color: var(--orange-ink); }
+#routes-v2 .rv2-row .l1 .rv2-drvbtn.none svg { color: var(--orange-ink); }
+#routes-v2 .rv2-row .l1 .rv2-drvbtn.deleg { color: var(--orange-ink); }
+#routes-v2 .rv2-row .l1 .rv2-drvbtn.tomar { color: #4338CA; }
+/* Cómo está la que no tiene conductor (para tomar, en espera…), al lado del botón. */
+#routes-v2 .rv2-row .l1 .rv2-drvnote { font-size: 12.5px; font-weight: 700; color: #4338CA; }
+#routes-v2 .rv2-row .l1 .rv2-drvnote.apoyo { color: #B42318; }
+#routes-v2 .rv2-row .rv2-masbtn { position: absolute; top: -4px; right: -4px; width: 36px; height: 36px; border-color: transparent; background: transparent; color: var(--ink2); }
+#routes-v2 .rv2-row .rv2-masbtn:hover { border-color: var(--line2); background: var(--panel2); }
+#routes-v2 .rv2-row .rv2-masbtn svg { width: 18px; height: 18px; }
+
+/* ── El detalle: un solo bloque de acciones ── */
+#routes-v2 .rv2-dacts { display: flex; flex-wrap: wrap; gap: 8px; }
+#routes-v2 .rv2-dacts .rv2-btn { flex: 1 1 auto; }
+#routes-v2 .rv2-dacts .rv2-xbtn { background: var(--red-soft); border-color: transparent; color: var(--red-ink); }
+#routes-v2 .rv2-dacts .rv2-xbtn:hover { border-color: var(--red-ink); }
+
+/* ── Las hojas nuevas: «Más acciones», la pregunta y «solo en el tablero» ── */
+.rv2-sheet .rv2-masacts { display: flex; flex-direction: column; gap: 8px; }
+.rv2-sheet .rv2-cf-txt { font-size: 14.5px; line-height: 1.5; color: var(--ink); white-space: pre-line; overflow-wrap: anywhere; }
+.rv2-sheet .rv2-solo { padding: 2px 0 4px; cursor: pointer; }
+.rv2-sheet .rv2-opt .rv2-guarda { font-style: normal; font-weight: 700; color: var(--amber-ink); }
+
+@media (max-width: 767px) {
+  /* «Más» en el celular: solo los tres puntos (44 × 44) y el número encima. */
+  #routes-v2 #rv2-mas { width: 44px; height: 44px; padding: 0; }
+  #routes-v2 #rv2-mas > span:not(.rv2-badge) { display: none; }
+  #routes-v2 #rv2-mas .rv2-badge { position: absolute; top: -6px; right: -6px; }
+  /* …y su menú es una hoja de abajo, de borde a borde; tocar lo oscuro la cierra. */
+  #routes-v2 .rv2-menu { position: fixed; inset: 0; z-index: 66; display: flex; align-items: flex-end; background: rgba(30, 28, 25, .42); }
+  #routes-v2 .rv2-menu-box { width: 100%; min-width: 0; max-width: none; max-height: 82vh; max-height: 82dvh; border: 0; border-radius: 22px 22px 0 0; padding: 8px 10px calc(14px + env(safe-area-inset-bottom, 0px)); }
+  #routes-v2 .rv2-menu-box::before { content: ""; flex: 0 0 auto; width: 40px; height: 5px; border-radius: 3px; background: var(--line2); margin: 2px auto 8px; }
+  #routes-v2 .rv2-mi { min-height: 52px; padding: 0 14px; font-size: 15px; white-space: normal; }
+  #routes-v2 .rv2-mi svg { width: 19px; height: 19px; }
+
+  /* La tarjeta: el conductor y «⋯» a la medida del dedo. */
+  #routes-v2 .rv2-row .l1:has(~ .rv2-masbtn) { padding-right: 42px; }
+  #routes-v2 .rv2-row .l1 .rv2-drvbtn { min-height: 40px; padding: 0 10px 0 11px; font-size: 13.5px; }
+  #routes-v2 .rv2-row .rv2-masbtn { top: -6px; right: -6px; width: 44px; height: 44px; }
+
+  /* El detalle: los botones en dos columnas, altos. */
+  #routes-v2 .rv2-dacts .rv2-btn { flex: 1 1 calc(50% - 4px); }
+}

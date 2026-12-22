@@ -41,6 +41,10 @@
     x: svg('<path d="M18 6 6 18M6 6l12 12"/>'),
     back: svg('<path d="m15 18-6-6 6-6"/>'),
     search: svg('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>'),
+    // 22-dic-2026: «⋯» (más acciones), el conductor de la tarjeta y su flecha.
+    mas: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
+    user: svg('<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>'),
+    chev: svg('<path d="m6 9 6 6 6-6"/>'),
   };
 
   /* ---------- 2. Reglas de negocio (README §4) ---------- */
@@ -516,8 +520,12 @@
   function medir() {
     const r = root(); if (!r || r.hidden) return;
     const C = r.clientWidth;
-    if (mq('(max-width: 767px)')) { r.dataset.lay = 'cajon'; r.dataset.fila = 'tarjeta'; r.dataset.det = ''; return; }
+    if (mq('(max-width: 767px)')) { r.dataset.lay = 'cajon'; r.dataset.fila = 'tarjeta'; r.dataset.det = ''; r.dataset.barra = ''; return; }
     if (!C) return;
+    // 22-dic-2026: la barra cabe en un renglón desde ~1340 px (título, día, chip, buscar,
+    // Pegar ruta, Más y Publicar). Con menos se parte A PROPÓSITO en dos —arriba el día,
+    // abajo buscar y los botones— para que «Publicar» no caiga solo a un tercer renglón.
+    r.dataset.barra = C >= 1340 ? 'una' : 'dos';
     // 28-oct-2026 (Camilo, video y audios): el detalle con el mapa ya NO va fijo a la
     // derecha en ningún ancho. «Antes cuando uno presionaba desplegaba esto como una
     // pestañita al lado»: eso es el cajón, que sale al tocar la vuelta; así la lista
@@ -782,6 +790,37 @@
     // carga vieja se descarta (cargarDia). Antes se apagaban y una consulta
     // colgada dejaba al jefe atrapado en ese día hasta recargar la página.
     $$('[data-act="nav"]', root()).forEach((b) => { b.disabled = false; });
+    syncMas();
+  }
+
+  // ── 22-dic-2026 · «Más»: el menú de la barra ────────────────────────────────
+  // En la barra quedan Pegar ruta y Publicar; lo demás (PreRuta, Optimizar, Repartir
+  // conductores, Llegadas en espera, Excel del día y Cambios de tripulantes) va aquí.
+  // Son los mismos botones de antes, con sus ids y sus escuchas: el menú solo los
+  // muestra y los esconde (index.html). Se cierra con Escape, tocando afuera o al elegir.
+  const masAbierto = () => !!(el.menu && !el.menu.hidden);
+  const itemsMas = () => (el.menu ? $$('.rv2-mi', el.menu).filter((b) => !b.hidden) : []);
+  function abrirMas() {
+    if (!el.menu || !el.mas) return;
+    el.menu.hidden = false; el.mas.setAttribute('aria-expanded', 'true');
+    const f = itemsMas().find((b) => !b.disabled); if (f) f.focus();
+  }
+  function cerrarMas(conFoco) {
+    if (!masAbierto()) return;
+    const dentro = el.menu.contains(document.activeElement);
+    el.menu.hidden = true; el.mas.setAttribute('aria-expanded', 'false');
+    // El foco vuelve a «Más», salvo que lo elegido ya haya abierto una hoja.
+    if (conFoco || (dentro && el.sheet.hidden)) el.mas.focus();
+  }
+  // El número de «Más»: lo nuevo de «Cambios de tripulantes». Lo cuenta admin-cambios.js
+  // en su botón; aquí solo se copia, para que se vea con el menú cerrado.
+  function syncMas() {
+    if (!el.mas || !el.masN) return;
+    const c = $('#rv2-cambios'), bd = c && c.querySelector('.rv2-badge');
+    const n = c && !c.hidden && bd && !bd.hidden ? (bd.textContent || '').trim() : '';
+    el.masN.textContent = n || '0'; el.masN.hidden = !n;
+    el.mas.classList.toggle('is-new', !!n);
+    el.mas.setAttribute('aria-label', n ? `Más acciones del día · ${n === '1' ? '1 cambio nuevo' : n + ' cambios nuevos'} de tripulantes` : 'Más acciones del día');
   }
 
   // Lo que hay que resolver antes de publicar, en palabras. Nada más: lo que
@@ -1105,40 +1144,108 @@
       }
       return `<button class="rv2-p" ${attrs}><span class="mono">${hhmm(st.time)}</span><span class="nm">${hl(a.n || 'Tripulante')}</span><span class="pl">${hl(a.zona || '')}</span></button>`;
     }).join('');
+    // 22-dic-2026 · UNA acción a la vista (ver drvBtn, más abajo): quién la hace ES el
+    // botón; si la vuelta ya arrancó o terminó, es solo texto, como antes.
+    const edita = horaEditable(r);
+    const de = lle ? `${r.vehicle}, ${horaLeida(r)}` : `${r.vehicle} de las ${horas(r)}`;
+    const drv = (cls, html, title) => (edita ? drvBtn(`data-act="assign" data-id="${esc(r.id)}"`, cls, html, title, de)
+      : `<span class="drv${cls ? ' ' + cls : ''}"${title ? ` title="${esc(title)}"` : ''}>${html}</span>`);
+    // Sin conductor y para tomar o en espera: el botón dice qué se puede hacer («Asignar
+    // conductor») y al lado va cómo está, con las mismas palabras de antes.
+    const sinDrv = (cls, estado, title) => (edita ? drvBtn(`data-act="assign" data-id="${esc(r.id)}"`, 'none', 'Asignar conductor', '', de) + `<span class="rv2-drvnote ${cls}" title="${esc(title)}">${estado}</span>`
+      : `<span class="drv ${cls}" title="${esc(title)}">${estado}</span>`);
     const aria = `${r.vehicle}, ${TYPE[r.type]}, ${horaLeida(r)}${r.status === 'risk' ? ', llega tarde' : ''}, ${r.stops.map((s) => nombre(s.crewId)).join(', ')}`;
     return `<div class="rv2-row" role="button" tabindex="0" data-id="${esc(r.id)}" data-s="${r.status}"${fin ? ` data-fin="${fin}"` : ''}${ui.sel === r.id ? ' aria-current="true"' : ''} aria-label="${esc(aria)}">` +
       `<div class="when">${L ? vistaHTML(L) : `<b class="mono">${horas(r)}</b><small>${sub}</small>`}${estado}${r.avisos ? r.avisos.map((t) => `<small class="late rv2-forzada">⚠ ${esc(t)}</small>`).join('') : ''}</div>` +
       `<div class="main"><div class="l1"><span class="rv2-pill ${r.type}">${TYPE[r.type]}</span><b class="car">${hl(r.vehicle)}</b>` +
       (r.delegada
-        ? `<span class="drv deleg" title="La hace alguien de afuera: ningún conductor la ve">Delegada${r.delegName ? ' · ' + hl(r.delegName) : ''}</span>`
+        ? drv('deleg', `Delegada${r.delegName ? ' · ' + hl(r.delegName) : ''}`, 'La hace alguien de afuera: ningún conductor la ve')
         : r.tomar
-        ? (d ? `<span class="drv">${hl(d.name)}</span> ` + (enDespacho(r)
+        ? (d ? drv('', hl(d.name), '') + ' ' + (enDespacho(r)
               ? '<span class="tag tomar" title="Estaba en espera y el sistema se la dio con la hora del vuelo">se la dio el sistema</span>'
               : '<span class="tag tomar" title="La dejaste para tomar y este conductor la tomó">la tomó</span>')
             + (apoyoDe(r) ? ` <span class="tag apoyo" title="El sistema se la dio al carro que llega primero y avisó a los jefes">espera ~${apoyoDe(r).espera || '?'} min · pidió apoyo</span>` : '')
           : apoyoDe(r)
-          ? `<span class="drv tomar apoyo" title="El sistema no encontró un conductor que alcance y avisó a los jefes">En espera · pidió apoyo ${horaDeISO(apoyoDe(r).at)}</span>`
+          ? sinDrv('tomar apoyo', `En espera · pidió apoyo ${horaDeISO(apoyoDe(r).at)}`, 'El sistema no encontró un conductor que alcance y avisó a los jefes')
           : enDespacho(r)
-          ? '<span class="drv tomar" title="El sistema se la da al carro que esté o vaya a estar en JMC cuando el vuelo confirme la hora. Si nadie alcanza, te avisa.">En espera · la reparte el sistema</span>'
-          : '<span class="drv tomar" title="La ven los conductores del turno en «Vueltas para tomar»">Para tomar · nadie la ha tomado</span>')
-        : `<span class="drv${d ? '' : ' none'}">${d ? hl(d.name) : 'Sin conductor'}</span>${r.propio ? ' <span class="tag own" title="Conductor puesto solo a esta vuelta">solo esta vuelta</span>' : ''}`) +
-      `${enCurso}${horaEditable(r) ? btnCancelar(r.stops.filter((x) => !atendida(x.crewId)).map((x) => { const a = aux(x.crewId) || {}; return a.guest ? null : { rid: a.reservationId, nm: a.n || 'Tripulante' }; })) : ''}</div><div class="people">${chips}</div>${accionesFila(r, d)}</div></div>`;
+          ? sinDrv('tomar', 'En espera · la reparte el sistema', 'El sistema se la da al carro que esté o vaya a estar en JMC cuando el vuelo confirme la hora. Si nadie alcanza, te avisa.')
+          : sinDrv('tomar', 'Para tomar · nadie la ha tomado', 'La ven los conductores del turno en «Vueltas para tomar»'))
+        : drv(d ? '' : 'none', d ? hl(d.name) : (edita ? 'Asignar conductor' : 'Sin conductor'), '') + (r.propio ? ' <span class="tag own" title="Conductor puesto solo a esta vuelta">solo esta vuelta</span>' : '')) +
+      `${enCurso}</div><div class="people">${chips}</div>${edita ? btnMas(`data-id="${esc(r.id)}"`, de) : ''}</div></div>`;
   }
 
-  // 17-nov-2026 (Harold: «no tiene sentido que, porque se programó diferente, tengan
-  // opciones diferentes»): TODAS las tarjetas que no han arrancado traen los mismos
-  // tres botones, en el mismo sitio (debajo de la gente): Cambiar hora, conductor y
-  // Delegar. Antes la del tablero solo mostraba «Cambiar hora» y lo demás estaba
-  // dentro del detalle. Abren las mismas hojas de siempre.
-  function accionesFila(r, d) {
-    if (!horaEditable(r)) return '';
-    const l = rtLaneOf(r.id) || {};
-    const de = r.type === 'llegada' ? `${esc(r.vehicle)}, ${esc(horaLeida(r))}` : `${esc(r.vehicle)} de las ${horas(r)}`;
-    return '<div class="rj-acts">' +
-      `<button class="rv2-btn rv2-btn--sm" data-act="hora" data-id="${esc(r.id)}" aria-label="Cambiar la hora de ${de}">Cambiar hora</button>` +
-      `<button class="rv2-btn rv2-btn--sm" data-act="assign" data-id="${esc(r.id)}" aria-label="${d ? 'Cambiar' : 'Asignar'} el conductor de ${de}">${d ? 'Cambiar conductor' : 'Asignar conductor'}</button>` +
-      `<button class="rv2-btn rv2-btn--sm" data-act="delegar" data-id="${esc(r.id)}" aria-label="Delegar ${de}">${l.deleg ? 'Cambiar a quién' : 'Delegar'}</button>` +
-      '</div>';
+  // ── 22-dic-2026 · UNA acción a la vista por tarjeta ─────────────────────────
+  // Cada tarjeta que no había arrancado traía cuatro botones (Cambiar hora, conductor,
+  // Delegar y, arriba, el rojo de Cancelar traslado): en el celular eran dos renglones
+  // de botones por vuelta y el día no cabía en la pantalla. Queda a la vista lo que se
+  // toca todos los días —el conductor: se toca y se cambia— y «⋯» abre lo demás en una
+  // hoja. Los botones de la hoja son los MISMOS de antes (mismo data-act o data-rj-*,
+  // mismas hojas, mismo guardado): solo cambiaron de sitio. Sigue lo que pidió Harold el
+  // 17-nov («no tiene sentido que, porque se programó diferente, tengan opciones
+  // diferentes»): las tres clases de fila (tablero, la que armó el sistema, la pegada)
+  // traen lo mismo, en el mismo sitio.
+  // El conductor de la tarjeta. attrs: a dónde va el toque (data-act="assign" en el
+  // tablero; data-rj-drv en las otras dos). html: lo que se lee (el nombre, «Asignar
+  // conductor», «Delegada · …», «Para tomar · …»).
+  // Cuánto se ignoran los toques sobre una hoja que aplica al elegir, recién abierta.
+  const TOQUE_MS = 400;
+  const drvBtn = (attrs, cls, html, title, de) => `<button type="button" class="drv${cls ? ' ' + cls : ''} rv2-drvbtn" ${attrs}${title ? ` title="${esc(title)}"` : ''} aria-label="${/\bnone\b/.test(cls || '') ? `Asignar conductor${de ? ' a ' + esc(de) : ''}` : `Conductor${de ? ' de ' + esc(de) : ''}: ${String(html).replace(/<[^>]+>/g, '')}. Toca para cambiarlo`}">${IC.user}<span class="n">${html}</span>${IC.chev}</button>`;
+  const btnMas = (attrs, de) => `<button type="button" class="rv2-ic rv2-masbtn" data-act="masfila" ${attrs}${de ? ` data-de="${esc(de)}"` : ''} aria-haspopup="dialog" aria-label="Más acciones" title="Más acciones${de ? ' de ' + esc(de) : ''}">${IC.mas}</button>`;
+  // Una acción como renglón de la hoja «⋯» ({ attrs, t, sub, cls }).
+  const optMas = (a) => `<button type="button" class="rv2-opt${a.drop ? ' rv2-opt--drop' : ''}${a.cls ? ' ' + a.cls : ''}" ${a.attrs}><span class="t"><b>${a.t}</b></span>${a.sub ? `<small>${a.sub}</small>` : ''}</button>`;
+  // Las acciones de una vuelta del tablero: las usa la hoja «⋯» de la tarjeta (con
+  // «Mover a…» por persona) y el bloque único del detalle (con el conductor).
+  function accionesVuelta(r, o) {
+    o = o || {}; const out = [];
+    if (!r) return out;
+    const l = rtLaneOf(r.id) || {}, d = conductor(r.driverId), id = esc(r.id), lle = r.type === 'llegada';
+    if (o.conductor && r.fija !== 'completed') out.push({ attrs: `data-act="assign" data-id="${id}"`, t: d || r.delegada ? 'Cambiar conductor' : 'Asignar conductor', cls: d || r.delegada ? '' : 'rv2-btn--soft' });
+    if (!horaEditable(r)) return out;
+    out.push({ attrs: `data-act="hora" data-id="${id}"`, t: 'Cambiar hora', sub: lle ? 'Cuándo sale el carro a recogerlos.' : 'La hora de cada recogida.' });
+    out.push({ attrs: `data-act="delegar" data-id="${id}"`, t: l.deleg ? 'Cambiar a quién' : 'Delegar', sub: l.deleg ? 'Otra persona de tu libreta, o a mano.' : 'La hace alguien de afuera (tu carro, un Uber).' });
+    const quedan = r.stops.filter((x) => !atendida(x.crewId));
+    if (o.mover) quedan.forEach((x) => out.push({ attrs: `data-act="move" data-crew="${esc(x.crewId)}" data-from="${id}"`, t: `Mover a ${esc(nombre(x.crewId))}`, sub: 'A otra vuelta, a una sola o dejarlo sin carro.' }));
+    const cx = accCancelar(quedan.map((x) => { const a = aux(x.crewId) || {}; return a.guest ? null : { rid: a.reservationId, nm: a.n || 'Tripulante' }; }));
+    if (cx) out.push(cx);
+    return out;
+  }
+  const hojaMas = (de, acc) => {
+    openSheet(sheetHead('Más acciones', esc(de || '')) + `<div class="rv2-sh-body"><div class="rv2-masacts" id="rv2-masacts">${acc.map(optMas).join('')}</div></div>`
+      + '<div class="rv2-sh-foot"><button class="rv2-btn" data-act="sclose">Cerrar</button></div>');
+    setLabel();
+  };
+  // «⋯» de una vuelta del tablero.
+  function openMasFila(id) {
+    const r = D && D.byId[id]; if (!r) return;
+    const acc = accionesVuelta(r, { mover: true });
+    if (acc.length) hojaMas(`${r.vehicle} · ${TYPE[r.type]} · ${horaLeida(r)}`, acc);
+  }
+  // «⋯» de una vuelta que armó el sistema o de una pegada: sus acciones las da
+  // admin-ruta-julian.js (accionesPeg, con sus data-rj-*); aquí se suman pasar a alguien
+  // a otra vuelta (0167) y cancelar el traslado (17-nov), que son de este archivo.
+  function openMasPeg(vid, de) {
+    const v = vueltasSueltas().find((x) => x.id === vid), RJ = window.RendioRutaJulian;
+    if (!v || !RJ || typeof RJ.acciones !== 'function') return;
+    const lle = v.type === 'lle';
+    const SUB = { hora: lle ? 'Cuándo sale el carro a recogerlos.' : 'La hora de cada recogida y el «Deben estar».', quien: 'Otra persona de tu libreta, o a mano.',
+      deleg: v.delegated ? 'Vuelve a la lista para que un conductor la tome.' : 'La hace alguien de afuera (tu carro, un Uber).' };
+    const acc = accionesSueltas(v).filter((a) => a.k !== 'drv').map((a) => ({ attrs: a.attrs, t: esc(a.t), sub: SUB[a.k] || '' }));
+    if (!acc.length) return;   // ya arrancó o terminó: no hay nada que cambiarle
+    if (pasable()) (v.pendientes || []).filter((g) => g.rid).forEach((g) => acc.push({
+      attrs: `data-act="pasar" data-rid="${esc(g.rid)}" data-from="${esc(v.id)}" data-tipo="${lle ? 'lle' : 'sal'}" data-nm="${esc(g.name || 'Tripulante')}"`,
+      t: `Pasar a ${esc(g.name || 'Tripulante')} a otra vuelta`, sub: 'Se guarda ya, sin Publicar.' }));
+    const cx = accCancelar((v.pendientes || []).map((g) => ({ rid: g.rid, nm: g.name || 'Tripulante' })));
+    if (cx) acc.push(cx);
+    hojaMas(de || `${v.autoCreated ? 'La armó el sistema' : 'Ruta de Julián'} · ${lle ? 'Llegada' : 'Salida'}`, acc);
+  }
+  // Las acciones (admin-ruta-julian.js) de una vuelta suelta que todavía se puede cambiar.
+  // «Cambiar hora» (admin_manual_route_set_times) solo acepta vueltas para tomar o
+  // pegadas: en una del tablero con conductor fijo fallaría, así que no sale.
+  function accionesSueltas(v) {
+    const RJ = window.RendioRutaJulian;
+    if (!v || rt.source !== 'live' || !RJ || typeof RJ.acciones !== 'function') return [];
+    const acc = RJ.acciones(v);
+    return v.fuera && !v.pool ? acc.filter((a) => a.k !== 'hora') : acc;
   }
 
   function emptyHTML() {
@@ -1312,12 +1419,26 @@
     // 18-nov: la que sale pasada la medianoche (o trae gente de ayer) también va como
     // fila propia; si era del tablero y no tiene conductor ni está para tomar, se dice así.
     const sinNadie = !!v.fuera && !v.driverProfileId && !v.pool;
+    // 17-nov-2026 (Harold: «todo eso debería poder moverse por si el admin quiere hacer
+    // algún cambio»): las mismas acciones de una vuelta pegada (conductor, hora, delegar;
+    // admin-ruta-julian.js · accionesPeg). Aplican al momento, sin Publicar.
+    // 22-dic-2026: a la vista queda UNA —el conductor, que es el botón— y «⋯» abre las demás.
+    const acc = p.fija !== 'completed' && fin !== 'sinmarcar' ? accionesSueltas(v) : [];
+    const aDrv = acc.find((a) => a.k === 'drv');
+    const de = `${TYPE[p.type]} de las ${hhmm(p.pickup)}`;
+    const drv = (cls, html, title) => (aDrv ? drvBtn(aDrv.attrs, cls, html, title, de)
+      : `<span class="drv${cls ? ' ' + cls : ''}"${title ? ` title="${esc(title)}"` : ''}>${html}</span>`);
+    // Sin conductor: el botón dice qué se puede hacer («Asignar conductor») y al lado va
+    // cómo está (para tomar, en espera), con las mismas palabras de antes.
+    const sinDrv = (estado, title) => (aDrv ? drvBtn(aDrv.attrs, 'none', 'Asignar conductor', '', de) + `<span class="rv2-drvnote tomar" title="${esc(title)}">${estado}</span>`
+      : `<span class="drv tomar" title="${esc(title)}">${estado}</span>`);
     const quien = v.driverProfileId
-      ? `<span class="drv">${hl(v.conductor || 'Conductor')}</span>`
-      : sinNadie ? `<span class="drv tomar" title="Nadie la tiene y los conductores no la ven para tomar. Asígnale conductor aquí.">${v.delegated ? 'Delegada' : 'Sin conductor'}</span>`
+      ? drv('', hl(v.conductor || 'Conductor'), '')
+      : sinNadie ? (v.delegated || !aDrv ? drv('tomar', v.delegated ? 'Delegada' : 'Sin conductor', 'Nadie la tiene y los conductores no la ven para tomar. Asígnale conductor aquí.')
+        : drvBtn(aDrv.attrs, 'none', 'Asignar conductor', 'Nadie la tiene y los conductores no la ven para tomar. Asígnale conductor aquí.', de))
       : (enDespacho(p)
-        ? '<span class="drv tomar" title="El sistema se la da al carro que esté o vaya a estar en JMC cuando el vuelo confirme la hora. Si nadie alcanza, te avisa.">En espera · la reparte el sistema</span>'
-        : '<span class="drv tomar" title="La ven los conductores del turno en «Vueltas para tomar»">Para tomar · nadie la ha tomado</span>');
+        ? sinDrv('En espera · la reparte el sistema', 'El sistema se la da al carro que esté o vaya a estar en JMC cuando el vuelo confirme la hora. Si nadie alcanza, te avisa.')
+        : sinDrv('Para tomar · nadie la ha tomado', 'La ven los conductores del turno en «Vueltas para tomar»'));
     const chips = p.g.map((g) => {
       const a = (rt.rv2AuxSolas || {})[g.rid] || {};
       const o = lle ? salidaLle(a) : {};
@@ -1327,14 +1448,6 @@
         `<span class="nm">${hl(g.name || 'Tripulante')}${g.guest ? ' <em>(sin cuenta)</em>' : ''}</span>${lle && o.par ? `<span class="org">(${hl(o.par)})</span>` : ''}` +
         `${a.zona ? `<span class="pl">${lle ? '→ ' : ''}${hl(a.zona)}</span>` : ''}</span>`;
     }).join('');
-    // 17-nov-2026 (Harold: «todo eso debería poder moverse por si el admin quiere hacer
-    // algún cambio»): los mismos botones de una vuelta pegada (conductor, hora, delegar;
-    // admin-ruta-julian.js · botonesPeg). Aplican al momento, sin Publicar.
-    const RJ = window.RendioRutaJulian;
-    let btns = p.fija !== 'completed' && fin !== 'sinmarcar' && rt.source === 'live' && RJ && typeof RJ.botones === 'function' ? RJ.botones(v) : '';
-    // «Cambiar hora» (admin_manual_route_set_times) solo acepta vueltas para tomar o
-    // pegadas: en una del tablero con conductor fijo el botón fallaría, así que no sale.
-    if (btns && v.fuera && !v.pool) btns = btns.replace(/<button\b[^>]*\bdata-rj-hora=[^>]*>[^<]*<\/button>/, '');
     const L = vistaFila(p);   // 17-nov: una llegada se lee por la hora del vuelo
     // 21-dic: una salida con «Deben estar» dice también cuándo llega a JMC (como la fila del tablero).
     // …y con «Deben estar» lo dice por su nombre (como la ruta pegada): «deben estar en JMC».
@@ -1351,7 +1464,7 @@
       `<div class="when">${L ? vistaHTML(L) : `<b class="mono">${horaGrande}</b><small>${subSola}</small>`}${estado}</div>` +
       `<div class="main"><div class="l1"><span class="rv2-pill ${p.type}">${TYPE[p.type]}</span>` +
       `<span class="tag rj-tag" title="${esc(deQue[1])}">${esc(deQue[0])}</span>` +
-      `${quien}${btns ? btnCancelar((v.pendientes || []).map((g) => ({ rid: g.rid, nm: g.name || 'Tripulante' }))) : ''}</div><div class="people">${chips}</div>${!lle && deQue[0] === 'La armó el sistema' && p.g.length > 1 ? '<small class="rj-regla">Cuando alguien entra, se recoge de primero: no le mueve la hora a los demás.</small>' : ''}${btns ? `<div class="rj-acts">${btns}</div>` : ''}</div></div>`;
+      `${quien}</div><div class="people">${chips}</div>${!lle && deQue[0] === 'La armó el sistema' && p.g.length > 1 ? '<small class="rj-regla">Cuando alguien entra, se recoge de primero: no le mueve la hora a los demás.</small>' : ''}${acc.length ? btnMas(`data-v="${esc(v.id)}"`, de) : ''}</div></div>`;
   }
   // ── 0167 · Pasar a alguien a OTRA vuelta ya publicada, al momento ───────────
   // Harold, 17-nov: «poder mover la cajita del nombre y pasarlo a otro combo y
@@ -1401,12 +1514,9 @@
   function openPasar(rid, nm, tipo, from) {
     if (!pasable() || !rid) return;
     const ops = destinosPasar(tipo, from);
-    // 29-nov-2026 (0186): también desde aquí se cambia la hora o el vuelo de su pedido.
-    let cp = '';
-    try { const x = auxDeReserva(rid); cp = x && x.a ? optCambiarPedido(x.a, rid, nm) : ''; } catch (_) { cp = ''; }
     openSheet(sheetHead(`Pasar a ${esc(nm)} a…`, 'Se guarda ya, sin Publicar: le llega el aviso a la persona, al conductor que la recibe y al que la tenía.')
       + `<div class="rv2-sh-body"><div class="rv2-mvopts">${ops.length ? ops.map((o) => optPasar(o, rid, nm, from)).join('')
-        : `<p class="rv2-impact">No hay otra ${tipo === 'lle' ? 'llegada' : 'salida'} publicada que no haya arrancado.</p>`}${cp}</div></div>`
+        : `<p class="rv2-impact">No hay otra ${tipo === 'lle' ? 'llegada' : 'salida'} publicada que no haya arrancado.</p>`}</div></div>`
       + `<div class="rv2-sh-foot"><button class="rv2-btn rv2-btn--danger" data-act="cancelartras" data-rid="${esc(rid)}" data-nm="${esc(nm)}">Cancelar traslado</button><button class="rv2-btn" data-act="sclose">Cerrar</button></div>`);
   }
   // ── 17-nov-2026 · Cancelar un traslado desde Asignación ─────────────────────
@@ -1423,12 +1533,15 @@
       + `<div class="rv2-sh-foot"><button class="rv2-btn" data-act="sclose">No, dejarlo</button><button class="rv2-btn rv2-btn--cta rv2-btn--danger" id="rv2-cx-ok" data-rid="${esc(rid)}" data-nm="${esc(nm)}">Sí, cancelar traslado</button></div>`);
     $('#rv2-cx-ok').addEventListener('click', () => doCancelar(rid, nm));
   }
-  // El botón rojo de la tarjeta (arriba a la derecha): Harold, 17-nov, «0 intuitivo»
-  // lo de tocar la cajita. gente: [{ rid, nm }] de los que aún se pueden cancelar.
-  function btnCancelar(gente) {
+  // «Cancelar traslado» de la vuelta (Harold, 17-nov: «0 intuitivo» lo de tocar la
+  // cajita). 22-dic: dejó de ser el botón rojo de la tarjeta; va en la hoja «⋯» y en el
+  // bloque de acciones del detalle, con el mismo data-act. gente: [{ rid, nm }] de los
+  // que aún se pueden cancelar. null si no hay a quién.
+  function accCancelar(gente) {
     const g = (gente || []).filter((x) => x && x.rid);
-    if (!g.length || rt.source !== 'live' || !window.Api || typeof Api.adminCancelReservation !== 'function') return '';
-    return `<button class="rv2-btn rv2-btn--sm rv2-xbtn" data-act="cancelarfila" data-g="${esc(JSON.stringify(g))}" aria-label="Cancelar el traslado de ${esc(g.map((x) => x.nm).join(', '))}">Cancelar traslado</button>`;
+    if (!g.length || rt.source !== 'live' || !window.Api || typeof Api.adminCancelReservation !== 'function') return null;
+    return { attrs: `data-act="cancelarfila" data-g="${esc(JSON.stringify(g))}" aria-label="Cancelar el traslado de ${esc(g.map((x) => x.nm).join(', '))}"`, t: 'Cancelar traslado', cls: 'rv2-xbtn', drop: true,
+      sub: g.length === 1 ? `Cancela el pedido de ${esc(String(g[0].nm).split(' ')[0])}: sale de la vuelta y se le avisa.` : 'Eliges a quién; los demás siguen igual.' };
   }
   function cancelarDeFila(json) {
     let g = []; try { g = JSON.parse(json || '[]'); } catch (_) { g = []; }
@@ -1465,109 +1578,20 @@
       if (ok) { ok.disabled = false; ok.textContent = 'Sí, cancelar traslado'; }
     } finally { cancelando = false; }
   }
-  // ── 29-nov-2026 · Cambiar la hora y el vuelo de un PEDIDO que ya existe (0186) ──
-  // Cris, 28-nov 10:29 a. m.: «cuando los tripulantes me dicen… llego más tarde, pásame
-  // para el vuelo tal… uno le actualiza manual, no actualiza la hora». No había cómo:
-  // «Cambiar hora» y volver a pegar la ruta cambian la hora de la VUELTA, y la fila de
-  // una llegada se lee por la hora del vuelo o del pedido. El rodeo era cancelar el
-  // traslado y volver a crearlo (unos 40 pares desde el 20-nov, con motivos «Cambia
-  // hora», «Demorado»…). Ahora el jefe cambia el pedido (admin_change_reservation,
-  // 0186): queda anotado en el registro de cambios del pedido como hecho por un jefe
-  // (la hoja «Cambios» solo muestra lo que hacen los tripulantes). NO mueve la vuelta:
-  // al guardar se vuelve a leer el día y el jefe le corre la hora o lo pasa si hace falta.
-  // Sin 0186 (o sin el envoltorio en api.js) lo dice y no hace nada más.
-  const FALTA_0186 = 'Falta la actualización 0186 de la base.';
-  const falta0186 = (e) => !!e && (e.code === 'PGRST202' || e.code === '42883' || /0186|could not find the function|function .*admin_change_reservation.* does not exist/i.test(String(e.message || '')));
-  const soloVuelo = (v) => String(v || '').replace(/[\s-]/g, '').toUpperCase();
-  const diaBogDe = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
-  // «13:15» → la fecha y hora más cercana a la que tenía (23:40 → 00:35 es del día siguiente).
-  function isoCercaDe(hm, baseIso) {
-    const x = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(String(hm || '')), t0 = Date.parse(baseIso);
-    if (!x || !isFinite(t0) || Number(x[1]) > 23 || Number(x[2]) > 59) return null;
-    const dia = diaBogDe(new Date(t0).toISOString());
-    return [-1, 0, 1].map((n) => `${sumarDias(dia, n)}T${pad(Number(x[1]))}:${x[2]}:00-05:00`)
-      .sort((p, q) => Math.abs(Date.parse(p) - t0) - Math.abs(Date.parse(q) - t0))[0];
-  }
-  // El botón, igual en las tres hojas donde se toca a una persona (Mover, Ubicar, Pasar).
-  // INTERRUPTORES (29-nov-2026). Dos cosas de esta entrega no se pudieron comprobar
-  // con una sesión de jefe ni con datos reales antes de publicar, así que nacen
-  // APAGADAS y se encienden desde config.js (que es distinto en dev y en main):
-  //   RUTAS_CAMBIAR_PEDIDO  → el botón «Cambiar hora/vuelo del pedido». Necesita la
-  //                           migración 0186 aplicada en esa base.
-  //   RUTAS_AVISO_CAMBIOS   → el aviso «Hay N cambios de tripulantes · Recargar».
+  // INTERRUPTORES (29-nov-2026). Lo que no se pudo comprobar con una sesión de jefe ni
+  // con datos reales antes de publicar nace APAGADO y se enciende desde config.js (que
+  // es distinto en dev y en main):
+  //   RUTAS_AVISO_CAMBIOS → el aviso «Hay N cambios de tripulantes · Recargar».
   // Sin la llave en config.js (o en false) el tablero se ve y se comporta como antes.
+  // 22-dic-2026: se quitó RUTAS_CAMBIAR_PEDIDO («Cambiar hora/vuelo del pedido», 0186).
+  // Nunca se encendió en ningún ambiente; su código quedó en el historial de git.
   const interruptor = (k) => { try { return !!(window.RENDIO_CONFIG && window.RENDIO_CONFIG[k] === true); } catch (_) { return false; } };
-  function optCambiarPedido(a, rid, nm) {
-    if (!interruptor('RUTAS_CAMBIAR_PEDIDO')) return '';
-    if (!a || !rid || a.guest || rt.source !== 'live') return '';
-    return `<button class="rv2-opt" data-act="cambiarpedido" data-rid="${esc(rid)}" data-nm="${esc(nm || a.n || 'Tripulante')}"><span class="t"><b>Cambiar hora/vuelo del pedido</b></span>` +
-      `<small>Si llega a otra hora o en otro vuelo: cambia lo que pidió (hoy ${a.type === 'lle' ? horaTxt(a) : 'presentación'} ${esc(a.dl || '—')}${a.vuelo && !a.tierra ? ' · ' + esc(a.vuelo) : ''}). Se guarda ya.</small></button>`;
-  }
-  function openCambiarPedido(rid, nm) {
-    if (rt.source !== 'live' || !rid) return;
-    if (!window.Api || typeof Api.adminChangeReservation !== 'function') { toast(FALTA_0186); return; }
-    const x = auxDeReserva(rid), a = x && x.a;
-    if (!a || !a.dl) { toast('No encontré ese pedido en el día cargado: recarga el día.'); return; }
-    const quien = nm || a.n || 'Tripulante';
-    const lle = a.type === 'lle';
-    const base = a.at || `${rt.day || ui.dia}T${a.dl}:00-05:00`;
-    const sinVuelo = !!a.tierra;   // de tierra o de reserva (hotel, JMC): no lleva vuelo
-    const que = lle ? (a.reserva ? 'Termina la asignación' : (a.tierra ? 'Sale del terminal' : 'Aterriza')) : 'Presentación en JMC';
-    openSheet(sheetHead(`Cambiar hora/vuelo del pedido · ${esc(quien)}`,
-      `${lle ? 'Llegada' : 'Salida'} de las ${esc(a.dl)}${a.vuelo && !sinVuelo ? ' · ' + esc(a.vuelo) : ''}. Cambia el pedido (lo que pidió), no la vuelta: se guarda ya, queda anotado como hecho por Coordinación y se vuelve a leer el día. Si su vuelta ya no le sirve, córrele la hora o pásalo después.`)
-      + '<div class="rv2-sh-body rj-hora">'
-      + `<label class="rj-h-p"><input type="time" id="rv2-cp-hora" value="${esc(a.dl)}"><span><b>${que}</b></span></label>`
-      + (sinVuelo ? `<p class="rv2-impact">${a.reserva ? 'Es de reserva' : 'Es de trabajo en tierra'}: no lleva vuelo. Solo se cambia la hora.</p>`
-        : `<label class="rj-h-p"><input type="text" id="rv2-cp-vuelo" value="${esc(a.vuelo || '')}" placeholder="AV9563" maxlength="9" autocapitalize="characters" autocomplete="off" spellcheck="false"><span><b>Vuelo</b>${lle ? '' : ' <em>(opcional)</em>'}</span></label>`)
-      + '<p class="rv2-impact" id="rv2-cp-queda" hidden></p><p class="rj-warn" id="rv2-cp-msg" hidden></p></div>'
-      + '<div class="rv2-sh-foot"><button class="rv2-btn" data-act="sclose">Cancelar</button><button class="rv2-btn rv2-btn--cta" id="rv2-cp-ok">Guardar cambio</button></div>');
-    setLabel();
-    const leer = () => {
-      const hi = $('#rv2-cp-hora'), vi = $('#rv2-cp-vuelo');
-      return { iso: hi ? isoCercaDe(hi.value, base) : null, vuelo: vi ? soloVuelo(vi.value) : '' };
-    };
-    // Si la hora nueva cae en otro día (pasa la medianoche), se dice cuál.
-    const pista = () => {
-      const q = $('#rv2-cp-queda'); if (!q) return;
-      const { iso } = leer();
-      const otro = !!iso && diaBogDe(iso) !== diaBogDe(base);
-      q.textContent = otro ? `Queda para el ${dayLabel(diaBogDe(iso)).toLowerCase()} a las ${hmIso(iso)}.` : '';
-      q.hidden = !otro;
-    };
-    const hi = $('#rv2-cp-hora'); if (hi) hi.addEventListener('input', pista);
-    const okb = $('#rv2-cp-ok'); if (okb) okb.addEventListener('click', () => doCambiarPedido(rid, quien, a, base, leer));
-  }
-  let cambiandoPedido = false;
-  async function doCambiarPedido(rid, nm, a, base, leer) {
-    if (cambiandoPedido) return;
-    const ok = $('#rv2-cp-ok'), msg = $('#rv2-cp-msg');
-    const decir = (t) => { if (msg) { msg.textContent = t; msg.hidden = !t; } };
-    const { iso, vuelo } = leer();
-    if (!iso) return decir('Pon la hora nueva.');
-    // El mismo formato que acepta la base (admin_change_reservation).
-    if (vuelo && !/^[A-Z]{0,3}[0-9]{2,5}$/.test(vuelo)) return decir('Ese número de vuelo no se entiende (ej.: AV9412).');
-    const mismaHora = Date.parse(iso) === Date.parse(base);
-    const mismoVuelo = !vuelo || vuelo === soloVuelo(a.vuelo);
-    if (mismaHora && mismoVuelo) return decir('No cambiaste nada.');
-    const sucio = (rt.lanes || []).length && firmaActual() !== rt.firmaPublicada;
-    if (sucio && typeof window.confirm === 'function' && !window.confirm(`Tienes cambios en el tablero sin publicar. Al cambiar el pedido de ${nm} se vuelve a leer el día y esos cambios se pierden. ¿Seguir?`)) return;
-    decir(''); cambiandoPedido = true;
-    if (ok) { ok.disabled = true; ok.textContent = 'Guardando…'; }
-    try {
-      await Api.adminChangeReservation(rid, new Date(iso).toISOString(), mismoVuelo ? null : vuelo);
-      closeSheet();
-      const dia = rt.day; if (dia) await cargarDia(dia);
-      toast(`Pedido de ${nm}: ${a.type === 'lle' ? 'llegada' : 'salida'} a las ${hmIso(iso)}${mismoVuelo ? '' : ' · ' + vuelo}. Revisa su vuelta.`, false, 8000);
-    } catch (e) {
-      decir(falta0186(e) ? FALTA_0186 : 'No se pudo cambiar: ' + ((e && e.message) || 'error'));
-      if (ok) { ok.disabled = false; ok.textContent = 'Guardar cambio'; }
-    } finally { cambiandoPedido = false; }
-  }
   let pasando = false;
   async function doPasar(rid, ra, nm) {
     if (pasando || !pasable() || !rid || !ra) return;
     const sucio = (rt.lanes || []).length && firmaActual() !== rt.firmaPublicada;
-    if (sucio && typeof window.confirm === 'function' && !window.confirm(`Tienes cambios en el tablero sin publicar. Al pasar a ${nm} se vuelve a leer el día y esos cambios se pierden. ¿Seguir?`)) return;
+    if (sucio && !(await confirmar(`Tienes cambios en el tablero sin publicar. Al pasar a ${nm} se vuelve a leer el día y esos cambios se pierden. ¿Seguir?`, { si: 'Sí, pasar' }))) return;
+    if (pasando) return;
     pasando = true;
     if (!el.sheet.hidden) closeSheet();
     toast(`Pasando a ${nm}…`);
@@ -1606,13 +1630,13 @@
     if (fromId) { const lf = rtLaneOf(fromId); if (!lf || !lf.raId) return null; }
     return { rid: a.reservationId, ra: lt.raId, nm: a.n || 'Tripulante', lane: lt, fila };
   }
-  function pasarYa(d, efecto) {
+  async function pasarYa(d, efecto) {
     const dd = rtDriverOf(d.lane);
     const quien = d.lane.deleg ? 'delegada' : dd ? 'con ' + String(conductor(dd).name || '').split(' ')[0] : (d.lane.tomar ? 'en espera' : 'sin conductor');
     const txt = `¿Pasar a ${d.nm} a la llegada de ${d.lane.car} (${horaLeida(d.fila)}, ${quien})?`
       + (efecto ? `\n${efecto.charAt(0).toUpperCase() + efecto.slice(1)}.` : '')
       + '\nSe guarda ya, sin Publicar, y se les avisa.';
-    if (typeof window.confirm === 'function' && !window.confirm(txt)) return;
+    if (!(await confirmar(txt, { si: 'Sí, pasar y avisar' }))) return;
     ui.moving = null;
     return doPasar(d.rid, d.ra, d.nm);
   }
@@ -1669,7 +1693,10 @@
     // 9-dic: en una salida, la presentación que pidió cada quien (el «Deben estar»
     // del jefe sigue arriba, junto a la recogida).
     const P = p.type === 'salida' && !p.fija ? presVista([...((p.v && p.v.atendidas) || []), ...((p.v && p.v.pendientes) || [])].map((g) => auxPegada(g.rid)), p.arrival) : null;
-    return window.RendioRutaJulian.filaLista(p.v, { hl, aux: auxPegada, fin: finFila(p), pasar: pasable(), cancelar: btnCancelar,
+    return window.RendioRutaJulian.filaLista(p.v, { hl, aux: auxPegada, fin: finFila(p), pasar: pasable(),
+      // 22-dic: una acción a la vista (el conductor) y «⋯» para lo demás, como las otras filas.
+      conductor: (attrs, cls, html) => drvBtn(attrs, cls, html, '', `${TYPE[p.type]} de las ${hhmm(p.pickup)}`),
+      mas: (v, de) => (rt.source === 'live' ? btnMas(`data-v="${esc(v.id)}"`, de) : ''),
       salida: P ? { html: presHTML(P) } : null,
       llegada: L ? { hm: hhmm(L.min), rotulo: L.rotulo, txt: L.txt, late: L.late, hora: (a) => dlVivo(a, p.pickup), html: vistaHTML(L) } : null });
   }
@@ -1789,9 +1816,9 @@
       c.style.cssText = h ? 'display:flex;flex-direction:column;gap:8px' : '';
     } catch (_) { /* la lista sigue igual */ }
   }
-  function recargarPorCambios() {
+  async function recargarPorCambios() {
     const dia = rt.day || ui.dia; if (!dia || ui.cargando) return;
-    if (cambiosPropios() && !window.confirm(`Hay cambios sin publicar en ${dayLabel(dia)}. Si recargas el día se pierden. ¿Recargar de todos modos?`)) return;
+    if (cambiosPropios() && !(await confirmar(`Hay cambios sin publicar en ${dayLabel(dia)}. Si recargas el día se pierden. ¿Recargar de todos modos?`, { si: 'Sí, recargar' }))) return;
     return cargarDia(dia);
   }
 
@@ -1973,11 +2000,14 @@
       : (d ? `<b>${esc(d.name)}</b>Conductor · turno ${turno}${auto ? ' · automático' : ''}` : `<b>Sin conductor</b>Turno ${turno} de ${esc(r.vehicle)}`);
     const drvHTML = `<div class="rv2-drv"><span class="rv2-av">${d ? esc(initials(d.name)) : r.delegada ? '↗' : '?'}</span><div>${quien}</div>` +
       (d && d.phone ? `<a class="rv2-ic" href="${esc(telHref(d.phone))}" aria-label="Llamar a ${esc(d.name)}">${IC.phone}</a>` : '') +
-      (r.delegada && r.delegPhone ? `<a class="rv2-ic" href="${esc(telHref(r.delegPhone))}" aria-label="Llamar a ${esc(r.delegName || 'quien la hace')}">${IC.phone}</a>` : '') +
-      (r.fija === 'completed' ? '' : `<button class="rv2-btn ${d || r.delegada ? '' : 'rv2-btn--soft'} rv2-btn--sm" data-act="assign" data-id="${esc(r.id)}">${d || r.delegada ? 'Cambiar' : 'Asignar'}</button>`) + '</div>';
+      (r.delegada && r.delegPhone ? `<a class="rv2-ic" href="${esc(telHref(r.delegPhone))}" aria-label="Llamar a ${esc(r.delegName || 'quien la hace')}">${IC.phone}</a>` : '') + '</div>';
+    // 22-dic-2026: UN solo bloque de acciones. Antes «Cambiar» iba dentro de la tarjeta
+    // del conductor y «Cambiar hora» junto al título de las paradas, y además se repetían
+    // en la tarjeta de la lista. Son las mismas de la tarjeta y de su «⋯» (accionesVuelta).
+    const acc = accionesVuelta(r, { conductor: true });
+    const accHTML = acc.length ? `<div class="rv2-dacts" role="group" aria-label="Acciones de esta vuelta">${acc.map((a) => `<button type="button" class="rv2-btn rv2-btn--sm${a.cls ? ' ' + a.cls : ''}" ${a.attrs}>${a.t}</button>`).join('')}</div>` : '';
     el.dtop.innerHTML = `<p class="rv2-alert rv2-alert--${alertCls(r)}">${esc(alertTxt(r))}</p>${sugHTML}`;
-    el.dbot.innerHTML = `${drvHTML}<div class="rv2-caprow"><h3 class="rv2-cap">Paradas · orden de ${r.type === 'llegada' ? 'entrega' : 'recogida'}</h3>`
-      + `${horaEditable(r) ? `<button class="rv2-btn rv2-btn--sm" data-act="hora" data-id="${esc(r.id)}">Cambiar hora</button>` : ''}</div><ol class="rv2-stops">${stopsHTML(r)}</ol>`;
+    el.dbot.innerHTML = `${drvHTML}${accHTML}<h3 class="rv2-cap">Paradas · orden de ${r.type === 'llegada' ? 'entrega' : 'recogida'}</h3><ol class="rv2-stops">${stopsHTML(r)}</ol>`;
     dibujarMapa(r);
   }
 
@@ -2077,7 +2107,6 @@
       otrasPasar(crew, r) +
       ((r.stops || []).length > 1 ? `<button class="rv2-opt rv2-opt--sola" data-act="sola" data-crew="${esc(crew)}" data-from="${esc(r.id)}"><span class="t"><b>Pasar a una vuelta sola</b></span><small>Una vuelta nueva solo con ${esc(String(a.n || '').split(' ')[0] || 'ella')}, en un carro libre a esa hora. Después le pones el conductor.</small></button>` : '') +
       `<button class="rv2-opt rv2-opt--drop" data-act="unroute" data-crew="${esc(crew)}" data-from="${esc(r.id)}"><span class="t"><b>Dejar sin carro</b></span><small>Queda en Avisos para ubicarlo después.</small></button>` +
-      optCambiarPedido(a, a.reservationId, a.n) +   // 29-nov-2026 (0186)
       (a.reservationId && !a.guest && rt.source === 'live' ? `<button class="rv2-opt rv2-opt--drop" data-act="cancelartras" data-rid="${esc(a.reservationId)}" data-nm="${esc(a.n || 'Tripulante')}"><span class="t"><b>Cancelar traslado</b></span><small>Cancela el pedido de ${esc(String(a.n || '').split(' ')[0] || 'esta persona')}: sale de la ruta y se le avisa. Se guarda ya.</small></button>` : '');
     dibujarMapa(r, { note: mq('(hover: hover)') ? 'Pasa el cursor por una opción para verla en el mapa.' : '' });
   }
@@ -2659,21 +2688,6 @@
     commit(`${conductor(driverId).name} ${otro ? 'pasa' : 'asignado'} a ${APOYO_TXT}${otro && mio ? ` y ${conductor(mio).name} a ${otro.id}` : ''} · turno ${rtBandName(shift)}`);
   }
 
-  function autoAssign() {
-    const slots = [...slotsSinConductor().entries()].sort((a, b) => a[1].depart - b[1].depart);
-    snapshot('autoasignar');
-    let n = 0;
-    slots.forEach(([k]) => {
-      const [carId, shift] = k.split('|');
-      const car = rt.cars.find((c) => c.id === carId); if (!car) return;
-      const d = poolTurno(shift).find((x) => !usadoEn(shift, x.id, null));
-      if (d) { rtSetCarDrv(car, shift, d.id); n++; }
-    });
-    if (!n) { hist.pop(); render(); toast('No hay conductores libres en el turno para asignar'); return; }
-    const faltan = slots.length - n;
-    commit(`${n} conductor${n > 1 ? 'es' : ''} asignado${n > 1 ? 's' : ''} automáticamente${faltan ? ` · ${faltan} sin conductor libre` : ''}`);
-  }
-
   // 27-oct-2026 (Camilo): «cuando doy optimizar en sistema, el me toma la
   // programación completa de todo el día, incluyendo servicios que ya se
   // finalizaron. Debería optimizarse solo todo lo del día que está pendiente por
@@ -2882,19 +2896,60 @@
   /* ---------- 7. Hojas ---------- */
   let lastFocus = null;
   function openSheet(html) {
-    lastFocus = document.activeElement;
+    if (cf) { const c = cf; cf = null; c.res(false); }   // otra hoja encima de una pregunta: cuenta como «no»
+    // Una hoja que reemplaza a otra (p. ej. «⋯» → «Cambiar hora») conserva a dónde vuelve el foco.
+    const ae = document.activeElement;
+    if (!(ae && el.sheet.contains(ae) && lastFocus)) lastFocus = ae;
+    // Lo eligieron en «Más», que ya se cerró: al cerrar la hoja el foco vuelve a ese botón.
+    if (lastFocus && lastFocus.closest && lastFocus.closest('#rv2-menu')) lastFocus = el.mas || lastFocus;
     el.sheet.innerHTML = '<div class="rv2-handle" aria-hidden="true"></div>' + html;
     el.sheet.hidden = false; el.scrim.hidden = false;
     const f = el.sheet.querySelector('[aria-checked="true"]:not(:disabled), .rv2-opt:not(:disabled), .rv2-sh-foot .rv2-btn--cta:not(:disabled), button:not([data-act="sclose"]):not(:disabled)');
     if (f) f.focus();
   }
   function closeSheet() {
+    if (cf) return responder(false);   // cerrar una pregunta (✕, Escape, tocar afuera) es decir que no
     el.sheet.hidden = true; el.sheet.innerHTML = '';
     if (!(esCajon() && el.detail.classList.contains('is-open'))) el.scrim.hidden = true;
     if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
   }
   const sheetHead = (title, sub) => `<div class="rv2-sh-head"><div><h2 id="rv2-shTitle">${title}</h2>${sub ? `<p>${sub}</p>` : ''}</div><button class="rv2-ic" data-act="sclose" aria-label="Cerrar">${IC.x}</button></div>`;
   const setLabel = () => el.sheet.setAttribute('aria-labelledby', 'rv2-shTitle');
+
+  // ── 22-dic-2026 · Preguntar sin el cuadro del navegador ──────────────────────
+  // Antes eran `window.confirm`: en el celular salía el cuadro del sistema, con otra
+  // letra y el nombre del sitio, encima de la app. Ahora es la hoja de la app con el
+  // MISMO texto y la misma consecuencia: «Sí» sigue; «No», la ✕, Escape o tocar afuera
+  // no hacen nada. Devuelve una promesa (true / false). Si había otra hoja abierta
+  // (p. ej. «Delegar a…»), al responder se vuelve a ella tal como estaba.
+  // o: { si, no, titulo, peligro }.
+  let cf = null;   // la pregunta abierta: { res, antes: lo que había en la hoja, lbl }
+  function confirmar(texto, o) {
+    o = o || {};
+    return new Promise((res) => {
+      if (cf) responder(false);   // una pregunta a la vez
+      const abierta = !el.sheet.hidden, foco0 = lastFocus, lbl = el.sheet.getAttribute('aria-labelledby');
+      let antes = null;
+      if (abierta) { antes = document.createDocumentFragment(); while (el.sheet.firstChild) antes.appendChild(el.sheet.firstChild); }
+      openSheet(sheetHead(esc(o.titulo || 'Confirma antes de seguir'), '')
+        + `<div class="rv2-sh-body"><p class="rv2-cf-txt" id="rv2-cf-txt">${esc(texto)}</p></div>`
+        + `<div class="rv2-sh-foot"><button class="rv2-btn" data-act="sclose">${esc(o.no || 'No, dejar como está')}</button>`
+        + `<button class="rv2-btn rv2-btn--cta${o.peligro ? ' rv2-btn--danger' : ''}" id="rv2-cf-ok">${esc(o.si || 'Sí, seguir')}</button></div>`);
+      setLabel(); el.sheet.setAttribute('aria-describedby', 'rv2-cf-txt');
+      if (abierta) lastFocus = foco0;
+      cf = { res, antes, lbl };
+      $('#rv2-cf-ok').addEventListener('click', () => responder(true));
+    });
+  }
+  function responder(si) {
+    const c = cf; if (!c) return; cf = null;
+    el.sheet.removeAttribute('aria-describedby');
+    if (c.antes) {
+      el.sheet.innerHTML = ''; el.sheet.appendChild(c.antes);
+      if (c.lbl) el.sheet.setAttribute('aria-labelledby', c.lbl); else el.sheet.removeAttribute('aria-labelledby');
+    } else closeSheet();
+    c.res(!!si);
+  }
 
   // Ubicar a alguien SIN carro (desde Avisos): hoja con las vueltas posibles.
   // Mover a alguien que ya va en una vuelta se hace en el detalle (con el mapa).
@@ -2918,7 +2973,7 @@
       `<div class="rv2-sh-body"><h3 class="rv2-cap" id="rv2-optsCap"></h3><div id="rv2-opts" role="radiogroup" aria-label="Vueltas destino" style="display:flex;flex-direction:column;gap:8px"></div>` +
       `<label class="rv2-search" style="width:100%;height:44px">${IC.search}<input id="rv2-optq" type="search" placeholder="Buscar otra vuelta o carro" autocomplete="off" aria-label="Buscar otra vuelta o carro"></label>` +
       `<button class="rv2-opt rv2-opt--sola" data-act="sola" data-crew="${esc(crewId)}"><span class="t"><b>En una vuelta sola</b></span><small>Una vuelta nueva solo con ${esc(String(a.n || '').split(' ')[0] || 'ella')}, en un carro libre a esa hora. Después le pones el conductor.</small></button>` +
-      optCambiarPedido(a, a.reservationId, a.n) + '</div>' +   // 29-nov-2026 (0186)
+      '</div>' +
       `<div class="rv2-sh-foot"><button class="rv2-btn" data-act="sclose">Cancelar</button><button class="rv2-btn rv2-btn--cta" id="rv2-doMove">Mover</button></div>`);
     setLabel();
     const btn = $('#rv2-doMove');
@@ -2993,59 +3048,82 @@
     const turno = rtBandName(r.shift);
     const opt = (d, fuera) => {
       const full = (rt.drivers || []).find((x) => x.id === d.id) || {};
-      if (d.id === cur) return `<button class="rv2-opt" role="radio" aria-checked="false" data-pick="${esc(d.id)}" disabled><span class="t"><b>${esc(d.n)}</b></span><span class="st st--ok">Actual</span><small>${esc(['hace esta vuelta', full.tel || ''].filter(Boolean).join(' · '))}</small></button>`;
+      if (d.id === cur) return `<button class="rv2-opt" data-pick="${esc(d.id)}" disabled><span class="t"><b>${esc(d.n)}</b></span><span class="st st--ok">Actual</span><small>${esc(['hace esta vuelta', full.tel || ''].filter(Boolean).join(' · '))}</small></button>`;
       const al = alcanceTxt(alcanceDe(d.id, r));
       const small = [al.txt, fuera ? 'no está en este turno en el horario' : '', full.tel || ''].filter(Boolean).join(' · ');
-      return `<button class="rv2-opt" role="radio" aria-checked="false" data-pick="${esc(d.id)}"><span class="t"><b>${esc(d.n)}</b></span><span class="st ${al.cls}">${esc(al.pill)}</span><small>${esc(small)}</small></button>`;
+      return `<button class="rv2-opt" data-pick="${esc(d.id)}"><span class="t"><b>${esc(d.n)}</b></span><span class="st ${al.cls}">${esc(al.pill)}</span><small>${esc(small)}</small></button>`;
     };
     const extra = [];
-    if (r.propio) extra.push(`<button class="rv2-opt" role="radio" aria-checked="false" data-pick="__carro"><span class="t"><b>Como el resto de ${esc(r.vehicle)}</b></span><small>${delCarro ? esc(conductor(delCarro).name) + ', el conductor de ' + esc(r.vehicle) + ' en el turno ' + esc(turno) : esc(r.vehicle) + ' no tiene conductor en el turno ' + esc(turno)}</small></button>`);
+    if (r.propio) extra.push(`<button class="rv2-opt" data-pick="__carro"><span class="t"><b>Como el resto de ${esc(r.vehicle)}</b></span><small>${delCarro ? esc(conductor(delCarro).name) + ', el conductor de ' + esc(r.vehicle) + ' en el turno ' + esc(turno) : esc(r.vehicle) + ' no tiene conductor en el turno ' + esc(turno)}</small></button>`);
     // 0126: la hace alguien de afuera (el carro del jefe, un Uber).
     // 0131: luego se elige A QUIÉN (libreta o a mano) y el tripulante ve «Te recogerá X».
-    extra.push(`<button class="rv2-opt rv2-opt--deleg" role="radio" aria-checked="false" data-pick="__deleg"><span class="t"><b>${r.delegada ? 'Cambiar a quién se delegó' : 'Delegar esta vuelta'}</b></span><small>${r.delegada
+    extra.push(`<button class="rv2-opt rv2-opt--deleg" data-pick="__deleg"><span class="t"><b>${r.delegada ? 'Cambiar a quién se delegó' : 'Delegar esta vuelta'}</b></span><small>${r.delegada
       ? (r.delegName ? `Hoy la hace ${esc(r.delegName)}${r.delegPhone ? ' · ' + esc(r.delegPhone) : ''}.` : 'Hoy está delegada sin nombre: al tripulante le dice que lo contactan por WhatsApp.') + ' Elige a otra persona o escribe una nueva.'
       : 'La hace alguien de afuera (tu carro, un Uber). Ningún conductor la ve. Después eliges a quién (de la libreta o a mano) y al tripulante le llega «Te recogerá… su número de contacto es…».'}</small></button>`);
     // 0151 (Camilo, 27-oct): «que los servicios de llegada queden sin conductor, en una
     // lista que verán los conductores… y ellos mismos se lo asignan». Coordinación elige cuáles.
-    extra.push(`<button class="rv2-opt" role="radio" aria-checked="false" data-pick="__tomar"><span class="t"><b>${enDespacho(r) ? (r.tomar && !r.driverId ? 'Sigue en espera' : 'Dejarla en espera') : r.tomar ? 'Sigue para tomar' : 'Dejarla para tomar'}</b></span><small>${enDespacho(r)
+    extra.push(`<button class="rv2-opt" data-pick="__tomar"><span class="t"><b>${enDespacho(r) ? (r.tomar && !r.driverId ? 'Sigue en espera' : 'Dejarla en espera') : r.tomar ? 'Sigue para tomar' : 'Dejarla para tomar'}</b></span><small>${enDespacho(r)
       ? (r.driverId ? `Hoy la tiene ${esc(conductor(r.driverId).name)}. ` : '') + 'Queda sin conductor: el sistema se la da al carro que esté o vaya a estar en JMC cuando el vuelo confirme la hora. Si nadie alcanza, te avisamos.'
       : r.tomar && r.driverId
       ? `Hoy la tiene ${esc(conductor(r.driverId).name)}, que la tomó. Elige esta opción para que siga en la lista.`
       : 'Sale sin conductor y la ven los conductores del turno en «Vueltas para tomar». Si a uno se le cruza, la toma igual y te avisamos. Si nadie la toma, te avisamos 60 min antes.'}</small></button>`);
-    if (cur) extra.push(`<button class="rv2-opt rv2-opt--drop" role="radio" aria-checked="false" data-pick="__none"><span class="t"><b>Quitar el conductor de esta vuelta</b></span><small>Queda sin conductor y nadie la ve hasta que le pongas uno.</small></button>`);
-    let sel = null;
+    if (cur) extra.push(`<button class="rv2-opt rv2-opt--drop" data-pick="__none"><span class="t"><b>Quitar el conductor de esta vuelta</b></span><small>Queda sin conductor y nadie la ve hasta que le pongas uno.</small></button>`);
     // 0129: una vuelta ya publicada que no ha arrancado se puede publicar sola.
     const lane = rtLaneOf(r.id);
     const sePublica = (p) => !!(lane && lane.raId && !r.fija && rt.source === 'live' && window.Api && Api.setVueltaDriver
       && p !== '__tomar'   // 0151: para tomar va con «Publicar» (crea su fila de la lista)
       && !(p === '__deleg' && lane.raStatus !== 'planned'));
     const conPub = sePublica(null);
+    // 22-dic-2026 · DOS TOQUES: tocar el conductor → elegir. Antes eran tres (elegir y
+    // después «Asignar a esta vuelta» o «Guardar y publicar»). La hoja ya no tiene botón
+    // de confirmar: cada opción aplica al tocarla. Lo que hace cada una y cómo se guarda
+    // NO cambió:
+    //   · vuelta sin publicar → queda en el tablero, con «Deshacer», y sale con «Publicar»;
+    //   · vuelta ya publicada → se guarda y se avisa ya, que era lo que hacía el botón
+    //     naranja «Guardar y publicar». Lo que hacía «Solo en el tablero» sigue: se marca
+    //     la casilla de arriba ANTES de elegir;
+    //   · «para tomar / en espera» (y delegar una publicada que no está en «planeada»)
+    //     van siempre al tablero, como antes; la opción lo dice.
+    const NOTA_YA = 'Al tocar una opción se guarda y se avisa ya: cambia solo esta vuelta en la app y avisa al conductor nuevo, al que la tenía y a sus tripulantes. El resto del día no se toca.';
+    const NOTA_SOLO = 'Al tocar una opción queda solo en el tablero: nadie se entera hasta que publiques.';
+    const NOTA_TABLERO = 'Al tocar una opción queda en el tablero (se puede deshacer) y se avisa cuando publiques.';
     openSheet(sheetHead('Conductor de esta vuelta', `${esc(r.vehicle)} · ${esc(TYPE[r.type])} de las ${hhmm(inicioDe(r).at)}${r.delegada ? ' · hoy está delegada' : ''} · solo cambia esta vuelta: las demás y sus horas quedan igual`) +
-      `<div class="rv2-sh-body"><h3 class="rv2-cap">${esc(nota)}</h3><div id="rv2-dopts" role="radiogroup" aria-label="Conductor de esta vuelta" style="display:flex;flex-direction:column;gap:8px">` +
+      `<div class="rv2-sh-body"><p class="rv2-impact rv2-pubone" id="rv2-pubone">${conPub ? NOTA_YA : NOTA_TABLERO}</p>` +
+      (conPub ? '<label class="rv2-ack rv2-solo"><input type="checkbox" id="rv2-soloTablero"><span>Dejarlo solo en el tablero, sin avisar todavía (sale con «Publicar»)</span></label>' : '') +
+      `<h3 class="rv2-cap">${esc(nota)}</h3><div id="rv2-dopts" role="group" aria-label="Conductor de esta vuelta" style="display:flex;flex-direction:column;gap:8px">` +
       (pool.length ? pool.map((d) => opt(d, false)).join('') : `<p class="rv2-impact">Nadie en turno ${esc(turno)} ese día en el horario publicado. Puedes elegir otro conductor abajo.</p>`) +
       (cargado && otros.length ? `<h3 class="rv2-cap" style="margin-top:6px">Otros conductores</h3>` + otros.map((d) => opt(d, true)).join('') : '') +
       (extra.length ? `<h3 class="rv2-cap" style="margin-top:6px">O bien</h3>` + extra.join('') : '') +
       `</div><button class="rv2-linkbtn rv2-linkbtn--ink" data-act="assignslot" data-car="${esc(r.vehicle)}" data-shift="${esc(r.shift)}">Cambiar el conductor de todas las vueltas de ${esc(r.vehicle)} en el turno ${esc(turno)}</button>` +
-      (conPub ? `<p class="rv2-impact rv2-pubone">«Guardar y publicar» cambia solo esta vuelta en la app y avisa al conductor nuevo, al que la tenía y a sus tripulantes. El resto del día no se toca.</p>` : '') +
-      `</div>` +
-      `<div class="rv2-sh-foot"><button class="rv2-btn" data-act="sclose">Cancelar</button>` +
-      (conPub
-        ? `<button class="rv2-btn" id="rv2-doAssign" disabled>Solo en el tablero</button><button class="rv2-btn rv2-btn--cta" id="rv2-doPub" disabled>Elige un conductor</button>`
-        : `<button class="rv2-btn rv2-btn--cta" id="rv2-doAssign" disabled>Elige un conductor</button>`) + `</div>`);
+      '</div><div class="rv2-sh-foot"><button class="rv2-btn" data-act="sclose">Cancelar</button></div>');
     setLabel();
-    const btn = $('#rv2-doAssign'), pub = $('#rv2-doPub');
-    $('#rv2-dopts').addEventListener('click', (e) => {
-      const b = e.target.closest('[data-pick]'); if (!b || b.disabled) return; sel = b.dataset.pick;
-      $$('#rv2-dopts [data-pick]').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.pick === sel)));
-      btn.disabled = !sel;
-      if (pub) {
-        pub.disabled = !sel || !sePublica(sel);
-        pub.textContent = !sel ? 'Elige un conductor' : sePublica(sel) ? 'Guardar y publicar' : sel === '__tomar' ? (enDespacho(r) ? 'En espera: publica el plan' : 'Para tomar: publica el plan') : 'Delegar: publica el plan';
-      } else btn.textContent = sel === '__none' ? 'Quitar de esta vuelta' : sel === '__deleg' ? 'Delegar esta vuelta' : sel === '__tomar' ? (enDespacho(r) ? 'Dejarla en espera' : 'Dejarla para tomar') : 'Asignar a esta vuelta';
+    const solo = () => !!($('#rv2-soloTablero') || {}).checked;
+    // Cada opción lleva cómo queda (data-guarda: «ya» = se guarda y se avisa; «tablero» =
+    // sale con Publicar). La que no sigue la nota de arriba lo dice con sus palabras.
+    const marcar = () => $$('#rv2-dopts [data-pick]').forEach((x) => {
+      const ya = conPub && !solo() && sePublica(x.dataset.pick);
+      x.dataset.guarda = ya ? 'ya' : 'tablero';
+      const falta = conPub && !solo() && !ya && !x.disabled;
+      let em = x.querySelector('.rv2-guarda');
+      if (falta && !em) { em = document.createElement('em'); em.className = 'rv2-guarda'; em.textContent = ' Esta queda en el tablero: sale con «Publicar».'; (x.querySelector('small') || x).appendChild(em); }
+      if (!falta && em) em.remove();
     });
-    // 0131: «Delegar» sigue en la hoja «Delegar a…» (a quién), en el tablero o publicando.
-    btn.addEventListener('click', () => { if (!sel) return; const s = sel; closeSheet(); if (s === '__deleg') return delegarVuelta(r.id, false); setVueltaDriver(r.id, s); });
-    if (pub) pub.addEventListener('click', () => { if (!sel || !sePublica(sel)) return; const s = sel; closeSheet(); if (s === '__deleg') return delegarVuelta(r.id, true); publicarVuelta(r.id, s); });
+    marcar();
+    const cb = $('#rv2-soloTablero');
+    if (cb) cb.addEventListener('change', () => { $('#rv2-pubone').textContent = solo() ? NOTA_SOLO : NOTA_YA; marcar(); });
+    // Como ya no hay botón de confirmar, un doble toque sobre el conductor de la tarjeta
+    // no puede elegir lo que quede bajo el dedo cuando sube la hoja: los toques del primer
+    // instante no cuentan (solo los de una persona; los de las pruebas no esperan).
+    const abierta = Date.now();
+    $('#rv2-dopts').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-pick]'); if (!b || b.disabled) return;
+      if (e.isTrusted && Date.now() - abierta < TOQUE_MS) return;
+      const s = b.dataset.pick, pub = b.dataset.guarda === 'ya';
+      closeSheet();
+      // 0131: «Delegar» sigue en la hoja «Delegar a…» (a quién), en el tablero o publicando.
+      if (s === '__deleg') return delegarVuelta(r.id, pub);
+      return pub ? publicarVuelta(r.id, s) : setVueltaDriver(r.id, s);
+    });
   }
 
   // ── 0131 · «Delegar a…»: a quién (de la libreta o a mano) ───────────────────
@@ -3105,7 +3183,7 @@
       const qb = e.target.closest('[data-dquitar]');
       if (qb) {
         const c = lista && lista[Number(qb.dataset.dquitar)]; if (!c) return;
-        if (typeof window.confirm === 'function' && !window.confirm(`¿Quitar a ${c.name} de los conductores de confianza? Las vueltas que ya tiene no cambian.`)) return;
+        if (!(await confirmar(`¿Quitar a ${c.name} de los conductores de confianza? Las vueltas que ya tiene no cambian.`, { si: 'Sí, quitar' }))) return;
         qb.disabled = true;
         try { await Api.removeDelegateContact(c.id); const row = qb.closest('.rv2-dlg-row'); if (row) row.remove(); enLista.delete(dig(c.phone)); if (elegido === qb.dataset.dquitar) { elegido = null; sync(); } }
         catch (err) { qb.disabled = false; msg.hidden = false; msg.textContent = 'No se pudo quitar: ' + ((err && err.message) || 'error'); }
@@ -3364,7 +3442,6 @@
     const enPool = new Set(pool.map((d) => d.id));
     const otros = (rt.drivers || []).filter((d) => !enPool.has(d.id)).map((d) => ({ d, otro: otroDe(d.id) }));
     let sel = cur || (opts.find((o) => !o.otro) || {}).d?.id || null;
-    const slots = slotsSinConductor();
     const cargado = shift === 'mad' ? rt.shiftPrevLoaded : rt.shiftLoaded;
     const nota = cargado
       ? (shift === 'mad' ? `En turno PM del ${rtDiaAnterior()} según el horario publicado (las vueltas antes de las ${rtHHc()})` : `En turno ${rtBandName(shift)} según el horario publicado`)
@@ -3382,7 +3459,7 @@
       `<div class="rv2-sh-body"><h3 class="rv2-cap">${esc(nota)}</h3><div id="rv2-dopts" role="radiogroup" aria-label="Conductores disponibles" style="display:flex;flex-direction:column;gap:8px">` +
       (opts.length ? opts.map((o) => optBtn(o, false)).join('') : `<p class="rv2-impact">Nadie en turno ${rtBandName(shift)} ese día en el horario publicado. Puedes elegir otro conductor abajo.</p>`) +
       (cargado && otros.length ? `<h3 class="rv2-cap" style="margin-top:6px">Otros conductores</h3>` + otros.map((o) => optBtn(o, true)).join('') : '') +
-      `</div>${slots.size > 1 ? `<button class="rv2-btn" data-act="autoassign" style="margin-top:4px">Autoasignar todos los carros sin conductor (${slots.size})</button>` : ''}</div>` +
+      `</div></div>` +
       `<div class="rv2-sh-foot"><button class="rv2-btn" data-act="sclose">Cancelar</button><button class="rv2-btn rv2-btn--cta" id="rv2-doAssign"${sel && !yaEsta(sel) ? '' : ' disabled'}>Asignar</button></div>`);
     setLabel();
     $('#rv2-dopts').addEventListener('click', (e) => {
@@ -4016,7 +4093,7 @@
     // A mitad de una carga (o si falló) se cuenta desde el día que se pidió y no
     // se pregunta: los cambios del día de antes ya se dejaron al salir de él.
     const base = (ui.cargando && ui.diaPedido) || rt.day || ui.dia || hoyBog();
-    if (!ui.cargando && cambiosPropios() && !window.confirm(`Hay cambios sin publicar en ${dayLabel(base)}. Si cambias de día se pierden. ¿Cambiar de todos modos?`)) return;
+    if (!ui.cargando && cambiosPropios() && !(await confirmar(`Hay cambios sin publicar en ${dayLabel(base)}. Si cambias de día se pierden. ¿Cambiar de todos modos?`, { si: 'Sí, cambiar de día' }))) return;
     await cargarDia(sumarDias(base, delta));
   }
 
@@ -4094,7 +4171,7 @@
       scrim: $('#rv2-scrim'), sheet: $('#rv2-sheet'), toast: $('#rv2-toast'),
       dayLabel: $('#rv2-dayLabel'), pubChip: $('#rv2-pubChip'), reopt: $('#rv2-reopt'), reoptLabel: $('#rv2-reoptLabel'), enrutar: $('#rv2-enrutar'), espera: $('#rv2-espera'),
       publish: $('#rv2-publish'), publishLabel: $('#rv2-publishLabel'), pending: $('#rv2-pending'), publishM: $('#rv2-publishM'),
-      q: $('#rv2-q'),
+      q: $('#rv2-q'), mas: $('#rv2-mas'), menu: $('#rv2-menu'), masN: $('#rv2-masN'),
     });
     // Esqueleto del detalle: el mapa queda fijo (Leaflet no se rearma en cada
     // cambio); arriba y abajo se repintan.
@@ -4115,6 +4192,22 @@
     if ($('#rv2-julian')) $('#rv2-julian').addEventListener('click', () => { if (window.RendioRutaJulian) window.RendioRutaJulian.abrir(); });
     // 27-oct: pregunta de qué día si el de la pantalla no es el de mañana (elegirExcel).
     if ($('#rv2-xlsx')) $('#rv2-xlsx').addEventListener('click', () => { const J = window.RendioRutaJulian; if (J) (J.elegirExcel || J.excel)(); });
+    // 22-dic: «Más». Al elegir se cierra: la acción ya corrió, porque su escucha va en el
+    // mismo botón. Un botón apagado no dispara clic, así que el menú se queda abierto.
+    if (el.mas && el.menu) {
+      el.mas.addEventListener('click', () => (masAbierto() ? cerrarMas(true) : abrirMas()));
+      // Elegir una opción cierra el menú. Si estaba encendida se mira AL TOCARLA (en
+      // captura, antes de que corra lo suyo): «Optimizar» se apaga sola mientras trabaja
+      // y, mirándola después, el menú se quedaba abierto encima del día.
+      let miViva = false;
+      el.menu.addEventListener('click', (e) => { const mi = e.target.closest('.rv2-mi'); miViva = !!mi && !mi.disabled; }, true);
+      el.menu.addEventListener('click', (e) => { if (e.target.closest('.rv2-mi') ? miViva : e.target === el.menu) cerrarMas(); });
+      // Tocar afuera lo cierra (en captura: onClick corta el clic de los data-act).
+      document.addEventListener('click', (e) => { if (masAbierto() && !(e.target.closest && e.target.closest('#rv2-menu, #rv2-mas'))) cerrarMas(); }, true);
+      const cb = $('#rv2-cambios');
+      if (cb && typeof MutationObserver === 'function') new MutationObserver(syncMas).observe(cb, { attributes: true, childList: true, characterData: true, subtree: true });
+      syncMas();
+    }
     document.addEventListener('keydown', onKey);
     arrancarRefresco();   // 0137
     // 0162: el desplegable de «Tiene el apoyo» guarda al cambiar.
@@ -4152,6 +4245,7 @@
       if (act.disabled) return;
       const a = act.dataset.act; e.stopPropagation();
       if (a === 'assign') return openAssign(act.dataset.id);
+      if (a === 'masfila') return act.dataset.v ? openMasPeg(act.dataset.v, act.dataset.de) : openMasFila(act.dataset.id);   // 22-dic: «⋯» de la tarjeta
       if (a === 'delegar') { const l = rtLaneOf(act.dataset.id); return delegarVuelta(act.dataset.id, !!(l && l.raId && l.raStatus === 'planned')); }   // 17-nov: a la vista en la tarjeta
       if (a === 'hora') return openHora(act.dataset.id);          // 27-oct: cualquier vuelta
       if (a === 'datos') return abrirDatos(act.dataset.crew);     // 27-oct: la ficha del tripulante
@@ -4173,7 +4267,6 @@
       if (a === 'unroute') return sacarDeRuta(act.dataset.crew, act.dataset.from);
       if (a === 'sola') { if (!el.sheet.hidden) closeSheet(); return pasarASola(act.dataset.crew, act.dataset.from || null); }
       if (a === 'apply') return moveCrew(act.dataset.crew, act.dataset.from, act.dataset.to);
-      if (a === 'autoassign') { closeSheet(); return autoAssign(); }
       if (a === 'ver') return verRuta(act.dataset.id);
       if (a === 'verjulian') return verPegada(act.dataset.ra);
       if (a === 'avtoggle') return abrirAvisos(!ui.avisosAbiertos);
@@ -4192,15 +4285,13 @@
         return;
       }
       if (a === 'hechas') { ui.verHechas = !ui.verHechas; return renderList(); }
-      // 29-nov-2026: el plegado de los sin vuelta que ya pasaron su hora, los avisos
-      // fijos de arriba de la lista y «Cambiar hora/vuelo del pedido».
+      // 29-nov-2026: el plegado de los sin vuelta que ya pasaron su hora y los avisos
+      // fijos de arriba de la lista.
       if (a === 'sinvpas') { ui.verSinVuelta = !ui.verSinVuelta; return renderList(); }
       if (a === 'svcerrar') { ui.sinVuelta = null; return pintarFijos(); }
       if (a === 'recargardia') return recargarPorCambios();
-      if (a === 'cambiarpedido') return openCambiarPedido(act.dataset.rid, act.dataset.nm);
       if (a === 'nav') return cambiarDia(Number(act.dataset.dir) || 0);
       if (a === 'reintentar') { e.preventDefault(); return reintentar(); }
-      if (a === 'vista') return aVista(act.dataset.v);
       return;
     }
     // Una vuelta pegada (sin data-id) no se abre en el detalle: sus botones son suyos.
@@ -4217,6 +4308,17 @@
     if (mapaOvl) { if (e.key === 'Escape' && typeof rtCloseMap === 'function') rtCloseMap(); return; }
     const ae = document.activeElement || document.body;
     const typing = /INPUT|SELECT|TEXTAREA/.test(ae.tagName);
+    // 22-dic: el menú «Más» abierto manda: Escape lo cierra y las flechas lo recorren.
+    if (masAbierto()) {
+      if (e.key === 'Escape') { e.preventDefault(); cerrarMas(true); return; }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const its = itemsMas().filter((b) => !b.disabled); if (!its.length) return;
+        e.preventDefault();
+        const i = its.indexOf(ae), baja = e.key === 'ArrowDown';
+        its[i < 0 ? (baja ? 0 : its.length - 1) : (i + (baja ? 1 : its.length - 1)) % its.length].focus();
+      }
+      return;
+    }
     if (e.key === 'Escape') {
       if (!el.sheet.hidden) { e.preventDefault(); return closeSheet(); }
       if (ui.moving) { e.preventDefault(); ui.moving = null; return renderDetail(); }
@@ -4253,6 +4355,7 @@
     // 0125: la ruta de Julián (admin-ruta-julian.js) usa la hoja, el aviso y el día.
     _sheet: { open: openSheet, close: closeSheet, head: sheetHead }, toast, diaActual: () => ui.dia,
     delegar: openDelegar,   // 0131: «Delegar a…» (lo usa la ruta de Julián)
+    confirmar,   // 22-dic: la pregunta de la app en vez de window.confirm (también la ruta de Julián)
     enrutar, _planEnrutar: planEnrutar,   // 28-oct
     llegadasEnEspera, _planEnEspera: planEnEspera,   // 10-nov
     // 0152: «Ver otras opciones» de la tarjeta del detector de cadena: la hoja
@@ -4281,6 +4384,14 @@
       render();
       return true;
     },
+    // 0201 (Reparto en vivo): un cambio aplicado desde el panel sobre una vuelta que el tablero
+    // no tiene cargada. Si no hay cambios propios sin publicar, se vuelve a leer el día.
+    recargarSiLimpio: async () => {
+      const dia = rt.day || ui.dia;
+      if (!dia || ui.cargando || cambiosPropios()) return false;
+      await cargarDia(dia);
+      return true;
+    },
     // 0145: «Cambiar hora» busca aquí su vuelta. 17-nov: también las que armó el sistema.
     pegadas: () => ((ui.manual && ui.manual.vueltas) || []).concat((rt.rv2Solas || []).map((x) => x.v).filter(Boolean)),
     // 21-dic-2026: el pedido (presentación, vuelo…) de una reserva del día cargado; «Cambiar hora» lo muestra por persona.
@@ -4294,7 +4405,7 @@
     // 29-nov-2026: el aviso fijo «Quedaron sin vuelta: …» (lo llama quien publica, con
     // los ids de RESERVA; [] lo quita) y, para las pruebas, lo demás de ese día.
     avisoSinVuelta,
-    _cambiosSinVer: cambiosSinVer, _sinVueltaLista: sinVueltaLista, _vueloVivo: vueloVivo, _minVivo: minVivo, _isoCercaDe: isoCercaDe,
+    _cambiosSinVer: cambiosSinVer, _sinVueltaLista: sinVueltaLista, _vueloVivo: vueloVivo, _minVivo: minVivo,
     _plazoCarga: (ms) => { PLAZO_CARGA_MS = ms; },   // pruebas: el plazo de cada etapa de la carga
   };
 })();

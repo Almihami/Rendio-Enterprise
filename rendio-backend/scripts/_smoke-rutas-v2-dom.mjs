@@ -65,7 +65,13 @@ async function boot({ vista = null, publicado = true, confirm = true, dias, hora
   w.RENDIO_CONFIG = {};
   w.state = { settings: { route_traffic_factor: 1 }, profile: { id: 'jefe', role: 'admin' } };
   w.toast = (m) => toasts.push(m);
-  w.confirm = (m) => { confirms.push(m); return typeof confirm === 'function' ? confirm(m) : confirm; };
+  // 22-dic-2026 (Asignación limpia): las preguntas ya no son `window.confirm` sino la
+  // hoja de la app (RendioRutasV2.confirmar → #rv2-cf-txt, «Sí» = #rv2-cf-ok, «No» =
+  // data-act="sclose"). El confirm NATIVO no se debe llamar nunca: si pasa, queda como
+  // error. Más abajo, un doble contesta la hoja como antes se contestaba el confirm
+  // (según `confirm`) y guarda el texto en `confirms`: las comprobaciones de siempre
+  // siguen midiendo lo mismo (cuántas veces preguntó, qué decía, qué pasó con sí o no).
+  w.confirm = (m) => { errors.push('se llamó window.confirm nativo: ' + m); return false; };
   w.escapeHtml = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   w.$ = (s) => w.document.querySelector(s); w.$$ = (s) => w.document.querySelectorAll(s);
   w.fetch = async () => { throw new Error('sin red'); };
@@ -83,8 +89,20 @@ async function boot({ vista = null, publicado = true, confirm = true, dias, hora
   const q = (s) => w.document.querySelector(s);
   const qa = (s) => [...w.document.querySelectorAll(s)];
   const click = (el) => { if (!el) throw new Error('no existe el elemento'); el.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true })); };
+  // El doble de la pregunta de la app (ver arriba): contesta apenas aparece.
+  new w.MutationObserver(() => {
+    const ok = q('#rv2-sheet #rv2-cf-ok'); if (!ok || ok.__visto) return;
+    ok.__visto = true;
+    const m = q('#rv2-cf-txt').textContent; confirms.push(m);
+    click((typeof confirm === 'function' ? confirm(m) : confirm) ? ok : q('#rv2-sheet .rv2-sh-foot [data-act="sclose"]'));
+  }).observe(q('#rv2-sheet'), { childList: true, subtree: true });
   const key = (k, target) => (target || w.document.activeElement || w.document.body).dispatchEvent(new w.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
   const type = (el, v) => { el.value = v; el.dispatchEvent(new w.Event('input', { bubbles: true })); };
+  // 22-dic-2026 (Asignación limpia): la hoja «Conductor de esta vuelta» ya no tiene
+  // «Asignar a esta vuelta» / «Solo en el tablero» / «Guardar y publicar»: elegir aplica
+  // (dos toques: conductor → elegir). En una vuelta ya publicada, lo que hacía «Solo en
+  // el tablero» es esta casilla, que se marca ANTES de elegir.
+  const soloTablero = () => { const c = q('#rv2-soloTablero'); if (c && !c.checked) { c.checked = true; c.dispatchEvent(new w.Event('change', { bubbles: true })); } return !!c; };
   const V2 = () => w.RendioRutasV2;
   const T = () => w.__T;
   const rows = () => qa('#rv2-list .rv2-row');
@@ -94,7 +112,7 @@ async function boot({ vista = null, publicado = true, confirm = true, dias, hora
   const rutaDe = (id) => V2().dia().byId[id];
   await T().renderRoutes();
   await wait(40);
-  return { w, log, errors, toasts, confirms, q, qa, click, key, type, V2, T, rows, rowIds, sheet, toastV2, rutaDe };
+  return { w, log, errors, toasts, confirms, q, qa, click, key, type, soloTablero, V2, T, rows, rowIds, sheet, toastV2, rutaDe };
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -251,12 +269,16 @@ console.log('\n── 27-oct · «Cambiar hora» en cualquier vuelta del tablero
   const { q, qa, click, type, T, V2, sheet } = b;
   const rt = T().rt;
   const fijas = Object.keys(rt.rv2Fijas || {});
-  const conBoton = qa('#rv2-list .rv2-row [data-act="hora"]').map((x) => x.dataset.id);
-  t('cada vuelta que no arrancó tiene «Cambiar hora» en la fila; la terminada y la en curso no', conBoton.length > 0 && fijas.every((id) => !conBoton.includes(id)) && rt.lanes.filter((l) => (rt.order[l.id] || []).length && !fijas.includes(l.id)).every((l) => conBoton.includes(l.id)), JSON.stringify({ conBoton, fijas }));
+  // 22-dic-2026 (Asignación limpia): «Cambiar hora» ya no es un botón de la tarjeta (a la
+  // vista queda UNA acción: el conductor); va en la hoja «⋯» de cada vuelta que no ha
+  // arrancado. Se comprueba lo mismo de siempre, entrando por ahí.
+  const conBoton = qa('#rv2-list .rv2-row [data-act="masfila"]').map((x) => x.dataset.id);
+  const horaDe = async (vid) => { click(q(`#rv2-list .rv2-row [data-act="masfila"][data-id="${vid}"]`)); await wait(5); click(q(`#rv2-sheet [data-act="hora"][data-id="${vid}"]`)); await wait(5); };
+  t('cada vuelta que no arrancó tiene «⋯» en la fila (ahí va «Cambiar hora»); la terminada y la en curso no', !q('#rv2-list .rv2-row [data-act="hora"]') && conBoton.length > 0 && fijas.every((id) => !conBoton.includes(id)) && rt.lanes.filter((l) => (rt.order[l.id] || []).length && !fijas.includes(l.id)).every((l) => conBoton.includes(l.id)), JSON.stringify({ conBoton, fijas }));
   // Una salida de dos: H y G (V-01·V2 según el fixture: la que llega tarde).
   const id = 'V-01·V2';
   const r0 = b.rutaDe(id);
-  click(q(`#rv2-list .rv2-row [data-act="hora"][data-id="${id}"]`)); await wait(5);
+  await horaDe(id);
   const ins = qa('#rv2-sheet .rj-h-in');
   t('abre «Cambiar hora · V-01» con una hora por recogida, en orden', !sheet().hidden && /Cambiar hora · V-01/.test(txt(sheet().querySelector('h2'))) && ins.length === r0.stops.length && ins.every((x, i) => x.getAttribute('data-crew') === r0.stops[i].crewId), txt(sheet().querySelector('h2')));
   const hm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
@@ -273,7 +295,7 @@ console.log('\n── 27-oct · «Cambiar hora» en cualquier vuelta del tablero
   const ln = sv && sv.lanes.find((l) => l.stops.join() === r1.stops.map((s) => 'res-' + s.crewId.slice(1)).join());
   t('«Publicar» guarda las horas nuevas de cada parada', !!ln && r1.stops.every((s) => ln.etas['res-' + s.crewId.slice(1)] === s.time), ln && JSON.stringify(ln.etas));
   // Una hora fuera de orden no se acepta.
-  click(q(`#rv2-list .rv2-row [data-act="hora"][data-id="${id}"]`)); await wait(5);
+  await horaDe(id);
   const ins2 = qa('#rv2-sheet .rj-h-in');
   if (ins2.length > 1) {
     ins2[1].setAttribute('data-tocado', '1'); ins2[1].value = hm(r1.stops[0].time - 30);
@@ -284,7 +306,7 @@ console.log('\n── 27-oct · «Cambiar hora» en cualquier vuelta del tablero
   // Una llegada: la hora a la que sale el carro.
   const lle = rt.lanes.find((l) => l.type === 'lle' && !fijas.includes(l.id) && (rt.order[l.id] || []).length);
   const k0 = b.rutaDe(lle.id);
-  click(q(`#rv2-list .rv2-row [data-act="hora"][data-id="${lle.id}"]`)); await wait(5);
+  await horaDe(lle.id);
   const i3 = qa('#rv2-sheet .rj-h-in');
   t('en una llegada: una sola hora, la de salir a recogerlos', i3.length === 1 && i3[0].getAttribute('data-h') === 'start' && i3[0].value === hm(k0.pickup), i3.map((x) => x.value).join());
   type(i3[0], hm(k0.pickup + 15)); click(q('#rv2-h-ok')); await wait(5);
@@ -293,7 +315,7 @@ console.log('\n── 27-oct · «Cambiar hora» en cualquier vuelta del tablero
   t('«Deshacer» devuelve la hora', b.rutaDe(lle.id).pickup === k0.pickup);
   // El detalle también tiene el botón.
   click(q(`.rv2-row[data-id="${id}"]`)); await wait(5);
-  t('el detalle de la vuelta también tiene «Cambiar hora»', !!q('#rv2-detail [data-act="hora"]'));
+  t('el detalle de la vuelta también tiene «Cambiar hora» (una sola vez, en su bloque de acciones)', qa('#rv2-detail [data-act="hora"]').length === 1 && !!q('#rv2-detail .rv2-dacts [data-act="hora"]'));
   t('sin errores de script', b.errors.length === 0, b.errors.join(' | '));
 }
 
@@ -483,7 +505,10 @@ console.log('\n── B · detalle con mapa, sugerencia, aplicar y deshacer ─�
   const li = qa('#rv2-detail .rv2-stops li');
   t('paradas en orden de recogida: Camila 05:35, José 06:10 (horas redondas) y la llegada a JMC 06:39 (la del modelo)', li.length === 3 && /^05:35 Camila Ortiz Ébano · Marinilla · pres. 06:30/.test(leer(li[0])) && /^06:10 José Ñáñez/.test(leer(li[1])) && /^06:39 Llegada JMC Presentación 06:30 · 10 min de entrega · 19 min tarde/.test(leer(li[2])), li.map(leer).join(' | '));
   t('cada parada: llamar (tel:) y un botón «Mover» con texto', li[0].querySelector('a[href="tel:3001110004"]') && li[0].querySelector('a').getAttribute('aria-label') === 'Llamar a Camila Ortiz' && txt(li[0].querySelector('.rv2-mv')) === 'Mover');
-  t('conductor con teléfono → botón de llamar; «Cambiar»', /Jorge Pérez/.test(txt(q('#rv2-detail .rv2-drv'))) && q('#rv2-detail .rv2-drv a[href="tel:3015550101"]') && /Cambiar/.test(txt(q('#rv2-detail .rv2-drv'))));
+  // 22-dic-2026: «Cambiar» salió de la tarjeta del conductor: el detalle trae UN solo bloque
+  // de acciones (.rv2-dacts) con «Cambiar conductor», «Cambiar hora», «Delegar» y «Cancelar traslado».
+  t('conductor con teléfono → botón de llamar; «Cambiar conductor» va en el único bloque de acciones', /Jorge Pérez/.test(txt(q('#rv2-detail .rv2-drv'))) && q('#rv2-detail .rv2-drv a[href="tel:3015550101"]') && !q('#rv2-detail .rv2-drv [data-act]')
+    && qa('#rv2-detail .rv2-dacts').length === 1 && txt(q('#rv2-detail .rv2-dacts [data-act="assign"]')) === 'Cambiar conductor' && qa('#rv2-detail [data-act="assign"]').length === 1, qa('#rv2-detail .rv2-dacts button').map(txt).join('|'));
   t('ya no hay pie con «Ver mapa / Mover auxiliar / Conductor» (el mapa está a la vista)', !q('#rv2-detail .rv2-dfoot') && !q('#rv2-detail [data-act="pickmove"]'));
   const sug = txt(q('#rv2-detail .rv2-sug p'));
   t('sugerencia en palabras: mover a Camila a V-02 (04:45) y las dos llegan a tiempo', sug === 'Mover a Camila Ortiz a V-02 (la recoge a las 04:45). Así las dos vueltas llegan a tiempo.', sug);
@@ -714,7 +739,8 @@ console.log('\n── F · teclado, WhatsApp, llegadas en el detalle ──');
   // WhatsApp
   click(q('#rv2-wa'));
   t('WhatsApp sin el módulo: «Aún no disponible»', b.toastV2() === 'Aún no disponible');
-  t('el botón es solo el logo, con tooltip y aria-label', q('#rv2-wa').getAttribute('title') === 'PreRuta: la ruta en formato de WhatsApp' && q('#rv2-wa').getAttribute('aria-label') === 'PreRuta' && txt(q('#rv2-wa')) === '' && !!q('#rv2-wa svg path'));
+  // 22-dic-2026: PreRuta pasó al menú «Más», donde va con su nombre (en la barra era solo el logo).
+  t('el botón trae el logo y su nombre «PreRuta» (va en «Más»), con tooltip y aria-label', q('#rv2-wa').getAttribute('title') === 'PreRuta: la ruta en formato de WhatsApp' && q('#rv2-wa').getAttribute('aria-label') === 'PreRuta' && txt(q('#rv2-wa')) === 'PreRuta' && !!q('#rv2-wa svg path') && !!q('#rv2-wa').closest('#rv2-menu'));
   t('…a la izquierda de Re-optimizar', q('#rv2-wa').nextElementSibling === q('#rv2-reopt'));
   let abierto = 0; w.RendioWhatsApp = { abrir: () => { abierto++; } };
   click(q('#rv2-wa'));
@@ -985,11 +1011,11 @@ console.log('\n── 26-oct · el conductor de UNA vuelta: cambiarlo no mueve e
   const opc = (id) => q(`#rv2-sheet [data-pick="${id}"]`);
   t('Luis (el de hoy) sale como «Actual» y no se puede elegir', opc('d2') && opc('d2').disabled && /Actual/.test(txt(opc('d2'))));
   t('Carlos (V-03) alcanza: dice de qué vuelta viene y a qué hora llega', opc('d3') && /Alcanza/.test(txt(opc('d3'))) && /viene de su vuelta de las \d\d:\d\d y alcanza \(llega a las \d\d:\d\d\)/.test(txt(opc('d3'))), txt(opc('d3')));
-  t('el botón arranca apagado', q('#rv2-doAssign').disabled);
+  // 22-dic-2026: dos toques (conductor → elegir). La hoja ya no tiene botón de confirmar.
+  t('la hoja no tiene botón de confirmar: dice que al tocar queda en el tablero', !q('#rv2-doAssign') && !q('#rv2-doPub') && /Al tocar una opción queda en el tablero/.test(txt(q('#rv2-pubone'))) && opc('d3').dataset.guarda === 'tablero', txt(q('#rv2-pubone')));
   t('hay un enlace para cambiar todo el turno del carro (la hoja de antes)', /Cambiar el conductor de todas las vueltas de V-02 en el turno AM/.test(txt(q('#rv2-sheet [data-act="assignslot"]'))));
-  click(opc('d3')); await wait(5);
-  t('al elegir, el botón dice «Asignar a esta vuelta»', !q('#rv2-doAssign').disabled && /Asignar a esta vuelta/.test(txt(q('#rv2-doAssign'))));
-  click(q('#rv2-doAssign')); await wait(10);
+  click(opc('d3')); await wait(10);
+  t('al elegir se aplica y la hoja se cierra (antes había que tocar «Asignar a esta vuelta»)', sheet().hidden);
   const despues = JSON.parse(foto());
   const lane = rt.lanes.find((l) => l.id === LM);
   t('la vuelta de M queda con Carlos (conductor propio)', V2().dia().byId[LM].driverId === 'd3' && lane.drv === 'd3' && V2().dia().byId[LM].propio, JSON.stringify(lane));
@@ -1022,13 +1048,12 @@ console.log('\n── 26-oct · el conductor de UNA vuelta: cambiarlo no mueve e
   click(q(`#rv2-list .rv2-row[data-id="${LM}"]`)); await wait(10);
   click(q(`#routes-v2 [data-act="assign"][data-id="${LM}"]`)); await wait(10);
   t('con conductor propio, la hoja ofrece «Como el resto de V-02» (Luis)', /Como el resto de V-02/.test(txt(q('#rv2-sheet [data-pick="__carro"]'))) && /Luis Arango/.test(txt(q('#rv2-sheet [data-pick="__carro"]'))));
-  click(q('#rv2-sheet [data-pick="__carro"]')); await wait(5); click(q('#rv2-doAssign')); await wait(10);
+  click(q('#rv2-sheet [data-pick="__carro"]')); await wait(10);
   t('«Como el resto» la devuelve a Luis y quita la marca', V2().dia().byId[LM].driverId === 'd2' && !V2().dia().byId[LM].propio && !('drv' in rt.lanes.find((l) => l.id === LM)));
   // Quitar el conductor solo de una vuelta.
   click(q(`#routes-v2 [data-act="assign"][data-id="${LM}"]`)); await wait(10);
-  click(q('#rv2-sheet [data-pick="__none"]')); await wait(5);
-  t('«Quitar el conductor de esta vuelta»: el botón dice «Quitar de esta vuelta»', /Quitar de esta vuelta/.test(txt(q('#rv2-doAssign'))));
-  click(q('#rv2-doAssign')); await wait(10);
+  t('«Quitar el conductor de esta vuelta» es una opción de la hoja y dice qué pasa', /Quitar el conductor de esta vuelta/.test(txt(q('#rv2-sheet [data-pick="__none"]'))) && /Queda sin conductor/.test(txt(q('#rv2-sheet [data-pick="__none"]'))));
+  click(q('#rv2-sheet [data-pick="__none"]')); await wait(10);
   t('la vuelta queda sin conductor y las otras de V-02 siguen con Luis', V2().dia().byId[LM].driverId === null && V2().dia().byId[LM].status === 'nodriver' && V2().dia().byId[LE].driverId === 'd2' && v02.driverAM === 'd2');
   const avs = V2()._avisos();
   t('Avisos: «La vuelta de V-02 de las … no tiene conductor» y su botón abre ESA vuelta', avs.some((a) => /La vuelta de <b>V-02<\/b> de las \d\d:\d\d no tiene conductor/.test(a.html) && a.act.includes(`data-act="assign" data-id="${LM}"`)) && !avs.some((a) => /<b>V-02<\/b> no tiene conductor/.test(a.html)), JSON.stringify(avs.map((a) => a.html)));
@@ -1062,13 +1087,13 @@ console.log('\n── 26-oct · el conductor de UNA vuelta: cambiarlo no mueve e
   // Elegir igual a quien no alcanza: el jefe manda, pero queda en Avisos.
   click(q(`#rv2-list .rv2-row[data-id="${LH}"] .when`)); await wait(10);
   click(q(`#routes-v2 [data-act="assign"][data-id="${LH}"]`)); await wait(10);
-  click(q('#rv2-sheet [data-pick="d1"]')); await wait(5); click(q('#rv2-doAssign')); await wait(10);
+  click(q('#rv2-sheet [data-pick="d1"]')); await wait(10);
   const avJ = V2()._avisos().filter((x) => x.k === 'drv');
   t('si igual se la da a Jorge: Avisos «Jorge Pérez no alcanza a llegar a la vuelta de las … de V-02» con la hora y los minutos, y «Cambiar» abre esa vuelta',
     avJ.length === 1 && /<b>Jorge Pérez<\/b> no alcanza a llegar a la vuelta de las \d\d:\d\d de V-02/.test(avJ[0].html) && avJ[0].html.includes(`llegaría a las ${hm(lJ)}, ${tJ} min tarde`) && avJ[0].act.includes(`data-id="${LH}"`), JSON.stringify(avJ));
   click(q('#rv2-toast [data-act="undo"]')); await wait(10);
   click(q(`#routes-v2 [data-act="assign"][data-id="${LH}"]`)); await wait(10);
-  click(q('#rv2-sheet [data-pick="d3"]')); await wait(5); click(q('#rv2-doAssign')); await wait(10);
+  click(q('#rv2-sheet [data-pick="d3"]')); await wait(10);
   const avC = V2()._avisos().filter((x) => x.k === 'drv');
   t('si se la da a Carlos (ocupado): «Carlos Mejía tiene dos vueltas a la vez» con las dos horas', avC.length === 1 && /<b>Carlos Mejía<\/b> tiene dos vueltas a la vez<small>V-02 de las \d\d:\d\d \(hasta las \d\d:\d\d\) y V-03 de las \d\d:\d\d/.test(avC[0].html), JSON.stringify(avC));
   t('…aunque la otra (la de V-03) ya va en curso, el botón abre la que se puede cambiar', V2().dia().byId[laneDe('P')].fija === 'in_progress' && avC.length === 1 && avC[0].act.includes(`data-id="${LH}"`), avC[0] && avC[0].act);
@@ -1175,9 +1200,9 @@ console.log('\n── 0151 · «Dejarla para tomar» (Coordinación elige qué v
   click(q(`#rv2-list .rv2-row[data-id="${LK}"] .when`)); await wait(10); click(q(`#routes-v2 [data-act="assign"][data-id="${LK}"]`)); await wait(10);
   const op = q('#rv2-sheet [data-pick="__tomar"]');
   t('la hoja de la vuelta ofrece «Dejarla para tomar» y dice qué pasa', op && /Dejarla para tomar/.test(txt(op)) && /Vueltas para tomar/.test(txt(op)) && /la toma igual y te avisamos/.test(txt(op)), op && txt(op));
-  click(op); await wait(5);
-  t('…el botón dice «Dejarla para tomar»', /Dejarla para tomar/.test(txt(q('#rv2-doAssign'))), txt(q('#rv2-doAssign')));
-  click(q('#rv2-doAssign')); await wait(10);
+  // 22-dic-2026: sin botón de confirmar; «para tomar» siempre queda en el tablero (sale con Publicar).
+  t('…y queda en el tablero al tocarla (sin botón de confirmar)', op.dataset.guarda === 'tablero' && !q('#rv2-doAssign'), op.dataset.guarda);
+  click(op); await wait(10);
   const L = rt.lanes.find((l) => l.id === LK), r = V2().dia().byId[LK];
   t('queda para tomar: sin conductor y sin aviso de «no tiene conductor»', L.tomar === true && L.drv === false && r.tomar === true && !r.driverId && r.status !== 'nodriver' && !V2()._avisos().some((a) => a.act.includes(LK)), JSON.stringify([L.tomar, L.drv, r.status]));
   t('la fila dice «Para tomar · nadie la ha tomado»', /Para tomar · nadie la ha tomado/.test(txt(q(`#rv2-list .rv2-row[data-id="${LK}"]`))), txt(q(`#rv2-list .rv2-row[data-id="${LK}"]`)));
@@ -1193,8 +1218,8 @@ console.log('\n── 0151 · «Dejarla para tomar» (Coordinación elige qué v
   b.w.Api.saveRoutePlan = saveOrig;
   // Volver a elegir un conductor la saca de «para tomar».
   click(q(`#routes-v2 [data-act="assign"][data-id="${LK}"]`)); await wait(10);
-  click(q('#rv2-sheet [data-pick="__carro"]') || q('#rv2-sheet [data-pick]:not([disabled]):not([data-pick^="__"])')); await wait(5);
-  click(q('#rv2-doAssign')); await wait(10);
+  b.soloTablero();   // ya está publicada: como antes («Solo en el tablero»), el cambio sale con Publicar
+  click(q('#rv2-sheet [data-pick="__carro"]') || q('#rv2-sheet [data-pick]:not([disabled]):not([data-pick^="__"])')); await wait(10);
   t('elegir otro conductor la saca de «para tomar»', !rt.lanes.find((l) => l.id === LK).tomar);
   t('sin errores de script', b.errors.length === 0, b.errors.join(' | '));
 }
@@ -1252,9 +1277,8 @@ console.log('\n── 0126 · Delegar UNA vuelta en el tablero (la hace alguien 
   await abrirHoja(LM);
   const op = q('#rv2-sheet [data-pick="__deleg"]');
   t('la hoja de la vuelta ofrece «Delegar esta vuelta» y dice qué pasa (0131: después se elige a quién)', op && /Delegar esta vuelta/.test(txt(op)) && /Ningún conductor la ve/.test(txt(op)) && /Después eliges a quién/.test(txt(op)) && /Te recogerá… su número de contacto es…/.test(txt(op)), op && txt(op));
-  click(op); await wait(5);
-  t('al elegirla, el botón dice «Delegar esta vuelta»', /Delegar esta vuelta/.test(txt(q('#rv2-doAssign'))));
-  click(q('#rv2-doAssign')); await wait(20);
+  // 22-dic-2026: sin botón de confirmar: tocar «Delegar esta vuelta» pasa a «Delegar a…».
+  click(op); await wait(20);
   // 0131 · «Delegar a…»: sin libreta en esta base, se escribe nombre y teléfono.
   t('0131: se abre «Delegar a…» con nombre y teléfono (sin libreta: lo dice)', txt(q('#rv2-shTitle')) === 'Delegar a…' && !q('#rv2-dlg-form').hidden && /La libreta todavía no está/.test(txt(q('#rv2-sheet'))), txt(q('#rv2-shTitle')));
   t('0131: «Delegar en el tablero» apagado hasta que haya nombre y teléfono', q('#rv2-dlg-ok').disabled && /Delegar en el tablero/.test(txt(q('#rv2-dlg-ok'))));
@@ -1293,7 +1317,7 @@ console.log('\n── 0126 · Delegar UNA vuelta en el tablero (la hace alguien 
   // Quitarle lo delegado: «Como el resto de V-02».
   await abrirHoja(LM);
   t('con la vuelta delegada, la hoja dice «hoy está delegada» y ofrece «Cambiar a quién se delegó» (hoy Carlos Uber)', /hoy está delegada/.test(txt(q('#rv2-sheet .rv2-sh-head p'))) && /Cambiar a quién se delegó/.test(txt(q('#rv2-sheet [data-pick="__deleg"]'))) && /Hoy la hace Carlos Uber/.test(txt(q('#rv2-sheet [data-pick="__deleg"]'))), txt(q('#rv2-sheet .rv2-sh-head p')));
-  click(q('#rv2-sheet [data-pick="__carro"]')); await wait(5); click(q('#rv2-doAssign')); await wait(10);
+  click(q('#rv2-sheet [data-pick="__carro"]')); await wait(10);
   t('«Como el resto» la devuelve a Luis y quita la marca (y a quién)', V2().dia().byId[LM].driverId === 'd2' && !V2().dia().byId[LM].delegada && !('deleg' in rt.lanes.find((l) => l.id === LM)) && !('delegName' in rt.lanes.find((l) => l.id === LM)));
   click(q('#rv2-toast [data-act="undo"]')); await wait(10);
   t('Deshacer la vuelve a delegada', V2().dia().byId[LM].delegada === true);
@@ -1339,12 +1363,20 @@ console.log('\n── 26-oct · 0129: «Guardar y publicar» solo esa vuelta (si
   rt.firmaPublicada = T().rtFirmaPlan(); V2().render(); await wait(5);
   const abrir = async (id) => { click(q(`#rv2-list .rv2-row[data-id="${id}"]`)); await wait(10); click(q(`#routes-v2 [data-act="assign"][data-id="${id}"]`)); await wait(10); };
   await abrir(LM);
-  t('la hoja trae «Solo en el tablero» y «Guardar y publicar» (los dos apagados al abrir)', /Solo en el tablero/.test(txt(q('#rv2-doAssign'))) && !!q('#rv2-doPub') && q('#rv2-doAssign').disabled && q('#rv2-doPub').disabled, [txt(q('#rv2-doAssign')), q('#rv2-doPub') && txt(q('#rv2-doPub'))].join(' / '));
+  // 22-dic-2026 (Asignación limpia · dos toques): ya no hay «Solo en el tablero» ni «Guardar
+  // y publicar». En una vuelta publicada, elegir guarda y avisa YA (lo que hacía el botón
+  // naranja); lo de «Solo en el tablero» es la casilla de arriba, sin marcar al abrir.
+  t('la hoja de una vuelta publicada trae la casilla «Dejarlo solo en el tablero» (sin marcar) y ningún botón de confirmar', !!q('#rv2-soloTablero') && !q('#rv2-soloTablero').checked && /Dejarlo solo en el tablero/.test(txt(q('#rv2-sheet .rv2-solo'))) && !q('#rv2-doAssign') && !q('#rv2-doPub'), txt(q('#rv2-sheet .rv2-solo')));
   t('explica qué hace: solo esta vuelta, a quién avisa, el resto no se toca', /cambia solo esta vuelta en la app y avisa al conductor nuevo, al que la tenía y a sus tripulantes\. El resto del día no se toca\./.test(txt(q('#rv2-sheet .rv2-pubone'))));
-  click(q('#rv2-sheet [data-pick="d3"]')); await wait(5);
-  t('al elegir a Carlos: «Guardar y publicar» encendido', !q('#rv2-doPub').disabled && txt(q('#rv2-doPub')) === 'Guardar y publicar');
+  t('Carlos se guarda y se avisa ya al tocarlo; con la casilla marcada, queda en el tablero', (() => {
+    const o = q('#rv2-sheet [data-pick="d3"]'), c = q('#rv2-soloTablero'), ev = () => c.dispatchEvent(new w.Event('change', { bubbles: true }));
+    const ya = o.dataset.guarda === 'ya';
+    c.checked = true; ev(); const tab = o.dataset.guarda === 'tablero' && /queda solo en el tablero/.test(txt(q('#rv2-pubone')));
+    c.checked = false; ev();
+    return ya && tab && o.dataset.guarda === 'ya';
+  })());
   b.log.saved.length = 0;
-  click(q('#rv2-doPub')); await wait(20);
+  click(q('#rv2-sheet [data-pick="d3"]')); await wait(20);
   t('va a la base SOLO esa vuelta, con Carlos (id de perfil)', calls.length === 1 && calls[0][0] === laneM.raId && calls[0][1] === 'd3', JSON.stringify(calls));
   t('NO se re-publica el día (saveRoutePlan no se llama)', b.log.saved.length === 0, b.log.saved.length);
   t('el tablero queda con Carlos en esa vuelta y Luis en la otra de V-02', V2().dia().byId[LM].driverId === 'd3' && V2().dia().byId[LE].driverId === 'd2');
@@ -1354,18 +1386,17 @@ console.log('\n── 26-oct · 0129: «Guardar y publicar» solo esa vuelta (si
   // Si la base dice que no: nada cambia.
   falla = 'Esa vuelta ya arrancó: cámbiala en el tablero y publica';
   await abrir(LE);
-  click(q('#rv2-sheet [data-pick="d3"]')); await wait(5); click(q('#rv2-doPub')); await wait(20);
+  click(q('#rv2-sheet [data-pick="d3"]')); await wait(20);
   t('si la base no deja: el tablero no cambia y lo dice', V2().dia().byId[LE].driverId === 'd2' && /No se pudo publicar esta vuelta: Esa vuelta ya arrancó.*No cambió nada\./.test(b.toastV2()), b.toastV2());
   falla = null;
   // Quitar el conductor y publicar: manda null.
   await abrir(LE);
-  click(q('#rv2-sheet [data-pick="__none"]')); await wait(5); click(q('#rv2-doPub')); await wait(20);
+  click(q('#rv2-sheet [data-pick="__none"]')); await wait(20);
   t('«Quitar el conductor» publicado manda null y la vuelta queda sin conductor', calls.at(-1)[0] === rt.lanes.find((l) => l.id === LE).raId && calls.at(-1)[1] === null && V2().dia().byId[LE].driverId === null, JSON.stringify(calls.at(-1)));
   // Delegar una publicada (planned): va por admin_route_set_delegated.
   const lE = rt.lanes.find((l) => l.id === LE); lE.raStatus = 'planned';
   await abrir(LM);
-  click(q('#rv2-sheet [data-pick="__deleg"]')); await wait(5);
-  t('delegar una publicada: «Guardar y publicar» encendido', !q('#rv2-doPub').disabled && txt(q('#rv2-doPub')) === 'Guardar y publicar');
+  t('delegar una publicada: también se guarda y se avisa ya', q('#rv2-sheet [data-pick="__deleg"]').dataset.guarda === 'ya');
   // 0131: antes de publicar se elige A QUIÉN, de la libreta o a mano.
   const dels = [];
   let fallaDel = null;
@@ -1378,7 +1409,7 @@ console.log('\n── 26-oct · 0129: «Guardar y publicar» solo esa vuelta (si
   w.Api.delegateRoute = async (ra, n, ph) => { dels.push([ra, n, ph]); if (fallaDel) throw new Error(fallaDel);
     if (!libreta.some((c) => c.phone.replace(/\D/g, '') === ph.replace(/\D/g, ''))) libreta.push({ id: 'c-auto-' + dels.length, name: n, phone: ph });
     return { id: ra, delegated: true, name: n, phone: ph, notified: 1 }; };
-  click(q('#rv2-doPub')); await wait(20);
+  click(q('#rv2-sheet [data-pick="__deleg"]')); await wait(20);
   t('0131: se abre «Delegar a…» con la libreta (2) y «Escribir nombre y teléfono»', txt(q('#rv2-shTitle')) === 'Delegar a…' && b.qa('#rv2-dlg [data-dpick]').length === 3 && /Uber de Camilo/.test(txt(q('#rv2-dlg'))) && q('#rv2-dlg-form').hidden && /Delegar y avisar/.test(txt(q('#rv2-dlg-ok'))), txt(q('#rv2-sheet')).slice(0, 200));
   click(q('#rv2-dlg [data-dpick="0"]')); await wait(5);
   fallaDel = 'Esa vuelta ya arrancó: no se puede delegar';
@@ -1391,7 +1422,7 @@ console.log('\n── 26-oct · 0129: «Guardar y publicar» solo esa vuelta (si
   t('el aviso dice a quién quedó delegada', /^Publicado: la vuelta de las \d\d:\d\d de V-02 queda delegada a Uber de Camilo · se avisó a 1 tripulante\./.test(b.toastV2()), b.toastV2());
   // A mano: alguien nuevo.
   await abrir(LM);
-  click(q('#rv2-sheet [data-pick="__deleg"]')); await wait(5); click(q('#rv2-doPub')); await wait(20);
+  click(q('#rv2-sheet [data-pick="__deleg"]')); await wait(20);
   click(q('#rv2-dlg [data-dpick="nuevo"]')); await wait(5);
   t('0131: «Escribir nombre y teléfono» muestra los campos', !q('#rv2-dlg-form').hidden);
   b.type(q('#rv2-dlg-n'), '  Taxi   Rionegro '); b.type(q('#rv2-dlg-p'), '604 555 1234'); await wait(5);
@@ -1401,14 +1432,14 @@ console.log('\n── 26-oct · 0129: «Guardar y publicar» solo esa vuelta (si
   // manual, pero que el sistema no guarde eso».
   t('27-oct: a mano SIN la casilla: no queda en los conductores de confianza (se quita lo que anotó la base)', quitados.length === 1 && /^c-auto-/.test(quitados[0]) && !libreta.some((c) => /Taxi/.test(c.name)) && guardados.length === 0, JSON.stringify({ quitados, libreta }));
   await abrir(LM);
-  click(q('#rv2-sheet [data-pick="__deleg"]')); await wait(5); click(q('#rv2-doPub')); await wait(20);
+  click(q('#rv2-sheet [data-pick="__deleg"]')); await wait(20);
   t('27-oct: la lista se llama «Conductores de confianza» y cada uno tiene «Quitar»', /Conductores de confianza/.test(txt(q('#rv2-dlg'))) && b.qa('#rv2-dlg [data-dquitar]').length === libreta.length && !!q('#rv2-dlg-g'), txt(q('#rv2-dlg')).slice(0, 160));
   click(q('#rv2-dlg [data-dpick="nuevo"]')); await wait(5);
   b.type(q('#rv2-dlg-n'), 'Don Mario'); b.type(q('#rv2-dlg-p'), '312 000 1111'); q('#rv2-dlg-g').checked = true; await wait(5);
   click(q('#rv2-dlg-ok')); await wait(20);
   t('27-oct: a mano CON la casilla: queda guardado (y no se quita)', guardados.length === 1 && guardados[0][0] === 'Don Mario' && quitados.length === 1 && libreta.some((c) => c.name === 'Don Mario'), JSON.stringify({ guardados, quitados }));
   await abrir(LM);
-  click(q('#rv2-sheet [data-pick="__deleg"]')); await wait(5); click(q('#rv2-doPub')); await wait(20);
+  click(q('#rv2-sheet [data-pick="__deleg"]')); await wait(20);
   const iPedro = libreta.findIndex((c) => c.name === 'Pedro Gómez');
   click(q(`#rv2-dlg [data-dquitar="${iPedro}"]`)); await wait(10);
   t('27-oct: «Quitar» saca a Pedro de los conductores de confianza (sin delegar nada)', quitados.includes('c2') && !/Pedro Gómez/.test(txt(q('#rv2-dlg'))) && !q('#rv2-sheet').hidden, JSON.stringify(quitados));
@@ -1416,18 +1447,17 @@ console.log('\n── 26-oct · 0129: «Guardar y publicar» solo esa vuelta (si
   // Un borrador (sin conductor en la base) no se delega por aquí: lo hace «Publicar plan».
   lE.raStatus = 'draft';
   await abrir(LE);
-  click(q('#rv2-sheet [data-pick="__deleg"]')); await wait(5);
-  t('delegar un borrador: «Guardar y publicar» apagado («Delegar: publica el plan»)', q('#rv2-doPub').disabled && /Delegar: publica el plan/.test(txt(q('#rv2-doPub'))), txt(q('#rv2-doPub')));
+  t('delegar un borrador no se publica solo: la opción dice que queda en el tablero y sale con «Publicar»', q('#rv2-sheet [data-pick="__deleg"]').dataset.guarda === 'tablero' && /Esta queda en el tablero: sale con «Publicar»/.test(txt(q('#rv2-sheet [data-pick="__deleg"]'))) && q('#rv2-sheet [data-pick="d3"]').dataset.guarda === 'ya', txt(q('#rv2-sheet [data-pick="__deleg"]')));
   click(q('#rv2-sheet [data-act="sclose"]')); await wait(5);
   // Una vuelta que ya arrancó: sin «Guardar y publicar».
   rt.rv2Fijas[LE] = 'in_progress'; V2().render(); await wait(5);
   await abrir(LE);
-  t('una vuelta en curso no ofrece «Guardar y publicar»', V2().dia().byId[LE].fija === 'in_progress' && !q('#rv2-doPub'), [V2().dia().byId[LE].fija, !!q('#rv2-doPub')]);
+  t('una vuelta en curso no se publica sola: sin casilla y todo queda en el tablero', V2().dia().byId[LE].fija === 'in_progress' && !q('#rv2-soloTablero') && b.qa('#rv2-sheet [data-pick]').every((x) => x.dataset.guarda === 'tablero'), [V2().dia().byId[LE].fija, !!q('#rv2-soloTablero')]);
   click(q('#rv2-sheet [data-act="sclose"]')); await wait(5);
   // Sin 0129 en la app (Api sin setVueltaDriver): como antes.
   delete w.Api.setVueltaDriver; delete rt.rv2Fijas[LE]; V2().render(); await wait(5);
   await abrir(LM);
-  t('sin la función nueva: un solo botón, como antes', !q('#rv2-doPub') && /Elige un conductor/.test(txt(q('#rv2-doAssign'))));
+  t('sin la función nueva: todo queda en el tablero, como antes', !q('#rv2-soloTablero') && /Al tocar una opción queda en el tablero/.test(txt(q('#rv2-pubone'))) && b.qa('#rv2-sheet [data-pick]').every((x) => x.dataset.guarda === 'tablero'));
   t('sin errores de consola (0129)', b.errors.length === 0, b.errors.slice(0, 3).join(' | '));
 }
 
@@ -1459,13 +1489,13 @@ console.log('\n── 28-oct · «No deja cambiar conductor · Esa vuelta no exi
   w.Api.setVueltaDriver = async (ra, pid) => { calls.push([ra, pid]); if (noExiste.has(ra)) { const e = new Error('Esa vuelta no existe'); e.code = 'P0002'; throw e; } return { status: 'planned', notified: 1 }; };
   const abrir = async (id) => { click(q(`#rv2-list .rv2-row[data-id="${id}"]`)); await wait(10); click(q(`#routes-v2 [data-act="assign"][data-id="${id}"]`)); await wait(10); };
   await abrir(lM.id);
-  click(q('#rv2-sheet [data-pick="d3"]')); await wait(5); click(q('#rv2-doPub')); await wait(20);
+  click(q('#rv2-sheet [data-pick="d3"]')); await wait(20);
   t('«Guardar y publicar» va a la fila NUEVA de la vuelta', calls.length === 1 && calls[0][0] === `nueva1-${lM.id}` && V2().dia().byId[lM.id].driverId === 'd3', JSON.stringify(calls));
   // Otro jefe publicó desde otro equipo: la fila que tiene este tablero ya no existe.
   noExiste = new Set([lM.raId]);
   w.Api.getPublishedPlan = async (day, o) => ({ day, publicado: true, vueltas: w.RV2Fixture.vueltas().map((v) => Object.assign(v, { id: v.id + '-otro' })) });
   await abrir(lM.id);
-  click(q('#rv2-sheet [data-pick="d2"]')); await wait(5); click(q('#rv2-doPub')); await wait(40);
+  click(q('#rv2-sheet [data-pick="d2"]')); await wait(40);
   const otro = w.RV2Fixture.vueltas().find((v) => [...v.pendientes, ...v.atendidas].map((x) => x.rid).join() === 'res-M').id + '-otro';
   t('si la base dice «Esa vuelta no existe», busca la misma vuelta (misma gente) y la publica ahí', calls.length === 3 && calls[2][0] === otro && lM.raId === otro && V2().dia().byId[lM.id].driverId === 'd2', JSON.stringify(calls));
   t('…y el aviso dice «Publicado»', /^Publicado: Luis Arango hace la vuelta/.test(b.toastV2() || ''), b.toastV2());
@@ -1473,7 +1503,7 @@ console.log('\n── 28-oct · «No deja cambiar conductor · Esa vuelta no exi
   noExiste = new Set([lM.raId]);
   w.Api.getPublishedPlan = async (day) => ({ day, publicado: true, vueltas: [] });
   await abrir(lM.id);
-  click(q('#rv2-sheet [data-pick="d3"]')); await wait(5); click(q('#rv2-doPub')); await wait(40);
+  click(q('#rv2-sheet [data-pick="d3"]')); await wait(40);
   t('…si ya no está publicada así: «vuelve a publicar el día» y el tablero no cambia', V2().dia().byId[lM.id].driverId === 'd2' && /No se pudo publicar esta vuelta: esa vuelta ya no está publicada así: vuelve a publicar el día\. No cambió nada\./.test(b.toastV2() || ''), b.toastV2());
   t('la vuelta en curso (no se vuelve a crear) conserva su fila', enCurso.raId === idCurso || !!enCurso.raId, JSON.stringify([idCurso, enCurso.raId]));
   t('sin errores de consola (no existe)', b.errors.length === 0, b.errors.slice(0, 3).join(' | '));
@@ -1491,7 +1521,8 @@ console.log('\n── 28-oct · «Enrutar»: solo los conductores, el tablero no
   try {
     const laneDe = (k) => rt.lanes.find((l) => (rt.order[l.id] || []).includes('r' + k));
     const btn = q('#rv2-enrutar');
-    t('la barra trae «Enrutar» a la derecha de Re-optimizar', !!btn && /Enrutar/.test(txt(btn)) && btn.previousElementSibling === q('#rv2-reopt') && !btn.disabled);
+    // 22-dic-2026: «Enrutar» pasó al menú «Más» con su nombre completo, «Repartir conductores»; sigue después de Optimizar.
+    t('«Más» trae «Repartir conductores» (antes «Enrutar») después de Optimizar', !!btn && txt(btn) === 'Repartir conductores' && btn.previousElementSibling === q('#rv2-reopt') && !!btn.closest('#rv2-menu') && !btn.disabled, btn && txt(btn));
     // Un choque a propósito: Luis (d2), que sale a las 04:35 con Valentina, también con la
     // de las 04:45 de V-01 (Camila y José): no alcanza a volver por ellos.
     const lI = laneDe('D'); lI.drv = 'd2'; V2().render(); await wait(5);
@@ -1676,26 +1707,38 @@ console.log('\n── 0134 · la vuelta para tomar que armó el sistema (cambio 
   { const inp = q('#rv2-q') || q('.rv2-search input'); if (inp) { inp.value = 'felipe'; inp.dispatchEvent(new w.Event('input', { bubbles: true })); await wait(30);
       t('buscando «felipe» sale su fila', !!q('#rv2-list .rv2-row--sola'), txt(q('#rv2-list')).slice(0, 200)); inp.value = ''; inp.dispatchEvent(new w.Event('input', { bubbles: true })); await wait(30); } }
   // 17-nov: el jefe le pone conductor, le cambia la hora o la delega ahí mismo.
-  { // Los botones son los de la vuelta pegada (admin-ruta-julian.js): aquí se carga y se repinta.
-    w.rt = T().rt; w.eval(read('admin-ruta-julian.js')); w.Api.adminManualRouteSetTimes = async () => ({}); w.Api.setVueltaDriver = w.Api.setVueltaDriver || (async () => ({}));
+  // 22-dic-2026 (Asignación limpia): a la vista queda UNA acción —el conductor, que es el
+  // botón— y «⋯» abre la hoja con «Cambiar hora» y «Delegar» (los mismos botones data-rj-*
+  // de admin-ruta-julian.js). El conductor se cambia en DOS toques: ya no hay lista
+  // desplegable + «Asignar» dentro de la tarjeta; sale la hoja y elegir guarda.
+  { w.rt = T().rt; w.eval(read('admin-ruta-julian.js')); w.Api.adminManualRouteSetTimes = async () => ({}); w.Api.setVueltaDriver = w.Api.setVueltaDriver || (async () => ({}));
     await V2().cargarDia(T().rt.day); await wait(30);
+    const cerrar = async () => { const x = q('#rv2-sheet [data-act="sclose"]'); if (x) { x.click(); await wait(20); } };
     const f2 = q('#rv2-list .rv2-row--sola');
-    const bd = f2 && f2.querySelector('[data-rj-drv]'), bh = f2 && f2.querySelector('[data-rj-hora]'), bg = f2 && f2.querySelector('[data-rj-deleg]');
-    t('la fila del sistema trae «Asignar conductor», «Cambiar hora» y «Delegar»', !!bd && /Asignar conductor/.test(txt(bd)) && !!bh && !!bg, f2 ? txt(f2) : 'sin fila');
+    const bd = f2 && f2.querySelector('[data-rj-drv]'), bm = f2 && f2.querySelector('[data-act="masfila"]');
+    if (bm) { bm.click(); await wait(20); }
+    const bh = q('#rv2-sheet [data-rj-hora="ra-sola"]'), bg = q('#rv2-sheet [data-rj-deleg="ra-sola"]');
+    t('la fila del sistema trae «Asignar conductor» a la vista y, en «⋯», «Cambiar hora» y «Delegar»', !!bd && /Asignar conductor/.test(txt(bd)) && !!bm && !f2.querySelector('[data-rj-hora], [data-rj-deleg], .rj-acts') && !!bh && !!bg, f2 ? txt(f2) + ' // ' + txt(q('#rv2-sheet')) : 'sin fila');
+    t('…y al lado del botón sigue diciendo cómo está: «Para tomar · nadie la ha tomado»', /Para tomar · nadie la ha tomado/.test(txt(f2.querySelector('.rv2-drvnote'))), txt(f2));
+    await cerrar();
     const llam = []; const s0 = w.Api.setVueltaDriver;
     w.Api.setVueltaDriver = async (id, d) => { llam.push([id, d]); vs.find((v) => v.id === id).driverProfileId = d; vs.find((v) => v.id === id).conductor = 'Rubén'; return { notified: 1 }; };
-    if (bd) { bd.click(); await wait(20);
-      const sel = q('#rv2-list .rv2-row--sola .rj-pick select'), ok = q('#rv2-list .rv2-row--sola [data-rj-drv-ok]');
-      t('al tocar sale la lista de conductores', !!sel && sel.options.length > 1, sel ? String(sel.options.length) : 'sin lista');
-      if (sel && ok) { sel.value = sel.options[1].value; sel.dispatchEvent(new w.Event('change', { bubbles: true })); ok.click(); await wait(60); }
-      t('«Asignar» manda SOLO esa vuelta a la base (setVueltaDriver ra-sola)', llam.length === 1 && llam[0][0] === 'ra-sola' && !!llam[0][1], JSON.stringify(llam));
-      const f3 = q('#rv2-list .rv2-row--sola');
-      t('…y la fila queda con su conductor y «Cambiar conductor»', !!f3 && /Rubén/.test(txt(f3)) && /Cambiar conductor/.test(txt(f3)), f3 ? txt(f3) : 'sin fila'); }
+    const bd1 = q('#rv2-list .rv2-row--sola [data-rj-drv]');   // la lista se pudo volver a pintar
+    if (bd1) { bd1.click(); await wait(20);
+      const ops = [...w.document.querySelectorAll('#rv2-sheet [data-rj-drv-pick]')];
+      t('al tocar el conductor sale la hoja con los conductores (sin lista desplegable en la tarjeta)', ops.length > 0 && txt(q('#rv2-shTitle')) === 'Conductor de esta vuelta' && !q('#rv2-list .rj-pick') && !q('#rv2-sheet select'), String(ops.length));
+      if (ops[0]) { ops[0].click(); await wait(60); }
+      t('elegir manda SOLO esa vuelta a la base (setVueltaDriver ra-sola): dos toques', llam.length === 1 && llam[0][0] === 'ra-sola' && !!llam[0][1] && q('#rv2-sheet').hidden, JSON.stringify(llam));
+      const f3 = q('#rv2-list .rv2-row--sola'), bd3 = f3 && f3.querySelector('[data-rj-drv]');
+      t('…y la fila queda con su conductor, que es el botón para cambiarlo', !!bd3 && /Rubén/.test(txt(bd3)) && /Toca para cambiarlo/.test(bd3.getAttribute('aria-label')) && bd3.getAttribute('data-actual') === llam[0][1], f3 ? txt(f3) : 'sin fila'); }
     w.Api.setVueltaDriver = s0;
-    const bh2 = q('#rv2-list .rv2-row--sola [data-rj-hora]');
+    const bm2 = q('#rv2-list .rv2-row--sola [data-act="masfila"]');
+    if (bm2) { bm2.click(); await wait(20); }
+    const bh2 = q('#rv2-sheet [data-rj-hora]');
+    t('con conductor, «⋯» sigue trayendo «Cambiar hora»', !!bh2, txt(q('#rv2-sheet')).slice(0, 160));
     if (bh2) { bh2.click(); await wait(30);
-      t('«Cambiar hora» abre la hoja con la hora de esa vuelta', !!q('#rv2-sheet .rj-h-in') && /09:40/.test(q('#rv2-sheet .rj-h-in').value), q('#rv2-sheet') ? txt(q('#rv2-sheet')).slice(0, 120) : 'sin hoja');
-      const x = q('#rv2-sheet [data-act="sclose"]'); if (x) { x.click(); await wait(20); } } }
+      t('«Cambiar hora» abre la hoja con la hora de esa vuelta', !!q('#rv2-sheet .rj-h-in') && /09:40/.test(q('#rv2-sheet .rj-h-in').value), q('#rv2-sheet') ? txt(q('#rv2-sheet')).slice(0, 120) : 'sin hoja'); }
+    await cerrar(); }
   // 0167: la cajita del nombre se pasa a otra vuelta publicada (botón o arrastre), al momento.
   { const llam = []; w.Api.pasarReserva = async (rid, ra) => { llam.push([rid, ra]); return { id: ra, start_at: `${DAY}T10:00:00-05:00`, driver_name: 'Rubén Díaz', pax: 2 }; };
     await V2().cargarDia(T().rt.day); await wait(30);
@@ -1726,15 +1769,27 @@ console.log('\n── 0134 · la vuelta para tomar que armó el sistema (cambio 
           t('…y al soltar se pasa a esa vuelta (ra-sola)', llam.length === 1 && llam[0][1] === 'ra-sola' && llam[0][0] === T().rt.aux[tc.dataset.drag].reservationId, JSON.stringify(llam)); }
         else ev('dragend', tc); } else t('hay una salida publicada del tablero para arrastrar', false, 'no la encontré'); }
     delete w.Api.pasarReserva; }
-  // 17-nov: todas las tarjetas sin arrancar traen los mismos tres botones, en el mismo sitio.
-  { const filas = [...w.document.querySelectorAll('#rv2-list .rv2-row[data-id]')].filter((f) => f.querySelector('.rj-acts'));
-    const tres = (f) => [...f.querySelectorAll('.rj-acts > button')].map((x) => txt(x).replace(/Asignar|Cambiar a quién/, (m) => (m === 'Asignar' ? 'Cambiar' : 'Delegar')));
+  // 17-nov: todas las tarjetas sin arrancar traen lo mismo, en el mismo sitio.
+  // 22-dic-2026 (Asignación limpia): eso sigue, pero ya no son tres botones por tarjeta:
+  // es UNA acción a la vista (el conductor) y «⋯», que abre «Cambiar hora» y «Delegar».
+  { const filas = [...w.document.querySelectorAll('#rv2-list .rv2-row[data-id]')].filter((f) => f.querySelector('[data-act="masfila"]'));
+    // Lo que se puede tocar en la tarjeta, sin contar las cajitas de la gente.
+    const vis = (f) => [...f.querySelectorAll('.main button:not(.rv2-p)')].map((x) => (x.matches('.rv2-drvbtn') ? 'conductor' : x.matches('[data-act="masfila"]') ? 'mas' : txt(x))).join('|');
+    const cerrar = async () => { const x = q('#rv2-sheet [data-act="sclose"]'); if (x) { x.click(); await wait(20); } };
+    const enMas = async (f) => { f.querySelector('[data-act="masfila"]').click(); await wait(30); return [...w.document.querySelectorAll('#rv2-masacts > button')].map((x) => txt(x.querySelector('b'))); };
     const fs = q('#rv2-list .rv2-row--sola');
-    t('la tarjeta del tablero trae «Cambiar hora · conductor · Delegar», igual que la del sistema', filas.length > 0 && filas.every((f) => tres(f).join('|') === 'Cambiar hora|Cambiar conductor|Delegar') && !!fs && tres(fs).join('|') === 'Cambiar hora|Cambiar conductor|Delegar' && !q('#rv2-list .rv2-hbtn'), filas[0] ? tres(filas[0]).join('|') + ' / ' + (fs ? tres(fs).join('|') : '') : 'sin filas');
-    const bd = filas[0] && filas[0].querySelector('[data-act="delegar"]');
-    if (bd) { bd.click(); await wait(30); t('«Delegar» en la tarjeta abre «Delegar a…»', /Delegar a/.test(txt(q('#rv2-sheet'))), txt(q('#rv2-sheet')).slice(0, 80)); const x = q('#rv2-sheet [data-act="sclose"]'); if (x) { x.click(); await wait(20); } }
-    const ba = filas[0] && filas[0].querySelector('[data-act="assign"]');
-    if (ba) { ba.click(); await wait(30); t('«Cambiar conductor» en la tarjeta abre la hoja de conductores', !q('#rv2-sheet').hidden && !!q('#rv2-sheet [data-pick]'), txt(q('#rv2-sheet')).slice(0, 80)); const x = q('#rv2-sheet [data-act="sclose"]'); if (x) { x.click(); await wait(20); } } }
+    t('la tarjeta del tablero trae a la vista el conductor y «⋯», igual que la del sistema (y nada más)', filas.length > 0 && filas.every((f) => vis(f) === 'conductor|mas') && !!fs && vis(fs) === 'conductor|mas' && !q('#rv2-list .rv2-hbtn') && !q('#rv2-list .rj-acts'), filas[0] ? vis(filas[0]) + ' / ' + (fs ? vis(fs) : '') : 'sin filas');
+    const hT = filas[0] ? await enMas(filas[0]) : [];
+    t('«⋯» del tablero trae «Cambiar hora» y «Delegar», en ese orden', hT[0] === 'Cambiar hora' && hT[1] === 'Delegar' && txt(q('#rv2-shTitle')) === 'Más acciones', hT.join('|'));
+    const bd = q('#rv2-sheet [data-act="delegar"]');
+    if (bd) { bd.click(); await wait(30); t('«Delegar» (en «⋯») abre «Delegar a…»', /Delegar a/.test(txt(q('#rv2-sheet'))), txt(q('#rv2-sheet')).slice(0, 80)); }
+    await cerrar();
+    const hS = fs ? await enMas(fs) : [];
+    t('«⋯» de la del sistema trae lo mismo, en el mismo orden', hS[0] === 'Cambiar hora' && hS[1] === 'Delegar', hS.join('|'));
+    await cerrar();
+    const ba = filas[0] && filas[0].querySelector('.rv2-drvbtn[data-act="assign"]');
+    t('el conductor de la tarjeta es un botón', !!ba);
+    if (ba) { ba.click(); await wait(30); t('el conductor de la tarjeta abre la hoja de conductores', !q('#rv2-sheet').hidden && !!q('#rv2-sheet [data-pick]'), txt(q('#rv2-sheet')).slice(0, 80)); await cerrar(); } }
   // 17-nov: acceso rápido a «Cancelar traslado» desde Asignación (lo mismo de Reservas).
   { const llam = [], push = []; w.Api.pasarReserva = async () => ({}); 
     w.Api.adminCancelReservation = async (rid, reason) => { llam.push([rid, reason]); return { ok: true, driver_profile_id: 'prof-d2' }; };
@@ -1751,14 +1806,20 @@ console.log('\n── 0134 · la vuelta para tomar que armó el sistema (cambio 
         t('…y avisa al tripulante y a su conductor', push.length === 2 && push[0].title === 'Traslado cancelado' && /canceló por WhatsApp/.test(push[0].body) && push[1].title === 'Parada cancelada' && push[1].profileIds[0] === 'prof-d2', JSON.stringify(push).slice(0, 300));
         t('…cierra la hoja y lo dice', q('#rv2-sheet').hidden && /Traslado de Felipe Vélez cancelado/.test(txt(q('#rv2-toast'))), txt(q('#rv2-toast'))); } }
     delete w.Api.pasarReserva; }
-  // 17-nov: el botón rojo «Cancelar traslado» va en la tarjeta, arriba a la derecha.
+  // 17-nov: «Cancelar traslado» a la mano en cada tarjeta.
+  // 22-dic-2026 (Asignación limpia): dejó de ser el botón rojo de la primera línea; va en
+  // «⋯» (mismo data-act="cancelarfila", mismas hojas, misma consecuencia).
   { w.Api.adminCancelReservation = async () => ({ ok: true }); await V2().cargarDia(T().rt.day); await wait(30);
-    const bs = q('#rv2-list .rv2-row--sola .l1 .rv2-xbtn');
-    t('la tarjeta del sistema trae el botón rojo «Cancelar traslado» en su primera línea', !!bs && /Cancelar traslado/.test(txt(bs)), txt(q('#rv2-list .rv2-row--sola')));
+    const ms = q('#rv2-list .rv2-row--sola [data-act="masfila"]'); if (ms) { ms.click(); await wait(30); }
+    const bs = q('#rv2-sheet .rv2-xbtn[data-act="cancelarfila"]');
+    t('«⋯» de la tarjeta del sistema trae «Cancelar traslado» (ya no va en la tarjeta)', !!bs && /Cancelar traslado/.test(txt(bs)) && !q('#rv2-list .rv2-xbtn') && !q('#rv2-list [data-act="cancelarfila"]'), txt(q('#rv2-sheet')));
     if (bs) { bs.click(); await wait(30); t('con una sola persona va directo a confirmar', /¿Cancelar el traslado de Felipe Vélez\?/.test(txt(q('#rv2-sheet'))), txt(q('#rv2-sheet')).slice(0, 80)); q('#rv2-sheet [data-act="sclose"]').click(); await wait(20); }
-    const varias = [...w.document.querySelectorAll('#rv2-list .rv2-row[data-id]')].find((f) => f.querySelectorAll('[data-drag]').length > 1 && f.querySelector('.l1 .rv2-xbtn'));
-    t('las tarjetas del tablero sin arrancar también lo traen', !!varias, 'ninguna con varias personas lo trae');
-    if (varias) { varias.querySelector('.l1 .rv2-xbtn').click(); await wait(30);
+    const varias = [...w.document.querySelectorAll('#rv2-list .rv2-row[data-id]')].find((f) => f.querySelectorAll('[data-drag]').length > 1 && f.querySelector('[data-act="masfila"]'));
+    t('las tarjetas del tablero sin arrancar también lo traen en «⋯»', !!varias, 'ninguna con varias personas trae «⋯»');
+    if (varias) { varias.querySelector('[data-act="masfila"]').click(); await wait(30);
+      const bx = q('#rv2-sheet .rv2-xbtn[data-act="cancelarfila"]');
+      t('…con «Cancelar traslado» adentro', !!bx, txt(q('#rv2-sheet')).slice(0, 160));
+      if (bx) { bx.click(); await wait(30); }
       const ops = [...w.document.querySelectorAll('#rv2-sheet [data-act="cancelartras"]')];
       t('con varias personas pregunta a quién', /¿A quién le cancelas/.test(txt(q('#rv2-sheet'))) && ops.length === varias.querySelectorAll('[data-drag]').length, txt(q('#rv2-sheet')).slice(0, 120));
       if (ops[0]) { ops[0].click(); await wait(30); t('…y al elegir pide confirmar para ESA persona', /¿Cancelar el traslado de /.test(txt(q('#rv2-sheet'))) && !!q('#rv2-cx-ok'), txt(q('#rv2-sheet')).slice(0, 80)); }

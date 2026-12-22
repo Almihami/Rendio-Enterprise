@@ -908,23 +908,28 @@
           : v.driverProfileId ? ['tomada', `Tomada por ${v.conductor}${v.placa ? ' · ' + v.placa : ''}`]
             : ['libre', 'Disponible'];
   }
-  function botonesPeg(v) {
-    if (v.status === 'completed' || arrancoPeg(v) || ['ok', 'bad', 'sinmarcar', 'delegada'].includes(finPeg(v))) return '';
+  // Las acciones de una vuelta pegada (o que armó el sistema) que no ha arrancado:
+  // [{ k, attrs, t }]. k: 'hora' | 'drv' | 'quien' | 'deleg'; attrs: los data-rj-* de
+  // siempre (los lee el clic de abajo); t: el texto del botón.
+  // 22-dic-2026: salen como lista porque en Asignación la tarjeta ya solo muestra UNA
+  // (el conductor) y lo demás va en la hoja «⋯» (admin-rutas-v2.js · openMasPeg). El
+  // día SOLO pegado (diaHTML) las sigue pintando todas con botonesPeg.
+  function accionesPeg(v) {
+    if (v.status === 'completed' || arrancoPeg(v) || ['ok', 'bad', 'sinmarcar', 'delegada'].includes(finPeg(v))) return [];
     const t0 = horaPeg(v);
     // 0126: delegar (o devolver) mientras no haya arrancado. Aplica al momento.
     const quienes = gentePeg(v).map((g) => g.name.split(' ')[0] + (g.guest ? ' (sin cuenta)' : '')).join(', ');
+    const out = [];
     // 0145: correr la hora de ESTA vuelta sin volver a pegar el día.
-    const hora = W.Api && W.Api.adminManualRouteSetTimes
-      ? `<button class="rv2-btn rv2-btn--sm" data-rj-hora="${esc(v.id)}">Cambiar hora</button>` : '';
+    if (W.Api && W.Api.adminManualRouteSetTimes) out.push({ k: 'hora', attrs: `data-rj-hora="${esc(v.id)}"`, t: 'Cambiar hora' });
     // 0129: el jefe le da la vuelta a un conductor (o se la quita) sin que la tome.
-    const asignar = W.Api && W.Api.setVueltaDriver
-      ? `<button class="rv2-btn rv2-btn--sm" data-rj-drv="${esc(v.id)}" data-hora="${esc(t0)}" data-actual="${esc(v.driverProfileId || '')}">${v.driverProfileId ? 'Cambiar conductor' : 'Asignar conductor'}</button>`
-      : '';
-    return hora + asignar
-      // 0131: a quién se delegó (de la libreta o a mano); una delegada lo puede cambiar.
-      + (v.delegated && W.Api && W.Api.delegateRoute ? `<button class="rv2-btn rv2-btn--sm" data-rj-deleg="${esc(v.id)}" data-on="1" data-hora="${esc(t0)}" data-quienes="${esc(quienes)}" data-tomada="" data-dn="${esc(v.delegateName || '')}" data-dp="${esc(v.delegatePhone || '')}">${v.delegateName ? 'Cambiar a quién' : 'A quién'}</button>` : '')
-      + `<button class="rv2-btn rv2-btn--sm" data-rj-deleg="${esc(v.id)}" data-on="${v.delegated ? 0 : 1}" data-hora="${esc(t0)}" data-quienes="${esc(quienes)}" data-tomada="${!v.delegated && v.driverProfileId ? esc(v.conductor) : ''}">${v.delegated ? 'Devolver' : 'Delegar'}</button>`;
+    if (W.Api && W.Api.setVueltaDriver) out.push({ k: 'drv', attrs: `data-rj-drv="${esc(v.id)}" data-hora="${esc(t0)}" data-actual="${esc(v.driverProfileId || '')}"`, t: v.driverProfileId ? 'Cambiar conductor' : 'Asignar conductor' });
+    // 0131: a quién se delegó (de la libreta o a mano); una delegada lo puede cambiar.
+    if (v.delegated && W.Api && W.Api.delegateRoute) out.push({ k: 'quien', attrs: `data-rj-deleg="${esc(v.id)}" data-on="1" data-hora="${esc(t0)}" data-quienes="${esc(quienes)}" data-tomada="" data-dn="${esc(v.delegateName || '')}" data-dp="${esc(v.delegatePhone || '')}"`, t: v.delegateName ? 'Cambiar a quién' : 'A quién' });
+    out.push({ k: 'deleg', attrs: `data-rj-deleg="${esc(v.id)}" data-on="${v.delegated ? 0 : 1}" data-hora="${esc(t0)}" data-quienes="${esc(quienes)}" data-tomada="${!v.delegated && v.driverProfileId ? esc(v.conductor) : ''}"`, t: v.delegated ? 'Devolver' : 'Delegar' });
+    return out;
   }
+  const botonesPeg = (v) => accionesPeg(v).map((a) => `<button class="rv2-btn rv2-btn--sm" ${a.attrs}>${a.t}</button>`).join('');
   // El encabezado del día pegado: cuántas, cuántas sin tomar o delegadas, y
   // «Volver a pegar», «Excel del día» y «Quitar la ruta».
   // Libres y delegadas se cuentan entre las que siguen en la lista; aparte, las terminadas.
@@ -999,9 +1004,15 @@
     // Cómo terminó (0137 de los pendientes: «Terminada 4:05», «Pasó su hora · …»), como en el tablero.
     const resultado = estado[0] === 'hecha' || estado[0] === 'pasada'
       ? `<small${finPeg(v) === 'bad' ? ' class="late"' : (estado[0] === 'hecha' ? ' class="done"' : '')}>${esc(estado[1])}</small>` : '';
-    const quien = estado[0] === 'libre' ? '<span class="drv none">Disponible · nadie la ha tomado</span>'
-      : estado[0] === 'delegada' ? `<span class="drv deleg">${hl(estado[1])}</span>`
-        : estado[0] === 'tomada' ? `<span class="drv">${hl(estado[1])}</span>`
+    // 22-dic-2026 · UNA acción a la vista: el conductor. Si el tablero pasa o.conductor
+    // (quien pinta el botón) y o.mas (el «⋯»), quién la hace ES el botón —se toca y se
+    // cambia— y lo demás (Cambiar hora, Delegar, Cancelar traslado, pasar a alguien) va
+    // en la hoja de «⋯». Sin ellos (otra pantalla, pruebas viejas) la fila sale como antes.
+    const aDrv = typeof o.conductor === 'function' && typeof o.mas === 'function' ? accionesPeg(v).find((a) => a.k === 'drv') : null;
+    const drv = (cls, html) => (aDrv ? o.conductor(aDrv.attrs, cls, html, v) : `<span class="drv${cls ? ' ' + cls : ''}">${html}</span>`);
+    const quien = estado[0] === 'libre' ? (aDrv ? drv('none', 'Asignar conductor') + '<span class="rv2-drvnote">Disponible · nadie la ha tomado</span>' : '<span class="drv none">Disponible · nadie la ha tomado</span>')
+      : estado[0] === 'delegada' ? drv('deleg', hl(estado[1]))
+        : estado[0] === 'tomada' ? drv('', hl(estado[1]))
           : `<span class="drv">${v.delegated ? 'Delegada' + (v.delegateName ? ' · ' + hl(v.delegateName) : '') : hl(v.conductor)}</span>`;
     const chips = gente.map((g) => {
       const a = aux(g.rid) || {};
@@ -1014,13 +1025,14 @@
       return `<span class="rv2-p ${mv ? 'rv2-p--mv' : 'is-fijo'}"${mv}>${!lle && g.etaAt ? `<span class="mono">${esc(pad2(bogHM(g.etaAt)))}</span>` : (hv ? `<span class="mono">${esc(hv)}</span>` : '')}<span class="nm">${hl(g.name)}${g.guest ? ' <em>(sin cuenta)</em>' : ''}</span>${lugar ? `<span class="pl">${hl(lugar)}</span>` : ''}</span>`;
     }).join('');
     const btns = botonesPeg(v);
+    const mas = btns && typeof o.mas === 'function' ? o.mas(v, `${lle ? 'Llegada' : 'Salida'} de las ${t0}`) : '';
     const aria = `Ruta de Julián, ${lle ? 'llegada' : 'salida'}${L ? ', ' + L.rotulo.toLowerCase() + ' ' + L.hm : ' de las ' + t0}, ${estado[1]}, ${gente.map((g) => g.name).join(', ')}`;
     return `<div class="rv2-row rv2-row--julian" data-julian="${esc(v.id)}" data-st="${estado[0]}" data-s="${estado[0] === 'libre' ? 'nodriver' : 'ok'}"${o.fin ? ` data-fin="${o.fin}"` : ''} aria-label="${esc(aria)}">`
       + `<div class="when">${cuando}<small>${esc(que)}</small>${resultado}</div>`
       + `<div class="main"><div class="l1"><span class="rv2-pill ${lle ? 'llegada' : 'salida'}">${lle ? 'Llegada' : 'Salida'}</span>`
       + '<span class="tag rj-tag" title="La pegó Julián: la toman los conductores en su app y Publicar el tablero no la toca">Ruta de Julián</span>'
-      + `${quien}${estado[0] === 'curso' ? ' <span class="tag">en curso</span>' : ''}${btns && typeof o.cancelar === 'function' ? o.cancelar((v.pendientes || []).map((g) => ({ rid: g.rid, nm: g.name || 'Tripulante' }))) : ''}</div>`
-      + `<div class="people">${chips}</div>${btns ? `<div class="rj-acts">${btns}</div>` : ''}</div></div>`;
+      + `${quien}${estado[0] === 'curso' ? ' <span class="tag">en curso</span>' : ''}${!mas && btns && typeof o.cancelar === 'function' ? o.cancelar((v.pendientes || []).map((g) => ({ rid: g.rid, nm: g.name || 'Tripulante' }))) : ''}</div>`
+      + `<div class="people">${chips}</div>${mas || (btns ? `<div class="rj-acts">${btns}</div>` : '')}</div></div>`;
   }
 
   // ── 7. «Cambiar hora» de UNA vuelta pegada (0145) ───────────────────────────
@@ -1214,112 +1226,132 @@
       if (ok) { ok.disabled = false; ok.textContent = st.hora && st.hora.firma ? 'Guardar de todos modos' : 'Guardar y avisar'; }
     } finally { st.ocupado = false; }
   }
+  // 22-dic-2026 · Preguntar con la hoja de la app (RendioRutasV2.confirmar), no con el
+  // cuadro del navegador: mismo texto y misma consecuencia («Sí» sigue; «No» no hace nada).
+  const preguntar = (texto, si) => {
+    const v = V2();
+    if (v && typeof v.confirmar === 'function') return v.confirmar(texto, { si });
+    say('No se pudo preguntar: recarga la página para terminar de actualizar la app.');
+    return Promise.resolve(false);
+  };
+  // 22-dic-2026 · El conductor de una vuelta pegada (o que armó el sistema) en DOS
+  // toques: tocar el conductor → elegir. Antes salía una lista desplegable dentro de la
+  // tarjeta y había que tocar «Asignar» (cuatro toques, y en el celular quedaba
+  // apretada). Elegir hace lo mismo que hacía «Asignar»: guarda ya
+  // (admin_route_set_driver), avisa y vuelve a leer el día.
+  let drvAbierta = 0;
+  function elegirConductor(id, hora, actual) {
+    const S = V2() && V2()._sheet; if (!S) return;
+    drvAbierta = Date.now();
+    const lista = ((W.rt && W.rt.drivers) || (typeof rt !== 'undefined' && rt.drivers) || []).slice()
+      .filter((d) => d && d.id && d.id !== actual)
+      .sort((a, b) => String(a.n || '').localeCompare(String(b.n || ''), 'es'));
+    const opt = (val, t, sub, cls) => `<button type="button" class="rv2-opt${cls || ''}" data-rj-drv-pick="${esc(val)}" data-id="${esc(id)}" data-hora="${esc(hora)}" data-nombre="${esc(t)}"><span class="t"><b>${esc(t)}</b></span>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
+    S.open(S.head('Conductor de esta vuelta', `Vuelta de las ${esc(hora)} · al tocar un conductor se guarda y se avisa ya, sin Publicar`)
+      + '<div class="rv2-sh-body"><div id="rj-drv-opts" role="group" aria-label="Conductor de esta vuelta" style="display:flex;flex-direction:column;gap:8px">'
+      + (lista.length ? lista.map((d) => opt(d.id, d.n || 'Conductor', d.tel || '')).join('') : '<p class="rv2-impact">No hay otros conductores para elegir.</p>')
+      + (actual ? opt('__none', 'Sin conductor', 'Vuelve a la lista para que la tomen.', ' rv2-opt--drop') : '')
+      + '</div></div><div class="rv2-sh-foot"><button class="rv2-btn" data-act="sclose">Cancelar</button></div>');
+  }
+  // El clic de los botones de una vuelta pegada. Se ata a #routes-v2 (la lista) y a
+  // #rv2-sheet: desde el 22-dic «Cambiar hora» y «Delegar» van en la hoja «⋯».
+  async function alClic(e) {
+    // 0145: «Cambiar hora» → la hoja con las horas de esa vuelta.
+    const hb = e.target.closest('[data-rj-hora]');
+    if (hb) { abrirHora(hb.getAttribute('data-rj-hora')); return; }
+    // 0129: el conductor → la hoja con la lista; elegir guarda al momento.
+    const dv = e.target.closest('[data-rj-drv]');
+    if (dv) { elegirConductor(dv.getAttribute('data-rj-drv'), dv.getAttribute('data-hora'), dv.getAttribute('data-actual') || ''); return; }
+    const pk = e.target.closest('[data-rj-drv-pick]');
+    if (pk) {
+      if (pk.disabled) return;
+      // Sin botón de confirmar: un doble toque sobre la tarjeta no elige lo que quede bajo
+      // el dedo cuando sube la hoja (solo cuenta para una persona, no para las pruebas).
+      if (e.isTrusted && Date.now() - drvAbierta < 400) return;
+      const val = pk.getAttribute('data-rj-drv-pick'), hora = pk.getAttribute('data-hora');
+      const todos = [...document.querySelectorAll('#rv2-sheet [data-rj-drv-pick]')];
+      todos.forEach((b) => { b.disabled = true; });
+      try {
+        const r = await Api.setVueltaDriver(pk.getAttribute('data-id'), val === '__none' ? null : val);
+        const nombre = val === '__none' ? '' : pk.getAttribute('data-nombre') || 'el conductor';
+        if (V2() && V2()._sheet) V2()._sheet.close();
+        say(val === '__none'
+          ? `La vuelta de las ${hora} quedó sin conductor: vuelve a la lista para que la tomen.`
+          : `${nombre} hace la vuelta de las ${hora}${r && r.notified ? ` · avisamos a ${r.notified} ${r.notified === 1 ? 'tripulante' : 'tripulantes'}` : ''}.`);
+        const dia = diaActual();
+        if (dia && V2() && typeof V2().cargarDia === 'function') await V2().cargarDia(dia);
+      } catch (err) { todos.forEach((b) => { b.disabled = false; }); say('No se pudo: ' + ((err && err.message) || 'error')); }
+      return;
+    }
+    const dl = e.target.closest('[data-rj-deleg]');
+    if (dl) {
+      const on = dl.getAttribute('data-on') === '1';
+      const hora = dl.getAttribute('data-hora'), quienes = dl.getAttribute('data-quienes'), tomada = dl.getAttribute('data-tomada');
+      // 0131: delegar A ALGUIEN (libreta o a mano) en la hoja «Delegar a…» de Asignación.
+      if (on && V2() && typeof V2().delegar === 'function' && W.Api && Api.delegateRoute) {
+        const id = dl.getAttribute('data-rj-deleg');
+        const dn = dl.getAttribute('data-dn') || '', dp = dl.getAttribute('data-dp') || '';
+        V2().delegar({
+          titulo: 'Delegar a…',
+          sub: `Vuelta de las ${esc(hora)}${quienes ? ' · ' + esc(quienes) : ''}${tomada ? ` · ${esc(tomada)} la había tomado: se le avisa que ya no la hace` : ''} · se le avisa a cada tripulante quién lo recoge y su número`,
+          actual: dn ? { name: dn, phone: dp } : null,
+          // Caja (0188): de qué vuelta es el valor que se pone en la hoja.
+          caja: { day: diaActual(), ref: 'ra:' + id, label: 'Vuelta de las ' + hora },
+          publicar: async (name, phone) => {
+            const r = await Api.delegateRoute(id, name, phone);
+            say(r && r.unchanged ? `La vuelta de las ${hora} ya estaba con ${name}.` : `Vuelta de las ${hora} delegada a ${name}${r && r.notified ? ` · avisamos a ${r.notified} ${r.notified === 1 ? 'tripulante' : 'tripulantes'}` : ''}.`);
+            const dia = diaActual();
+            if (dia && V2() && typeof V2().cargarDia === 'function') await V2().cargarDia(dia);
+          },
+        });
+        return;
+      }
+      const pregunta = on
+        ? `¿Delegar la vuelta de las ${hora}${quienes ? ' (' + quienes + ')' : ''}? La hace alguien de afuera: ningún conductor la verá y a cada tripulante le llega «Tu servicio fue delegado, te contactaremos por WhatsApp».${tomada ? ` ${tomada} la había tomado: se le avisa que ya no la hace.` : ''}`
+        : `¿Devolver la vuelta de las ${hora}? Vuelve a la lista para que un conductor la tome, y se le avisa al tripulante.`;
+      const id = dl.getAttribute('data-rj-deleg'), enHoja = !!dl.closest('#rv2-sheet');
+      if (!(await preguntar(pregunta, on ? 'Sí, delegar' : 'Sí, devolver'))) return;
+      // Venía de la hoja «⋯» (que volvió a quedar abierta al responder): ya no hace falta.
+      if (enHoja && V2() && V2()._sheet) V2()._sheet.close();
+      dl.disabled = true;
+      try {
+        const r = await Api.setRouteDelegated(id, on);
+        say(on ? `Vuelta de las ${hora} delegada${r && r.notified ? ` · avisamos a ${r.notified} ${r.notified === 1 ? 'tripulante' : 'tripulantes'}` : ''}.` : `Vuelta de las ${hora} devuelta: ya la pueden tomar.`);
+        const dia = diaActual();
+        if (dia && V2() && typeof V2().cargarDia === 'function') await V2().cargarDia(dia);
+      } catch (err) { dl.disabled = false; say('No se pudo: ' + ((err && err.message) || 'error')); }
+      return;
+    }
+    const b = e.target.closest('[data-rj-dia]'); if (!b) return;
+    const k = b.getAttribute('data-rj-dia');
+    if (k === 'hechas') { diaUi.verHechas = !diaUi.verHechas; const v2 = V2(); if (v2 && typeof v2.render === 'function') v2.render(); return; }
+    if (k === 'pegar') abrir();
+    else if (k === 'excel') elegirExcel();
+    else if (k === 'quitar') {
+      const dia = diaActual(); if (!dia) return;
+      const pregunta = b.getAttribute('data-mixto') === '1'
+        ? `¿Quitar la ruta de Julián del ${diaTxt(dia)}? Se borran sus vueltas que no han arrancado (también las ya tomadas) y esos tripulantes quedan sin carro en el tablero: ubícalos y publica. Las vueltas del tablero no cambian.`
+        : `¿Quitar la ruta de Julián del ${diaTxt(dia)}? Se borran las vueltas que no han arrancado (también las ya tomadas) y el día vuelve al tablero.`;
+      if (!(await preguntar(pregunta, 'Sí, quitar la ruta'))) return;
+      try {
+        const n = await Api.adminManualRouteClear(dia);
+        say(`Se quitaron ${n} vueltas de la ruta de Julián.`);
+        if (V2() && typeof V2().cargarDia === 'function') await V2().cargarDia(dia);
+      } catch (err) { say('No se pudo quitar: ' + ((err && err.message) || 'error')); }
+    }
+  }
   let atadoDia = false;
   function atarDia() {
     if (atadoDia) return;
     const root = document.getElementById('routes-v2'); if (!root) return;
     atadoDia = true;
-    root.addEventListener('click', async (e) => {
-      // 0145: «Cambiar hora» → la hoja con las horas de esa vuelta.
-      const hb = e.target.closest('[data-rj-hora]');
-      if (hb) { abrirHora(hb.getAttribute('data-rj-hora')); return; }
-      // 0129: «Asignar conductor» → una lista ahí mismo; «Asignar» publica al momento.
-      const dv = e.target.closest('[data-rj-drv]');
-      if (dv) {
-        const actual = dv.getAttribute('data-actual') || '';
-        const lista = ((W.rt && W.rt.drivers) || (typeof rt !== 'undefined' && rt.drivers) || []).slice()
-          .filter((d) => d && d.id && d.id !== actual)
-          .sort((a, b) => String(a.n || '').localeCompare(String(b.n || ''), 'es'));
-        const box = document.createElement('span');
-        box.className = 'rj-pick';
-        box.innerHTML = `<select aria-label="Conductor para la vuelta de las ${esc(dv.getAttribute('data-hora'))}">`
-          + '<option value="">Elige un conductor…</option>'
-          + lista.map((d) => `<option value="${esc(d.id)}">${esc(d.n || 'Conductor')}</option>`).join('')
-          + (actual ? '<option value="__none">Sin conductor (vuelve a la lista para tomar)</option>' : '')
-          + `</select><button class="rv2-btn rv2-btn--sm rv2-btn--cta" data-rj-drv-ok="${esc(dv.getAttribute('data-rj-drv'))}" data-hora="${esc(dv.getAttribute('data-hora'))}" disabled>Asignar</button>`
-          + '<button class="rv2-btn rv2-btn--sm" data-rj-drv-x aria-label="Cancelar">Cancelar</button>';
-        dv.replaceWith(box);
-        const sel = box.querySelector('select'), okb = box.querySelector('[data-rj-drv-ok]');
-        sel.addEventListener('change', () => { okb.disabled = !sel.value; });
-        sel.focus();
-        return;
-      }
-      if (e.target.closest('[data-rj-drv-x]')) { const v = V2(); if (v && typeof v.render === 'function') v.render(); else { const dia = diaActual(); if (dia && V2()) await V2().cargarDia(dia); } return; }
-      const okb = e.target.closest('[data-rj-drv-ok]');
-      if (okb) {
-        const box = okb.closest('.rj-pick'), sel = box && box.querySelector('select');
-        const val = sel ? sel.value : ''; if (!val) return;
-        const hora = okb.getAttribute('data-hora');
-        okb.disabled = true; if (sel) sel.disabled = true;
-        try {
-          const r = await Api.setVueltaDriver(okb.getAttribute('data-rj-drv-ok'), val === '__none' ? null : val);
-          const nombre = val === '__none' ? '' : (sel.options[sel.selectedIndex] || {}).text || 'el conductor';
-          say(val === '__none'
-            ? `La vuelta de las ${hora} quedó sin conductor: vuelve a la lista para que la tomen.`
-            : `${nombre} hace la vuelta de las ${hora}${r && r.notified ? ` · avisamos a ${r.notified} ${r.notified === 1 ? 'tripulante' : 'tripulantes'}` : ''}.`);
-          const dia = diaActual();
-          if (dia && V2() && typeof V2().cargarDia === 'function') await V2().cargarDia(dia);
-        } catch (err) { okb.disabled = false; if (sel) sel.disabled = false; say('No se pudo: ' + ((err && err.message) || 'error')); }
-        return;
-      }
-      const dl = e.target.closest('[data-rj-deleg]');
-      if (dl) {
-        const on = dl.getAttribute('data-on') === '1';
-        const hora = dl.getAttribute('data-hora'), quienes = dl.getAttribute('data-quienes'), tomada = dl.getAttribute('data-tomada');
-        // 0131: delegar A ALGUIEN (libreta o a mano) en la hoja «Delegar a…» de Asignación.
-        if (on && V2() && typeof V2().delegar === 'function' && W.Api && Api.delegateRoute) {
-          const id = dl.getAttribute('data-rj-deleg');
-          const dn = dl.getAttribute('data-dn') || '', dp = dl.getAttribute('data-dp') || '';
-          V2().delegar({
-            titulo: 'Delegar a…',
-            sub: `Vuelta de las ${esc(hora)}${quienes ? ' · ' + esc(quienes) : ''}${tomada ? ` · ${esc(tomada)} la había tomado: se le avisa que ya no la hace` : ''} · se le avisa a cada tripulante quién lo recoge y su número`,
-            actual: dn ? { name: dn, phone: dp } : null,
-            // Caja (0188): de qué vuelta es el valor que se pone en la hoja.
-            caja: { day: diaActual(), ref: 'ra:' + id, label: 'Vuelta de las ' + hora },
-            publicar: async (name, phone) => {
-              const r = await Api.delegateRoute(id, name, phone);
-              say(r && r.unchanged ? `La vuelta de las ${hora} ya estaba con ${name}.` : `Vuelta de las ${hora} delegada a ${name}${r && r.notified ? ` · avisamos a ${r.notified} ${r.notified === 1 ? 'tripulante' : 'tripulantes'}` : ''}.`);
-              const dia = diaActual();
-              if (dia && V2() && typeof V2().cargarDia === 'function') await V2().cargarDia(dia);
-            },
-          });
-          return;
-        }
-        const pregunta = on
-          ? `¿Delegar la vuelta de las ${hora}${quienes ? ' (' + quienes + ')' : ''}? La hace alguien de afuera: ningún conductor la verá y a cada tripulante le llega «Tu servicio fue delegado, te contactaremos por WhatsApp».${tomada ? ` ${tomada} la había tomado: se le avisa que ya no la hace.` : ''}`
-          : `¿Devolver la vuelta de las ${hora}? Vuelve a la lista para que un conductor la tome, y se le avisa al tripulante.`;
-        if (typeof W.confirm === 'function' && !W.confirm(pregunta)) return;
-        dl.disabled = true;
-        try {
-          const r = await Api.setRouteDelegated(dl.getAttribute('data-rj-deleg'), on);
-          say(on ? `Vuelta de las ${hora} delegada${r && r.notified ? ` · avisamos a ${r.notified} ${r.notified === 1 ? 'tripulante' : 'tripulantes'}` : ''}.` : `Vuelta de las ${hora} devuelta: ya la pueden tomar.`);
-          const dia = diaActual();
-          if (dia && V2() && typeof V2().cargarDia === 'function') await V2().cargarDia(dia);
-        } catch (err) { dl.disabled = false; say('No se pudo: ' + ((err && err.message) || 'error')); }
-        return;
-      }
-      const b = e.target.closest('[data-rj-dia]'); if (!b) return;
-      const k = b.getAttribute('data-rj-dia');
-      if (k === 'hechas') { diaUi.verHechas = !diaUi.verHechas; const v2 = V2(); if (v2 && typeof v2.render === 'function') v2.render(); return; }
-      if (k === 'pegar') abrir();
-      else if (k === 'excel') elegirExcel();
-      else if (k === 'quitar') {
-        const dia = diaActual(); if (!dia) return;
-        const pregunta = b.getAttribute('data-mixto') === '1'
-          ? `¿Quitar la ruta de Julián del ${diaTxt(dia)}? Se borran sus vueltas que no han arrancado (también las ya tomadas) y esos tripulantes quedan sin carro en el tablero: ubícalos y publica. Las vueltas del tablero no cambian.`
-          : `¿Quitar la ruta de Julián del ${diaTxt(dia)}? Se borran las vueltas que no han arrancado (también las ya tomadas) y el día vuelve al tablero.`;
-        if (typeof W.confirm === 'function' && !W.confirm(pregunta)) return;
-        try {
-          const n = await Api.adminManualRouteClear(dia);
-          say(`Se quitaron ${n} vueltas de la ruta de Julián.`);
-          if (V2() && typeof V2().cargarDia === 'function') await V2().cargarDia(dia);
-        } catch (err) { say('No se pudo quitar: ' + ((err && err.message) || 'error')); }
-      }
-    });
+    root.addEventListener('click', alClic);
+    const hoja = document.getElementById('rv2-sheet');
+    if (hoja) hoja.addEventListener('click', alClic);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', atarDia); else atarDia();
 
-  W.RendioRutaJulian = { abrir, excel, elegirExcel, ofrecer, diaHTML, barraHTML, filaLista, abrirHora, botones: botonesPeg,
+  W.RendioRutaJulian = { abrir, excel, elegirExcel, ofrecer, diaHTML, barraHTML, filaLista, abrirHora, botones: botonesPeg, acciones: accionesPeg,
     _leer: leer, _emparejar: emparejar, _filasExcel: filasExcel, _st: st, _norm: norm, _isoCerca: isoCerca,
     _bloques: () => bloquesParaBase(), _paraTablero: () => vueltasParaTablero() };
 })();
