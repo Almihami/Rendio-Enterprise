@@ -100,6 +100,12 @@
     const ahora = Date.now();
     return ((st.plan && st.plan.propuestas) || []).filter((p) => !(st.ocultas[p.clave || p.id] > ahora));
   };
+  // Lo que el jefe ya decidió («Dejarla con X», «Entendido») no se le vuelve a pedir en media hora:
+  // baja a «Para revisar».
+  const apurosVivos = () => {
+    const ahora = Date.now();
+    return ((st.plan && st.plan.apuros) || []).filter((a) => !(st.ocultas['ap:' + (a.clave || a.ra)] > ahora));
+  };
   function fraseHTML(props, riesgos, sin, apuros) {
     if (apuros && apuros.length) {
       return { tono: 'riesgo', html: `<b>${apuros.length === 1 ? '1 vuelta necesita que decidas' : apuros.length + ' vueltas necesitan que decidas'}</b>`
@@ -160,7 +166,7 @@
     return `<li class="rp-apuro" data-ra="${esc(a.ra)}">
       <div class="rp-apuro-t"><span class="rp-riesgo-i">${IC.alerta}</span><b>${esc(a.texto)}.</b></div>
       ${ops ? `<ul class="rp-ops">${ops}</ul>` : `<p class="rp-nota">${a.dp ? 'Ningún otro conductor llega antes.' : 'Con los conductores de ahora no hay quién.'}</p>`}
-      <div class="rp-apuro-b">${base}<button type="button" class="rp-btn" data-rp="ver" data-ra="${esc(a.ra)}">Delegar o cambiar la hora</button></div>
+      <div class="rp-apuro-b">${base}${yaLaTiene ? `<button type="button" class="rp-btn" data-rp="apuro-ok" data-ra="${esc(a.ra)}">Entendido, la dejo con ${esc(a.nombre)}</button>` : ''}<button type="button" class="rp-btn" data-rp="ver" data-ra="${esc(a.ra)}">Delegar o cambiar la hora</button></div>
     </li>`;
   }
   function riesgoHTML(x, sinNadie) {
@@ -200,7 +206,7 @@
     const c = caja(); if (!c) return;
     if (!st.foto && !st.error) { ocultar(); return; }
     const plan = st.plan;
-    const apuros = plan ? (plan.apuros || []) : [];
+    const apuros = plan ? apurosVivos() : [];
     const enApuro = new Set(apuros.map((a) => a.ra));
     // Una «propuesta» que solo cubre una vuelta en apuros no es propuesta: va abajo, con sus opciones.
     const props = propuestasVivas().filter((p) => !p.cambios.some((x) => enApuro.has(x.ra)));
@@ -264,6 +270,7 @@
     if (fallo) { decir('No se aplicó: ' + ((fallo && fallo.message) || 'revisa la señal')); pintar(); return; }
     const det = (r && r.detalle) || [];
     const bien = det.filter((x) => x.ok), mal = det.filter((x) => !x.ok);
+    if (bien.length) props.forEach((p) => { if (p.decidido) st.ocultas['ap:' + p.decidido] = Date.now() + SILENCIO_MS; });
     // El tablero abierto refleja el cambio, para que un «Publicar» después no se lo devuelva al de antes.
     const v2 = V2(); let sinReflejar = 0;
     bien.forEach((x) => {
@@ -305,12 +312,16 @@
     else if (que === 'historial') { st.verHistorial = !st.verHistorial; pintar(); if (st.verHistorial) cargarHistorial(); }
     else if (que === 'nomas') { st.ocultas[b.dataset.clave] = Date.now() + SILENCIO_MS; pintar(); }
     else if (que === 'aplicar') { const p = propuestasVivas().find((x) => (x.clave || x.id) === b.dataset.clave); if (p) aplicar([p]); }
-    else if (que === 'todas') { const enA = new Set(((st.plan && st.plan.apuros) || []).map((a) => a.ra)); aplicar(propuestasVivas().filter((p) => !p.cambios.some((x) => enA.has(x.ra)))); }
+    else if (que === 'apuro-ok') {
+      const a = ((st.plan && st.plan.apuros) || []).find((x) => x.ra === b.dataset.ra); if (!a) return;
+      st.ocultas['ap:' + (a.clave || a.ra)] = Date.now() + SILENCIO_MS; pintar();
+    }
+    else if (que === 'todas') { const enA = new Set(apurosVivos().map((a) => a.ra)); aplicar(propuestasVivas().filter((p) => !p.cambios.some((x) => enA.has(x.ra)))); }
     else if (que === 'apuro') {
       const a = ((st.plan && st.plan.apuros) || []).find((x) => x.ra === b.dataset.ra); if (!a) return;
       const i = Number(b.dataset.i);
       const cambios = i < 0 ? [{ ra: a.ra, a: a.dp }] : ((a.opciones[i] || {}).cambios || []);
-      if (cambios.length) aplicar([{ clave: a.ra + ':' + i, cambios }]);
+      if (cambios.length) aplicar([{ clave: a.ra + ':' + i, cambios, decidido: i < 0 ? (a.clave || a.ra) : null }]);
     }
     else if (que === 'ver') {
       const v2 = V2(); let ok = false;

@@ -209,6 +209,17 @@ console.log('\n── El 22-dic con los tiempos REALES: no hay cruce gratis, dec
   t('dice que el sistema reparte las llegadas y los cambios los decide el jefe', /El sistema reparte las llegadas · los cambios los decides tú/.test(a.$('.rp-modo').textContent), a.$('.rp-modo').textContent);
   a.click(a.$('.rp-apuro [data-rp="apuro"][data-i="-1"]')); await wait(40);
   t('«Dejarla con Bruno» asigna SOLO esa llegada a Bruno', a.log.aplicar.length === 1 && JSON.stringify(a.log.aplicar[0]) === JSON.stringify([{ ra: 'L-0600', a: 'Bruno' }]), a.log.aplicar);
+  // Ya decidió: la foto que vuelve trae la llegada con Bruno (siguen esperando), pero no se le vuelve a pedir.
+  f.vueltas.find((v) => v.ra === 'L-0600').dp = 'Bruno';
+  await a.w.AdminReparto.cargar(); await wait(40);
+  t('lo que el jefe ya decidió no se le vuelve a pedir: sale de «Necesitan que decidas»', a.$$('.rp-apuro').length === 0 && !/necesita que decidas/.test(a.$('.rp-frase').textContent), a.$('.rp-frase').textContent);
+  t('…y queda abajo, en «Para revisar», con su espera', /Para revisar/.test(a.txt()) && /Ana, Bea/.test(a.txt()), a.txt().slice(0, 500));
+  const c2 = boot({ foto: { data: f } });
+  await c2.w.AdminReparto.cargar(); await wait();
+  t('si la llegada YA la tiene Bruno y nadie ha decidido: se ofrece «Entendido, la dejo con Bruno»', c2.$$('.rp-apuro').length === 1 && !!c2.$('.rp-apuro [data-rp="apuro-ok"]') && !c2.$('.rp-apuro [data-rp="apuro"][data-i="-1"]'), c2.$$('.rp-apuro').map((x) => x.textContent.replace(/\s+/g, ' ')));
+  c2.click(c2.$('.rp-apuro [data-rp="apuro-ok"]')); await wait(20);
+  t('«Entendido» la quita de arriba sin tocar la base', c2.$$('.rp-apuro').length === 0 && c2.log.aplicar.length === 0);
+  f.vueltas.find((v) => v.ra === 'L-0600').dp = null;
   const b = boot({ foto: { data: f } });
   await b.w.AdminReparto.cargar(); await wait();
   b.click(b.$('.rp-apuro [data-rp="apuro"][data-i="0"]')); await wait(40);
