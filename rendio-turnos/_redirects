@@ -1,0 +1,5 @@
+# Cloudflare Pages: notas internas que están en la carpeta de la app y no son
+# para el público (Vercel no publicaba el README; Pages publica todo).
+/README.md / 302
+/RUTAS-IMPLEMENTACION.md / 302
+/correo-registro/README-CORREO-REGISTRO.md / 302

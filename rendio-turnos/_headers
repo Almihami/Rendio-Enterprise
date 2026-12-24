@@ -1,0 +1,12 @@
+# Cloudflare Pages: lo mismo que hoy manda Vercel (vercel.json).
+# El celular siempre pregunta si hay versión nueva antes de usar la guardada;
+# así una publicación llega de una vez, igual que ahora.
+/*
+  Cache-Control: public, max-age=0, must-revalidate
+
+# Las copias de prueba (*.pages.dev) no deben salir en Google.
+https://:proyecto.pages.dev/*
+  X-Robots-Tag: noindex
+
+https://:version.:proyecto.pages.dev/*
+  X-Robots-Tag: noindex
