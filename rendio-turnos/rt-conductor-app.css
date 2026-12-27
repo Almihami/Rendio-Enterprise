@@ -678,3 +678,11 @@
   #driver-ruta-ui.rx-phone .rt-cr.sw.vuelve > .rt-cr-in{ animation:none; }
   #driver-ruta-ui.rx-phone .rt-cr-in.pista{ animation-duration:2.2s; }
 }
+
+/* 26-dic-2026 · El aviso de una vuelta nueva se queda arriba hasta que lo toque: el globo
+   de 9 s se perdía mientras marcaba a otra persona. Mismo molde que el aviso del chat. */
+#driver-ruta-ui.rx-phone .rx-push.fijo,
+#driver-ruta-ui.rx-phone .rx-anim .rx-push.fijo{align-items:center;background:var(--r-text);color:var(--r-bg);animation:rxDrop .45s cubic-bezier(.2,1.2,.3,1)}
+#driver-ruta-ui.rx-phone .rx-push.fijo>div>b{font-size:15px}
+#driver-ruta-ui.rx-phone .rx-push.fijo .rx-push-x{width:44px;height:44px;margin:-6px -8px -6px 0;flex-shrink:0;display:grid;place-items:center;border:0;background:none;color:inherit;cursor:pointer}
+@media (prefers-reduced-motion: reduce){ #driver-ruta-ui.rx-phone .rx-push.fijo{animation:none} }

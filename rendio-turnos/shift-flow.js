@@ -221,7 +221,8 @@
         new Promise((res) => setTimeout(() => res(null), KM_ESPERA_MS)),
       ]);
     } catch (e) { return null; }
-    const ref = ultimo && Number(ultimo.km);
+    if (!ultimo || ultimo.km == null) return null; // sin lectura anterior no hay con qué comparar (Number(null) es 0)
+    const ref = Number(ultimo.km);
     if (!(ref >= 0)) return null;
     const diff = km - ref;
     if (Math.abs(diff) <= KM_TOLERANCIA) return null;
@@ -325,6 +326,19 @@
     return plazoAlCerrar();
   }
 
+  // ── 0205 · La operación nueva (driver-op.js) ───────────────────────────────────
+  // Con el interruptor encendido, la inspección se ve como una lista de 6 pasos con un
+  // solo botón, y al firmar se entra directo a la operación. Apagado: todo igual que antes.
+  const OPN = () => { try { return !!(window.DriverOp && DriverOp.nueva && DriverOp.nueva()); } catch (e) { return false; } };
+  // El turno abierto se recuerda en el teléfono: si la app se abre sin señal, no se le dice
+  // «Iniciar turno» a alguien que ya va en la calle.
+  const MEM = 'rendio.turno.activo', MEM_H = 20;
+  function memTurno(s) { try { if (s) localStorage.setItem(MEM, JSON.stringify({ d: sf.driverId, s })); else localStorage.removeItem(MEM); } catch (e) { /* modo privado */ } }
+  function memLeer() {
+    try { const m = JSON.parse(localStorage.getItem(MEM) || 'null'); return m && m.d === sf.driverId && m.s && Date.now() - Date.parse(m.s.start_at) < MEM_H * 3600e3 ? m.s : null; }
+    catch (e) { return null; }
+  }
+
   // ====================================================================
   // Card en el home del conductor
   // ====================================================================
@@ -353,10 +367,15 @@
   }
 
   async function renderCard() {
+    try { await renderCardYa(); }
+    finally { try { if (window.DriverOp && DriverOp.revisar) DriverOp.revisar(); } catch (e) { console.error('[operacion]', e); } }
+  }
+  async function renderCardYa() {
     const box = $('#driver-shift-container');
     if (!box) return;
 
     if (!sf.driverId) {
+      sf.est = 'sinperfil'; sf.activeShift = null;
       box.innerHTML = `<div class="rc-note info" style="margin-top:18px">
         <span class="rc-note-ic">${avIcon('info', 17)}</span>
         <span>El inicio de turno estará disponible cuando tu jefe complete tu perfil de conductor.</span>
@@ -364,17 +383,21 @@
       return;
     }
     if (sf.profile.is_active === false) {
+      sf.est = 'suspendido'; sf.activeShift = null;
       box.innerHTML = '';
       return; // suspendido: el banner general ya lo explica
     }
 
-    let open = null;
+    let open = null, sinRed = false;
     try { open = await Api.getMyOpenShift(sf.driverId); }
-    catch (e) { console.error(e); }
+    catch (e) { console.error(e); sinRed = true; }
+    // 0205: sin señal vale lo último que se supo (solo con la operación nueva).
+    if (sinRed && OPN()) { open = sf.activeShift || memLeer(); if (!open) { sf.est = 'error'; } }
 
     if (open && (open.status === 'active' || open.status === 'closing')) {
       sf.activeShift = open;
       open.inspection_at_close = await leerInspAlCerrar(open);
+      sf.est = 'activo'; if (!sinRed) memTurno(open);
       const v = open.vehicles || {};
       const since = new Date(open.start_at).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Bogota' });
       // Plazo «al cerrar» (0105): sin cuenta regresiva ni amenaza; un recordatorio.
@@ -409,6 +432,7 @@
       return;
     }
     stopElapsedTimer();
+    if (!sinRed) { sf.est = open ? 'borrador' : 'libre'; sf.activeShift = null; memTurno(null); }
 
     sf.reuseShiftId = open ? open.id : null;
     sf.myReservedVehicleId = open ? open.vehicle_id : null; // vehículo ya reservado en el draft
@@ -433,6 +457,7 @@
     sf.step = 0;
     sf.completing = false;   // inicio normal (no es completar una inspección diferida)
     sf.luegoCerrar = false; sf.cierrePendiente = null;
+    sf.reservado = false; sf.lista = false;   // 0205
     // Si el conductor retoma un draft, preselecciona el vehículo que ya reservó.
     sf.vehicleId = sf.myReservedVehicleId || null;
     sf.checklist = {};
@@ -497,6 +522,7 @@
     // Un rato corto, para que los chips salgan en la primera pintada; si la base
     // se demora más, se pinta sin ellos y cargarDocs los pone cuando lleguen.
     await Promise.race([docsListos, new Promise(r => setTimeout(r, DOCS_ESPERA_MS))]);
+    sf.nov = false; sf.lista = OPN();
     render();
   }
 
@@ -523,6 +549,8 @@
   }
 
   function goBack() {
+    // 0205: «atrás» siempre vuelve a la lista de los 6 pasos; desde la lista, se sale.
+    if (OPN()) { if (sf.lista) tryExit(); else { sf.lista = true; render(); } return; }
     if (sf.step === 0 || (sf.completing && sf.step === 1)) { tryExit(); return; }
     sf.step -= 1;
     if (sf.corta && (sf.step === 1 || sf.step === 2)) sf.step = 0; // la corta no tiene checklist ni fotos
@@ -531,6 +559,13 @@
   }
 
   function goNext() {
+    if (OPN()) {
+      // Del carro se vuelve a la lista (ya dice «Hacer la revisión»); de ahí en adelante cada
+      // paso abre el que sigue, y lo que ya estaba hecho no se repite.
+      if (sf.step === 0) sf.lista = true;
+      if (sf.step === 4) sf.nov = true;
+      sf.step = pasoSigue(); render(); return;
+    }
     sf.step += 1;
     if (sf.corta && (sf.step === 1 || sf.step === 2)) sf.step = 3;
     // Inspección «al cerrar» (0105): el km de apertura ya quedó al arrancar y el
@@ -810,10 +845,68 @@
     return Object.keys(sf.photos).length > 0 || Object.keys(sf.checklist).length > 0;
   }
 
+  // ── 0205 · La lista de los 6 pasos ─────────────────────────────────────────────
+  // Un paso está hecho solo si de verdad está completo (no basta con haber pasado por ahí):
+  // si vuelve al checklist y desmarca algo, la lista lo pide otra vez.
+  function pasoHecho(i) {
+    if (i === 0) return !!sf.completing || (!!sf.vehicleId && sf.myReservedVehicleId === sf.vehicleId && !!sf.reservado);
+    if (i === 1) return !!sf.corta || (ckItems.length > 0 && ckItems.every(it => sf.checklist[it.id]));
+    if (i === 2) return !!sf.corta || PHOTO_SLOTS.every(s => sf.photos[s.id]);
+    if (i === 3) return !!sf.luegoCerrar || !!sf.completing || (Number(sf.km) > 0 && sf.kmAvisado === Number(sf.km));
+    if (i === 4) return !!sf.nov && (!issueItems().length || (!!sf.severity && !!sf.note));
+    return false;
+  }
+  function pasoSigue() { for (let i = 0; i < 5; i++) if (!pasoHecho(i)) return i; return 5; }
+  function renderLista(wiz) {
+    const k = pasoSigue(), v = selectedVehicle(), n = issueItems().length;
+    const tomadas = PHOTO_SLOTS.filter(s => sf.photos[s.id]).length, marcados = ckItems.filter(i => sf.checklist[i.id]).length;
+    const puede = (x) => x && (x.status === 'available' || x.id === sf.myReservedVehicleId);
+    // El carro del plan (o el que ya tenía reservado): un toque y es ese.
+    const mio = k === 0 ? [sf.vehicleId, sf.myReservedVehicleId, sf.planVehicleId].map(id => sf.vehicles.find(x => x.id === id)).find(puede) : v;
+    const cod = (x) => { const c = (x && (x.internal_code || x.license_plate)) || ''; return /^carro/i.test(c) ? c : `Carro ${c}`; };
+    const fast = k === 0 && !!mio && !sf.completing && fastStartEligible();
+    const pasos = [
+      { n: 'Carro', d: mio ? cod(mio) + (k === 0 ? '' : sf.completing ? '' : ' · cambiar') : 'Escoge el tuyo' },
+      { n: 'Revisión', d: sf.corta ? 'No hace falta' : n ? `${n} con novedad` : pasoHecho(1) ? 'Todo en orden' : marcados ? `${marcados} de ${ckItems.length}` : 'Punto por punto' },
+      { n: 'Fotos', d: sf.corta ? 'No hacen falta' : tomadas && tomadas < PHOTO_SLOTS.length ? `${tomadas} de ${PHOTO_SLOTS.length}` : `${PHOTO_SLOTS.length} fotos` },
+      { n: 'Kilometraje', d: pasoHecho(3) && Number(sf.km) > 0 ? `${fmtKm(sf.km)} km` : 'El del tablero' },
+      { n: 'Novedades', d: pasoHecho(4) ? (n ? `${n} reportada${n > 1 ? 's' : ''}` : 'Ninguna') : n ? 'Cuéntanos qué viste' : 'Golpes o fallas' },
+      { n: 'Firma', d: sf.luegoCerrar ? 'Y cierras el turno' : sf.completing ? 'Y sigues tu turno' : 'Y entras a la operación' },
+    ].map((p, i) => ({ ...p, ok: pasoHecho(i) }));
+    const boton = [mio ? `Es este: ${cod(mio)}` : 'Escoger el carro', 'Hacer la revisión', tomadas ? `Tomar las ${PHOTO_SLOTS.length - tomadas} que faltan` : `Tomar las ${PHOTO_SLOTS.length} fotos`,
+      'Poner el kilometraje', n ? 'Contar la novedad' : 'No tiene novedades', sf.luegoCerrar ? 'Firmar y seguir al cierre' : sf.completing ? 'Firmar' : 'Firmar y entrar a la operación'][k];
+    const aceite = mio && mio.status !== 'blocked' ? maintenanceInfo(mio) : null;
+    const nota = [k === 0 && mio ? docsVencidosTexto(mio.id) : '', k === 0 && aceite ? `${aceite.label}.` : '',
+      sf.corta ? `Cerraste este carro hace ${sf.corta.min} min: solo el kilometraje y la firma.` : '',
+      fast ? `Si vas de afán, sales ya y haces la inspección ${plazoAlCerrar() ? 'al terminar el turno' : `en ${fmtGrace(sf.settings && sf.settings.inspection_grace_minutes)}`}.` : ''].filter(Boolean).join(' ');
+    wiz.innerHTML = DriverOp.pasosHTML({ pasos, k, boton, nota, segundo: fast ? { id: 'sf-fast', t: 'Iniciar ahora, inspección después' } : k === 0 && mio ? { id: 'sf-otro', t: 'Es otro carro' } : null });
+    const abre = (i) => { sf.step = i; sf.lista = false; render(); };
+    $('#sf-back').addEventListener('click', goBack);
+    $('#sf-next').addEventListener('click', () => {
+      if (k === 0) { if (!mio) { abre(0); return; } sf.vehicleId = mio.id; sf.step = 0; reserveAndAdvance(); return; }
+      if (k === 4 && !n) { sf.nov = true; sf.step = pasoSigue(); render(); return; }
+      abre(k);
+    });
+    $('#sf-otro')?.addEventListener('click', () => abre(0));
+    $('#sf-fast')?.addEventListener('click', () => { sf.vehicleId = mio.id; onFastStart(); });
+    wiz.querySelectorAll('[data-paso]').forEach(b => b.addEventListener('click', () => {
+      const i = Number(b.dataset.paso);
+      if (i === 0 && sf.completing) return;            // el turno ya va con ese carro
+      if ((i === 1 || i === 2) && sf.corta) return;    // relevo propio: no hay checklist ni fotos
+      if (i === 3 && (sf.luegoCerrar || sf.completing)) return;
+      if (i === 0 && k !== 0) sf.reservado = false;    // va a cambiar de carro: se vuelve a reservar
+      abre(i);
+    }));
+  }
+
   function render() {
     const wiz = $('#shift-wizard');
     guardarAvance();
     if (sf.done) { renderDone(wiz); return; }
+    if (sf.lista && OPN()) {
+      if (sf.vehicleId !== ckTierFor) { ckTierFor = sf.vehicleId; applyTierChecklist(sf.vehicleId).then(() => { if (sf.lista && !sf.done) render(); }); }
+      renderLista(wiz); wiz.scrollTop = 0; return;
+    }
     // Al cambiar de vehículo se recalcula si le toca revisión de nivel (0073).
     // Es asíncrono: se repinta cuando llega, sin frenar el paso actual.
     if (sf.vehicleId !== ckTierFor) {
@@ -1146,6 +1239,7 @@
       sf.reuseShiftId = (res && res.shift_id) || sf.reuseShiftId;
       const prevReserved = sf.myReservedVehicleId;
       sf.myReservedVehicleId = v.id;
+      sf.reservado = true;
       await detectarRelevoPropio(v.id);
       if (sf.corta) sfToast(`Relevo propio: cerraste este carro hace ${sf.corta.min} min. Inspección corta, sin checklist ni fotos.`);
       // Reflejar el cambio en la lista en caché (sin otra llamada de red).
@@ -1921,8 +2015,32 @@
 
   // ---------- pantalla final ----------
 
+  // 0205: al firmar se entra directo, sin una pantalla de «listo» en la mitad. Se queda la
+  // de siempre cuando hay algo que leer: NO APTO, suspendido, o una foto que no subió.
+  function doneOp(d) {
+    if ((sf.fotosFallidas || []).length || !['started', 'deferred', 'completed'].includes(d)) return false;
+    const v = selectedVehicle(), car = v ? (v.internal_code || v.license_plate || '') : '', cierre = sf.luegoCerrar && sf.cierrePendiente;
+    const due = d === 'deferred' && !sf.fastAlCerrar && sf.fastDue ? new Date(sf.fastDue).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Bogota' }) : '';
+    Object.values(sf.photos).forEach(p => p && p.url && URL.revokeObjectURL(p.url)); sf.photos = {};
+    sf.extraPhotos.forEach(p => p && p.url && URL.revokeObjectURL(p.url)); sf.extraPhotos = [];
+    sf.completing = false; sf.done = null; sf.lista = false;
+    if (d === 'completed' && cierre) {
+      const navEra = sf._navWasShown;
+      sf.luegoCerrar = false; sf.cierrePendiente = null;
+      sfToast('Inspección guardada. Ahora el cierre.');
+      openClose({ ...cierre, inspection_due_at: null });
+      sf._navWasShown = navEra || sf._navWasShown;
+      return true;
+    }
+    if (d === 'completed') sfToast('Inspección guardada. Sigue tu turno.');
+    else DriverOp.entrar(due ? `Tienes hasta las ${due} para hacer la inspección` : d === 'deferred' ? 'La inspección te la pedimos al terminar' : (/^carro/i.test(car) ? car : car && `Carro ${car}`));
+    closeWizard(); renderCard();
+    return true;
+  }
+
   function renderDone(wiz) {
     const d = sf.done;
+    if (OPN() && doneOp(d)) return;
     const v = selectedVehicle();
     const veh = esc(v ? (v.internal_code || v.license_plate) : 'vehículo');
     const dueTime = sf.fastDue ? new Date(sf.fastDue).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Bogota' }) : '';
@@ -2679,9 +2797,14 @@
     const nav = document.getElementById('driver-nav'); sf._navWasShown = !!(nav && nav.classList.contains('show')); if (sf._navWasShown) nav.classList.remove('show');
     document.getElementById('driver-save-bar')?.classList.add('hidden');
     sf.step = 1; // arranca en el checklist (el vehículo ya está)
+    sf.nov = false; sf.lista = OPN();
     render();
   }
 
   // _compressPhoto y los perfiles se exponen para medirlos (scripts/_medir-compresion-fotos.mjs).
-  window.ShiftFlow = { init, refresh: renderCard, _compressPhoto: compressPhoto, FOTO_RUTINA, FOTO_LEGIBLE };
+  window.ShiftFlow = { init, refresh: renderCard,
+    // 0205: lo que usa la operación nueva (driver-op-inicio.js).
+    openWizard, estado: () => ({ est: sf.est || 'cargando', shift: sf.activeShift }),
+    cerrar: () => { if (sf.activeShift) onCerrarTurno(sf.activeShift); }, completar: () => { if (sf.activeShift) openCompletion(sf.activeShift); },
+    _compressPhoto: compressPhoto, FOTO_RUTINA, FOTO_LEGIBLE };
 })();

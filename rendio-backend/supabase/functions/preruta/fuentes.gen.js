@@ -7,18 +7,18 @@
 // texto) para que la Edge Function corra el MISMO solver que el tablero.
 //
 // sha256 de cada archivo de origen:
-//   admin-rutas.js    af2284c1015b8a0b375a8a724c3d4207c8e8d6b48174e548b246e13ca4b463a1
-//   admin-consola.js  0174c6dc3fb9e205d8848c5b50be735d91872509c65efc5c5dcaccc2aebcb3d2
+//   admin-rutas.js    12403a5f98563980ba6d0f4f36fa75e10de12ef57e2e842f9eeb2168f8acc300
+//   admin-consola.js  3785e3bf158c6e8bd3119b339079edb2dfbf34a12f8e40d8279ff146a3c212e7
 //   zonas-dibujo.js   2c90d2c5d07a4851e2ea4ca72e029e18b7dfa770b431976a2e0cb84b0c6fd331
 
 export const origen = {
   "admin-rutas.js": {
-    "sha256": "af2284c1015b8a0b375a8a724c3d4207c8e8d6b48174e548b246e13ca4b463a1",
-    "bytes": 193226
+    "sha256": "12403a5f98563980ba6d0f4f36fa75e10de12ef57e2e842f9eeb2168f8acc300",
+    "bytes": 193811
   },
   "admin-consola.js": {
-    "sha256": "0174c6dc3fb9e205d8848c5b50be735d91872509c65efc5c5dcaccc2aebcb3d2",
-    "bytes": 20231
+    "sha256": "3785e3bf158c6e8bd3119b339079edb2dfbf34a12f8e40d8279ff146a3c212e7",
+    "bytes": 20629
   },
   "zonas-dibujo.js": {
     "sha256": "2c90d2c5d07a4851e2ea4ca72e029e18b7dfa770b431976a2e0cb84b0c6fd331",
@@ -256,7 +256,8 @@ export function crearSolver(state, Api, window, toast, $, fetch) {
     });
     const pPlanning = Api.listRoutePlanning ? lanza(() => Api.listRoutePlanning('all', day || undefined)) : null;
     const pCorte = Api.getRouteNightCutoff ? lanza(() => Api.getRouteNightCutoff({ corta: true })) : null;
-    let porDia = day ? delDia(day) : null;
+    // 26-dic-2026: sin día pedido casi siempre es hoy: se pide ya, y si salió otro se vuelve a pedir.
+    let porDia = delDia(day || hoyBog);
     let loaded = null;
     try { loaded = pPlanning ? await pPlanning : null; }
     catch (e) { loaded = null; }
@@ -837,6 +838,11 @@ export function crearSolver(state, Api, window, toast, $, fetch) {
 
     // OSRM con plazo (26-oct-2026): el servidor público a veces no contesta y
     // fetch espera sin fin. Vencido, cae a línea recta como con cualquier error.
+    // 26-dic-2026: los mismos puntos dan los mismos minutos (sin tráfico): volver a entrar al día
+    // no los vuelve a pedir. Solo en memoria.
+    const ckO = pts.map(p => `${Number(p.lng).toFixed(5)},${Number(p.lat).toFixed(5)}`).join(';');
+    const arma = (dur) => { const M = {}; keys.forEach((ka, i) => { M[ka] = {}; keys.forEach((kb, jx) => { const s = dur[i][jx]; M[ka][kb] = (s == null) ? rtHaversineMin(pts[i], pts[jx]) : Math.max(1, s / 60); }); }); rt.M = M; return 'osrm'; };
+    if (rt._osrmCache && rt._osrmCache.key === ckO && Date.now() - rt._osrmCache.at < 6 * 3600000) return arma(rt._osrmCache.dur);
     const ctl = typeof AbortController === 'function' ? new AbortController() : null;
     const plazo = ctl ? setTimeout(() => ctl.abort(), RT_OSRM_PLAZO_MS) : null;
     try {
@@ -845,9 +851,8 @@ export function crearSolver(state, Api, window, toast, $, fetch) {
       const j = await (await fetch(url, ctl ? { signal: ctl.signal } : undefined)).json();
       if (!vigente()) return null;
       if (j.code === 'Ok' && j.durations) {
-        const M = {};
-        keys.forEach((ka, i) => { M[ka] = {}; keys.forEach((kb, jx) => { const s = j.durations[i][jx]; M[ka][kb] = (s == null) ? rtHaversineMin(pts[i], pts[jx]) : Math.max(1, s / 60); }); });
-        rt.M = M; return 'osrm';
+        rt._osrmCache = { key: ckO, at: Date.now(), dur: j.durations };
+        return arma(j.durations);
       }
     } catch (e) { /* cae a haversine */ }
     finally { if (plazo) clearTimeout(plazo); }

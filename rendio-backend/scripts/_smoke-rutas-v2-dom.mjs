@@ -304,7 +304,7 @@ console.log('\n── A · resumen: frase, Avisos, Conductores automáticos, vue
   const rt = T().rt;
   t('la v2 es la vista por defecto (#routes-v2 visible, la anterior apartada)', !q('#routes-v2').hidden && q('#routes-ui').classList.contains('rv2-fuera'));
   t('sin día pedido carga el próximo día con reservas (como siempre)', log.planning[0] === null && rt.day === '2026-10-12', JSON.stringify(log.planning));
-  t('pide el plan publicado de ese día con draft/planned/in_progress/completed', log.publicados.length === 1 && log.publicados[0].day === '2026-10-12' && JSON.stringify(log.publicados[0].estados) === JSON.stringify(['draft', 'planned', 'in_progress', 'completed']), JSON.stringify(log.publicados));
+  t('pide el plan publicado de ese día con draft/planned/in_progress/completed', log.publicados.length === 2 && log.publicados[1].day === '2026-10-12' /* la 1.ª es la de HOY, adelantada (26-dic) */ && JSON.stringify(log.publicados[1].estados) === JSON.stringify(['draft', 'planned', 'in_progress', 'completed']), JSON.stringify(log.publicados));
   t('rearma las 9 vueltas publicadas (número de vuelta por carro)', rt.lanes.length === 9 && rt.lanes.map((l) => l.id).join(',') === 'V-01·V1,V-02·V1,V-01·V2,V-02·V2,V-03·V1,V-03·V2,V-02·V3,V-01·V3,V-03·V3', rt.lanes.map((l) => l.id).join(','));
   t('conductores: los publicados se respetan (V-01 AM Jorge, V-03 PM Diego) y el hueco se llena SOLO (V-01 PM Rubén, libre en el horario PM)',
     rt.cars[0].driverAM === 'd1' && rt.cars[2].driverPM === 'd4' && rt.cars[0].driverPM === 'd5' && rt.rv2Auto['V-01|pm'] === 'd5' && !rt.rv2Auto['V-01|am'], JSON.stringify([rt.cars.map((c) => [c.driverAM, c.driverPM]), rt.rv2Auto]));

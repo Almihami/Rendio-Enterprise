@@ -404,6 +404,8 @@
   const rwaEditado = {};         // llave → { original, texto } como lo dejó el jefe
   const rwaDiaTablero = () => ((typeof rt !== 'undefined' && rt && rt.day) || null);
   const rwaDia = () => rwaDiaPedido || rwaDiaTablero();
+  // 26-dic: con la pantalla en lista (admin-asignacion-lista.js) va a la derecha y dice «lista», no «tablero».
+  const rwaEnLista = () => { const m = window.RendioAsignacionLista; return !!(m && m.activa()); };
   const rwaHora12 = (hm) => {
     const m = /^(\d{1,2}):(\d{2})$/.exec(String(hm || '')); if (!m) return '';
     const h = +m[1]; return `${h % 12 === 0 ? 12 : h % 12}:${m[2]} ${h < 12 ? 'a. m.' : 'p. m.'}`;
@@ -470,6 +472,8 @@
     try { localStorage.setItem('rendio.rutaJulian.' + dia, txt); } catch (_) { rwaAviso('No se pudo pasar: copia el texto y pégalo en «Pegar la ruta».', false); return; }
     rwaCerrar();
     try { J.abrir(); } catch (e) { /* la hoja avisa */ }
+    // En la lista el texto ya lo leyó aquí: se pasa derecho a revisar los nombres.
+    if (rwaEnLista()) { const b = document.querySelector('#rv2-sheet [data-rj="leer"]'); if (b) b.click(); }
   }
 
   function rwaPintar() {
@@ -489,9 +493,10 @@
     const seg = ovl.querySelector('#rwa-seg');
     ovl.querySelector('#rwa-chkWrap').hidden = !(fuente === 'tab' && txtTab);
     rwaAviso('');
+    { const l = rwaEnLista(); ovl.querySelector('#rwa-tablero').textContent = l ? 'Pasar a la lista' : 'Pasar al tablero'; ovl.querySelector('#rwa-chkWrap').lastChild.textContent = l ? ' Marcar el carro' : ' Marcar el carro de cada vuelta'; ovl.querySelector('#rwa-sinAvisos').textContent = l ? 'Quitar avisos ⚠' : 'Quitar los avisos ⚠'; }
 
     seg.hidden = !(pre && txtTab);
-    seg.innerHTML = seg.hidden ? '' : [['pre', `Borrador de las ${rwaHoraFila(pre)}`], ['tab', 'Lo del tablero']]
+    seg.innerHTML = seg.hidden ? '' : [['pre', rwaEnLista() ? `Borrador ${rwaHoraFila(pre)}` : `Borrador de las ${rwaHoraFila(pre)}`], ['tab', rwaEnLista() ? 'Lo de la lista' : 'Lo del tablero']]
       .map(([k, t]) => `<button type="button" class="rwa-segb${fuente === k ? ' on' : ''}" data-rwa-fuente="${k}" aria-pressed="${fuente === k}">${rwaEsc(t)}</button>`).join('');
 
     const original = fuente === 'pre' ? pre.texto : txtTab;
@@ -513,7 +518,10 @@
     if (fuente === 'pre') {
       const res = rwaResumenPre(pre);
       sub.textContent = [rwaFecha(dia), `borrador de las ${rwaHoraFila(pre)}`].filter(Boolean).join(' · ');
-      notas.push(`<div class="rwa-nota" id="rwa-preNota"><b>Borrador de las ${rwaEsc(rwaHoraFila(pre))}</b>${res ? ' · ' + rwaEsc(res) : ''}. Lo armó el optimizador con los pedidos que había a esa hora. Puedes cambiarlo aquí antes de copiarlo${enTablero ? ' o de pasarlo al tablero' : ''}: el tablero no se toca solo.</div>`);
+      if (rwaEnLista()) {
+        const hay = typeof rt !== 'undefined' && rt.lanes ? rt.lanes.filter((l) => (rt.order[l.id] || []).length).length : 0;
+        if (enTablero && !rwaYaPublicado()) notas.push(`<div class="rwa-nota al-nt" id="rwa-preNota">${hay ? `Ya hay ${hay} ${hay === 1 ? 'vuelta' : 'vueltas'} en la lista. ` : ''}La lista no cambia hasta que la pases, y nadie se entera hasta que publiques.</div>`);
+      } else notas.push(`<div class="rwa-nota" id="rwa-preNota"><b>Borrador de las ${rwaEsc(rwaHoraFila(pre))}</b>${res ? ' · ' + rwaEsc(res) : ''}. Lo armó el optimizador con los pedidos que había a esa hora. Puedes cambiarlo aquí antes de copiarlo${enTablero ? ' o de pasarlo al tablero' : ''}: el tablero no se toca solo.</div>`);
       if (rwaYaPublicado()) notas.push('<div class="rwa-nota warn" id="rwa-prePub"><b>Este día ya está publicado.</b> No se arman más borradores; este es el último que quedó.</div>');
       else if (!enTablero) notas.push('<div class="rwa-nota" id="rwa-preOtro">Para pasarlo al tablero, abre ese día en Asignación y vuelve a tocar PreRuta.</div>');
     } else {

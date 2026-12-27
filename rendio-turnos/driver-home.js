@@ -69,6 +69,7 @@
     $('#driver-week-bar')?.classList.add('hidden');
     if (name === 'home') updateDriverHome();
     if (name === 'perfil') renderDriverProfile();
+    if (window.DriverOp && DriverOp.alCambiarTab) DriverOp.alCambiarTab(name);   // 0205
     window.scrollTo(0, 0);
   }
 

@@ -6,7 +6,7 @@
 //   - Llamadas a Supabase: NUNCA cachear (datos sensibles + necesitan estar
 //     frescos siempre). Pasan directo a la red.
 
-const CACHE_VERSION = 'rendio-turnos-v311';
+const CACHE_VERSION = 'rendio-turnos-v318';
 const OFFLINE_URL = '/offline.html';
 const APP_SHELL = [
   '/',
@@ -34,6 +34,7 @@ const APP_SHELL = [
   '/api-aux.js',
   // Chat del turno (0173): jefes ↔ conductores en turno.
   '/api-chat-turno.js',
+  '/api-op.js',
   '/chat-turno.js',
   '/api-cobro.js',
   '/api-puntos.js',
@@ -130,8 +131,11 @@ const APP_SHELL = [
   '/admin-acomodar.js',
   '/admin-cadena.js',
   '/admin-whatsapp.js',
+  '/admin-asignacion-lista.js',
   '/auxiliar.js',
   '/driver-rutas.js',
+  '/driver-op.js',
+  '/driver-op-inicio.js',
   '/driver-gps-turno.js',
   '/driver-apoyo-turno.js',
   '/despacho-llegadas.js',
@@ -162,6 +166,7 @@ const APP_SHELL = [
   '/aux-pausa.css',
   '/admin-coordinacion.css',
   '/chat-turno.css',
+  '/driver-op.css',
   '/admin-cobro.css',
   '/admin-calificaciones.css',
   '/admin-puntos.css',
@@ -177,6 +182,7 @@ const APP_SHELL = [
   '/admin-tiempos-reales.css',
   '/vuelos.css',
   '/admin-rutas-v2.css',
+  '/admin-asignacion-lista.css',
   '/manifest.json',
   '/assets/navidad/telon.svg',
   '/assets/navidad/cenefa.svg',
