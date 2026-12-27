@@ -601,9 +601,16 @@
   async function write(op) {
     if (RT.source !== 'live') return true;
     if (retieneId) { op.h = retieneId; const q0 = qLoad(); q0.push(op); qSave(q0); return true; }
-    // Lo que estaba esperando sale primero, y se espera a que entre: el código que escribe
-    // después de «Llegué» lo tiene que contestar la base, no la cola.
-    if (retenida) await soltarRetenidas(); else if (flushP && OP()) await flushP;
+    // Todo sale en el orden en que se tocó. 27-dic: con mala señal, «Llegué» esperaba aquí su
+    // turno mientras la cola mandaba el «a bordo» que se tocó después, y la base quedaba con la
+    // gente sin recoger. Todas se forman en la misma cola y cada quien espera su respuesta
+    // (el código que escribe lo contesta la base).
+    if (OP()) {
+      if (retenida) { clearTimeout(retenida.t); retenida = null; }
+      const q1 = qLoad(); op.w = 'w' + Date.now() + (++RT.keySeq); q1.push(op); qSave(q1);
+      const p = new Promise((si, no) => { esperan[op.w] = { si, no }; });
+      flushQueue(); return p;
+    }
     const q = qLoad();
     if (q.length) { q.push(op); qSave(q); flushQueue(); return false; }
     try { const r = await qRun(op); reorgSiToca(op, r, null); return true; }
@@ -628,10 +635,13 @@
   }
   const OP_TXT = { status: 'el estado de la parada', board: 'el abordaje', apt: 'la llegada al aeropuerto', aptno: '«no llegó»', undo: 'el «deshacer»' };
   let flushing = false;
+  const esperan = {};   // marcas de la cola que alguien está esperando: { si, no }
+  const contesta = (op, como, x) => { const e = op.w && esperan[op.w]; if (!e) return false; delete esperan[op.w]; e[como](x); return true; };
   function flushQueue() {
     if (flushing) return flushP || Promise.resolve();
-    flushP = flushYa(); flushP.then(() => { flushP = null; }, () => { flushP = null; });
-    return flushP;
+    const p = flushYa(), fin = () => { if (flushP === p) flushP = null; };
+    flushP = p; p.then(fin, fin);
+    return p;
   }
   async function flushYa() {
     if (flushing || RT.source !== 'live') return;
@@ -641,11 +651,14 @@
       while (q.length) {
         const op = q[0];
         if (op.h && retenida && op.h === retenida.id) break;   // todavía se puede deshacer
-        try { const r = await qRun(op); reorgSiToca(op, r, null); }
+        try { const r = await qRun(op); contesta(op, 'si', true); reorgSiToca(op, r, null); }
         catch (e) {
           op.n = (op.n || 0) + 1;
-          // Reintentable y todavía con intentos: se queda primero en la cola.
-          if (isNetErr(e) && op.n < 40) { q[0] = op; qSave(q); break; }
+          // Reintentable y todavía con intentos: se queda primero en la cola. Se relee: lo que
+          // se tocó mientras tanto ya está formado detrás y no se puede pisar.
+          if (isNetErr(e) && op.n < 40) { q = qLoad(); q[0] = op; qSave(q); break; }
+          // Quien la tocó la está esperando: se le contesta a él (código malo, «no es tu vuelta»…).
+          if (contesta(op, 'no', e)) { reorgSiToca(op, undefined, e); q = qLoad(); q.shift(); qSave(q); continue; }
           // Nunca en silencio: el conductor ve qué no quedó guardado (y por qué).
           // Menos el aviso de inicio a los jefes (0136): no es una marca suya.
           console.error('[ruta] no se pudo guardar', op, e);
@@ -656,7 +669,12 @@
         }
         q = qLoad(); q.shift(); qSave(q);
       }
-    } finally { flushing = false; }
+    } finally {
+      flushing = false;
+      // Sin señal: lo que quedó en la cola sale después; quien esperaba no se queda colgado.
+      const van = Object.keys(esperan); van.forEach((k) => { const e = esperan[k]; delete esperan[k]; e.si(false); });
+      if (van.length) toast('Sin señal: lo guardamos y lo enviamos apenas vuelva', 'CloudOff');
+    }
   }
   window.addEventListener('online', () => flushQueue());
 
