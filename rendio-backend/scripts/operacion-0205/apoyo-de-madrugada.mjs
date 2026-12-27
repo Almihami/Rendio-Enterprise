@@ -8,7 +8,7 @@ await w.q("update route_assignments set planned_start_at='2026-12-22T14:15:00-05
 const p=await w.pagina(w.luis);await p.waitForSelector('#driver-home-op .o-gb',{timeout:20000});await w.dormir(2000);
 const ini=()=>p.evaluate(()=>document.querySelector('#driver-home-op')?.innerText.replace(/\n+/g,' | ')||'');console.log(HORA,await ini());await w.foto(p,'166-apoyo-'+HORA.replace(':',''));
 t('ofrece «Entrar sin abrir turno»',/Entrar sin abrir turno/.test(await ini()),await ini());
-if(await p.locator('[data-oi=sin]').count()){await w.toca(p,'[data-oi=sin]');await p.waitForSelector('.opx .o-gb',{timeout:15000});await w.dormir(1500);await w.foto(p,'167-apoyo-dentro-'+HORA.replace(':',''));console.log(await w.lista(p));
+if(await p.locator('[data-oi=sin]').count()){await w.toca(p,'[data-oi=sin]');await p.waitForSelector('.opx .o-gb',{timeout:15000});await w.dormir(1500);await w.toca(p,'[data-o=caflota]');await w.dormir(1200);await w.foto(p,'167-apoyo-dentro-'+HORA.replace(':',''));console.log(await w.lista(p));
 t('la que sigue es la de 3:30 y la puede iniciar, sin inspección',/Iniciar la de las 03:30/.test(await w.bt(p)),await w.bt(p));
 await w.gran(p);await w.dormir(9000);t('la inicia y sigue en ella (no se la quita la pantalla)',/Llegué donde Alicia/.test(await w.bt(p)),await w.bt(p));await w.dormir(32000);t('…y medio minuto después también',/Llegué donde Alicia/.test(await w.bt(p)),[await w.bt(p),await w.av(p)]);}
 cuenta();await w.fin();

@@ -139,6 +139,7 @@
 #routes-v2 .al-cf { display: flex; flex-wrap: wrap; gap: 7px; margin: -1px 0 8px; }
 #routes-v2 .al-pan .al-cf { margin: 0; }
 #routes-v2 .al-cf .al-b { flex: 1 1 auto; }
+#routes-v2 .al-cf .al-to { flex-basis: 100%; }
 #routes-v2 .al-cf input, #routes-v2 .al-ot input { min-width: 0; height: 44px; padding: 0 12px; border: 1px solid var(--al-linea); border-radius: 12px; background: #FFF; font-size: 14.5px; outline: 0; }
 #routes-v2 .al-cf input { flex: 1 1 100%; }
 #routes-v2 .al-cf input:focus, #routes-v2 .al-ot input:focus { border-color: var(--al-nar); box-shadow: 0 0 0 1px var(--al-nar); }

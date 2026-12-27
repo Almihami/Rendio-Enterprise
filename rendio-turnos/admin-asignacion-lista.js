@@ -422,7 +422,13 @@
     return h + (pie ? `<div class="al-pf">${pie}</div>` : '');
   }
   // Lo que ya está publicado le suena a la gente al guardarlo: por eso pide un toque más.
-  const confirmaHTML = (t, n) => `<div class="al-cf"><button type="button" class="al-b al-o" data-al="condya" data-fk="condya">${n ? `Dársela a ${esc(n)} y avisar` : 'Quitarlo y avisar'}</button>${t.k === 'tab' ? '<button type="button" class="al-b" data-al="condlista">Solo en la lista</button>' : ''}</div>`;
+  const confirmaHTML = (t, n) => `<div class="al-cf"><button type="button" class="al-b al-o" data-al="condya" data-fk="condya">${n ? `Dársela a ${esc(n)} y avisar` : 'Quitarlo y avisar'}</button>${n && lasDe(t).length > 1 ? `<button type="button" class="al-b al-to" data-al="condtodas" data-fk="condtodas">Darle las ${lasDe(t).length} de ${esc(primero(t.drv.name))} en este turno</button>` : ''}${t.k === 'tab' ? '<button type="button" class="al-b" data-al="condlista">Solo en la lista</button>' : ''}</div>`;
+  // Las que ese conductor tiene en el mismo turno y todavía se pueden cambiar.
+  const lasDe = (t) => (t.k === 'tab' && t.modo === 'drv' ? [...st.ts.values()].filter((x) => x.k === 'tab' && x.modo === 'drv' && x.drv.id === t.drv.id && x.shift === t.shift && x.edita && !x.enCurso && !x.bloqueada && !x.hecha) : []);
+  function darTodas(t) {
+    const id = st.pick ? st.pick.c : null, l = lasDe(t); if (!id || !l.length) return;
+    st.pan = null; st.pick = null; M.darTodas(l.map((x) => x.id), id, primero(t.drv.name));
+  }
   function elegirConductor(t, id) {
     if (id && t.modo === 'drv' && t.drv.id === id) return;
     if (t.seAvisa) { st.pick = st.pick && st.pick.c === id ? null : { c: id }; return pinta(); }
@@ -967,6 +973,7 @@
     if (k === 'cond') return elegirConductor(t, b.dataset.id);
     if (k === 'condya') return confirmarConductor(t, false);
     if (k === 'condlista') return confirmarConductor(t, true);
+    if (k === 'condtodas') return darTodas(t);
     if (k === 'otros') { st.otros = true; return pinta(); }
     if (k === 'masc') return M.openAssignVuelta(t.id);
     if (k === 'delc') return elegirDelegado(t, 'c' + b.dataset.i, st.contactos[+b.dataset.i]);
@@ -1005,6 +1012,6 @@
   // Las hojas y los avisos de siempre hablan del «tablero»; aquí es la lista. Solo cambia la palabra.
   // Con la app nueva del conductor, las que nadie ha tomado se ven en «Todas».
   const opNueva = () => { try { return !!(state.settings && state.settings.operacion_nueva === true); } catch (e) { return false; } };
-  const texto = (s) => (opNueva() ? String(s == null ? '' : s).replace(/«Vueltas para tomar»/g, '«Todas»') : String(s == null ? '' : s)).replace(/\bdel tablero\b/g, 'de la lista').replace(/\bal tablero\b/g, 'a la lista').replace(/\bel tablero\b/g, 'la lista').replace(/\bEl tablero\b/g, 'La lista').replace(/\bPublicar plan\b/g, 'Publicar');
+  const texto = (s) => (opNueva() ? String(s == null ? '' : s).replace(/«Vueltas para tomar»/g, '«Todas»').replace('queda en borrador, nadie la ve', 'los conductores la ven en «Todas»').replace('quedan en borrador, nadie las ve', 'los conductores las ven en «Todas»').replace('nadie la ve hasta que le pongas uno', 'los conductores la ven en «Todas»') : String(s == null ? '' : s)).replace(/\bdel tablero\b/g, 'de la lista').replace(/\bal tablero\b/g, 'a la lista').replace(/\bel tablero\b/g, 'la lista').replace(/\bEl tablero\b/g, 'La lista').replace(/\bPublicar plan\b/g, 'Publicar');
   window.RendioAsignacionLista = { activa, texto, lista, detalle, barra, abrir, cerrar, soltar, ocupado, irA, medir, _st: st };
 })();
