@@ -4259,7 +4259,12 @@
       if (!exErr) (ex || []).forEach(x => { extra[x.id] = x; });
     } catch (_) { /* sin 0125 */ }
     const day0 = _opDay(active[0].planned_start_at, corte); // vienen ordenadas por planned_start_at
-    const rows = active.filter(ra => _opDay(ra.planned_start_at, corte) === day0);
+    // 27-dic-2026: antes de las 2:00 a. m. el día de turno todavía es el anterior, y a quien ya
+    // había hecho una vuelta ese día no le salía la de esa misma madrugada (la de las 3:30 del
+    // apoyo) hasta el corte. La que arranca en las próximas 3 horas se trae aunque sea del día que sigue.
+    const pronto = Date.now() + 3 * 3600000;
+    const rows = active.filter(ra => _opDay(ra.planned_start_at, corte) === day0
+      || (day0 === today && Date.parse(ra.planned_start_at) <= pronto));
     // 0133: los pasajeros sin cuenta (Kriss): paradas sin reserva, con nombre y lugar.
     const guests = await _guestStops(rows.map(ra => ra.id));
     // 0137: cuándo una vuelta que nunca arrancó se da por pasada (sin marcar).
@@ -4319,7 +4324,7 @@
       const arranco = stops.some(x => x.stopStatus && x.stopStatus !== 'pending');
       const res = !todasResueltas && !arranco ? _opResultado(ra, null, nowMs, reglas) : null;
       const vencida = !!(res && res.estado === 'sinmarcar');
-      return { id: 'V' + (i + 1), type, start: rtHHMM(ra.planned_start_at), startAt: ra.planned_start_at, done: ra.status === 'completed' || todasResueltas, vencida, legs, assignmentId: ra.id, day: _bogDay(ra.planned_start_at), opDay: day0,
+      return { id: 'V' + (i + 1), type, start: rtHHMM(ra.planned_start_at), startAt: ra.planned_start_at, done: ra.status === 'completed' || todasResueltas, vencida, legs, assignmentId: ra.id, day: _bogDay(ra.planned_start_at), opDay: _opDay(ra.planned_start_at, corte),
         pool: ex.pool === true, deadline: ex.deadline_at ? rtHHMM(ex.deadline_at) : '', nota: ex.manual_note || '' };
     });
   }
