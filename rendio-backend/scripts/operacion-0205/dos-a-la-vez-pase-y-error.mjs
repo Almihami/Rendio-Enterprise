@@ -1,0 +1,19 @@
+// Madrugada: Luis en turno de noche con una llegada que aterriza a las 23:50 y otra a las 00:40; vuelta iniciada por error; pase de una persona de salida; dos toman la misma.
+import {dia,t,cuenta} from './dia.mjs';
+const w=await dia(),[p,c,d]=await Promise.all([w.abre(w.luis),w.abre(w.carlos),w.abre(w.dani)]);
+// dos conductores le dan «La hago yo» a la misma al tiempo
+for(const x of [c,d]){await w.toca(x,'[data-o=ver][data-k=todas]');await w.dormir(500);await w.toca(x,`.o-w[data-aid="${w.l1.ra}"]`);await w.dormir(500)}
+for(const x of [c,d])await x.evaluate(()=>{window.__av=[];new MutationObserver(()=>{const e=document.querySelector('#rt-toast-host');if(e&&e.innerText)window.__av.push(e.innerText)}).observe(document.querySelector('#rt-toast-host'),{childList:true,subtree:true})});
+await Promise.all([w.toca(c,'[data-o=tomo]'),w.toca(d,'[data-o=tomo]')]);await w.dormir(2500);console.log('carlos:',await w.av(c),'| dani:',await w.av(d));await w.foto(c,'140-carlos');await w.foto(d,'141-dani');
+const du=(await w.one('select driver_profile_id d from route_assignments where id=$1',[w.l1.ra])).d;t('la vuelta queda de uno solo',[w.carlos.dp,w.dani.dp].includes(du));const gana=du===w.carlos.dp?c:d,pierde=gana===c?d:c;t('al que perdió se lo dicen',!!(await w.espera(()=>pierde.evaluate(()=>window.__av.some(x=>/la acaba de tomar/.test(x))))),await w.av(pierde));t('al que perdió no le queda en sus vueltas',await pierde.evaluate(async(ra)=>{await DriverRutas._m.vivoTick();return !DriverRutas._m.RT.vueltas.some(v=>v.assignmentId===ra)},w.l1.ra));
+// Luis suelta SOLO a Juan (salida): se lo pasa a Dani y él acepta
+await w.toca(p,'.o-pie [data-o=soltar]');await w.dormir(1200);await p.locator('.op-hoja [data-o=sq]',{hasText:'Juan'}).click();await w.dormir(1500);await w.foto(p,'142-suelta-juan');console.log(await p.evaluate(()=>document.querySelector('.op-hoja').innerText.replace(/\n+/g,' | ')));
+const op=p.locator('.op-hoja [data-o=para]',{hasText:/Dani/});if(await op.count()){await op.first().click();await w.dormir(1200);console.log('luis:',await w.av(p));await w.foto(p,'143-espera-juan');console.log(await w.lista(p));
+await d.evaluate(()=>DriverOp._t.trae());await w.dormir(900);await w.toca(d,'[data-o=tab][data-k=ruta]');await w.toca(d,'[data-o=pase]');await w.dormir(600);await w.foto(d,'144-pase-juan');await w.toca(d,'[data-o=pase-si]');await w.dormir(2200);console.log('dani:',await w.av(d));await w.foto(d,'145-dani-juan');console.log(await w.lista(d));
+await p.evaluate(()=>DriverOp._t.trae());await w.dormir(1800);console.log('luis:',await w.av(p),await w.lista(p));await w.foto(p,'146-luis-sin-juan');
+const g=await w.q("select r.id,r.driver_profile_id=$1 dani,string_agg(coalesce(pp.full_name,s.guest_name),', ') g from route_assignments r join route_stops s on s.route_assignment_id=r.id left join reservations x on x.id=s.reservation_id left join auxiliar_profiles a on a.id=x.auxiliar_profile_id left join profiles pp on pp.id=a.profile_id group by 1,2",[w.dani.dp]);console.log(g.map(x=>x.dani+' '+x.g));t('Juan va con Dani y con nadie más',g.filter(x=>/Juan/.test(x.g)).length===1&&g.find(x=>/Juan/.test(x.g)).dani===true)}
+// Luis inicia por error y deshace después de los 8 s
+await w.gran(p);await w.dormir(9500);await w.toca(p,'.o-pie [data-o=soltar]');await w.dormir(1200);await w.foto(p,'147-soltar-camino');console.log('soltar en camino:',await p.evaluate(()=>document.querySelector('#rt-sheet-host').innerText.replace(/\n+/g,' | ')));
+await w.toca(p,'[data-o=error]');await w.dormir(2000);console.log('aviso:',await w.av(p),'|',await w.bt(p));t('«La inicié por error»: vuelve a «Iniciar»',/Iniciar la de las 04:50/.test(await w.bt(p)),await w.bt(p));
+t('en la base vuelve a «asignado»',(await w.q('select r.status_h2a s from route_stops x join reservations r on r.id=x.reservation_id where route_assignment_id=$1',[w.v1.ra])).every(x=>x.s==='assigned'));
+await w.foto(p,'148-deshecha');cuenta();await w.fin();
