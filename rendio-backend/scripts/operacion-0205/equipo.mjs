@@ -13,7 +13,7 @@ const h=p.locator('.opx button[data-as]');console.log('punticos',await h.count()
 {const a=await h.nth(0).boundingBox(),b=await h.nth(1).boundingBox();await p.mouse.move(a.x+10,a.y+20);await p.mouse.down();await p.mouse.move(a.x+10,a.y+40,{steps:4});await p.mouse.move(a.x+10,b.y+34,{steps:6});await w.foto(p,'45-arrastre');await p.mouse.up();await w.dormir(1200)}
 await w.foto(p,'46-orden');console.log('aviso:',await w.av(p));t('orden en la base',(await w.q('select coalesce(p.full_name,guest_name) n from route_stops s left join reservations r on r.id=s.reservation_id left join auxiliar_profiles a on a.id=r.auxiliar_profile_id left join profiles p on p.id=a.profile_id where route_assignment_id=$1 order by stop_order',[w.l1.ra])).map(x=>x.n).join()==='Bea Seis,Ana Cinco');
 // soltar toda la vuelta a Carlos
-await w.toca(p,`.o-pie [data-o=soltar]`);await w.dormir(1200);await w.foto(p,'47-soltar');
+await w.toca(p,`.o-v[data-aid="${w.l1.ra}"] [data-o=soltar]`);await w.dormir(1200);await w.foto(p,'47-soltar');
 await p.locator('.op-hoja [data-o=sq]').nth(1).click();await w.dormir(1200);await w.foto(p,'48-soltar-uno');console.log(await p.evaluate(()=>document.querySelector('.op-hoja').innerText.replace(/\n+/g,' | ')));
 await p.locator('.op-hoja [data-o=sq]').nth(0).click();await w.dormir(300);await p.locator('.op-hoja [data-o=para]',{hasText:'Carlos'}).click();await w.dormir(1200);console.log('aviso:',await w.av(p));await w.foto(p,'49-esperando');
 t('sigue siendo de Luis',await de(w.l1.ra)===w.luis.dp);
