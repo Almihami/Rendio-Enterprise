@@ -86,6 +86,8 @@
     vivoPoll: null, vivoAt: 0, vivoBusy: false,   // 17-nov: «Mis vueltas» se trae sola
     nuevas: {},                // assignmentId → hasta cuándo lleva la etiqueta «Nueva»
     avisadas: {},              // firma de la vuelta ya anunciada (no repetir el aviso)
+    porVer: [],                // 26-dic: [{ aid, nueva }] avisos que el conductor aún no ha visto
+    faltaEncajar: false,       // 26-dic: hay una lista más nueva esperando a que termine lo que hace
   };
   window.DriverRutas = { open: rtOpen, close: rtClose, background: rtBackground, deepLink: rtDeepLink };
 
@@ -682,8 +684,9 @@
       //     decir que una vuelta en curso dejó de existir. Solo trae el día de turno, y al
       //     corte de la madrugada la vuelta que el conductor va haciendo sale de ella sin
       //     haberse borrado. Decirle «ya no haces la vuelta» ahí sería falso.
-      //   · con el detalle o la ruta abiertos no se rehace la lista (abajo): las vueltas
-      //     se numeran por orden (V1, V2…) y la pantalla abierta quedaría apuntando a otra.
+      //   · con el detalle o la ruta abiertos la lista no se vuelve a CARGAR: las vueltas se
+      //     numeran por orden (V1, V2…) y la pantalla abierta quedaría apuntando a otra. Desde
+      //     el 26-dic se ENCAJA (encajarLista): cada pantalla se amarra a la suya por su id real.
       // La vuelta iniciada que de verdad borraron la detecta la base misma: el rechazo
       // de la siguiente marca, el punto de GPS o el `false` de «Iniciar ruta» (reorgSiToca).
       const quitadas = RT.vueltas.filter((v) => !nv.some((x) => x.assignmentId === v.assignmentId) && !S(v).done && !S(v).started);
@@ -699,13 +702,97 @@
             : `Ya no haces la vuelta de las ${quitadas[0].start}: coordinación la cambió`;
         aviso = [msg, una ? 'Route' : 'AlertTriangle'];
       }
-      // La lista se rehace solo en «Mi día» (sin detalle ni ruta abiertos): a mitad de
-      // una vuelta no se le mueve la pantalla al conductor; se rehace al volver.
-      if (cambio && RT.stack.length === 0 && !RT.sheet && !RT.busy) { await load(RT.profile); if (RT.open) repaintBase(); }
+      // En «Mi día» la lista se trae completa. Con el detalle, la ruta o «¡Vuelta
+      // completa!» abiertos (26-dic) se encaja por debajo, sin mover lo que está haciendo.
+      if (cambio && RT.stack.length === 0 && !RT.sheet && !RT.busy) { RT.faltaEncajar = false; await load(RT.profile); if (RT.open) repaintBase(); }
+      else if (cambio && encajarSePuede()) { RT.faltaEncajar = false; encajarLista(nv); }
+      else if (cambio) RT.faltaEncajar = true;   // arrastra, chatea, guarda una marca…: apenas termine (tick)
       // El aviso va DESPUÉS de repintar: repintar borraba el globo antes de que se leyera.
-      if (aviso && RT.open) { sonar(); toast(aviso[0], aviso[1], 9000); }
+      if (aviso && RT.open) {
+        sonar();
+        sinAvisar.forEach((v) => porVerPoner(v.assignmentId, nuevas.includes(v)));
+        // Con la lista tapada se queda arriba; si no hay qué dejar fijo (cambió la que va haciendo, le quitaron una), el globo de siempre.
+        if (!porVerPintar()) toast(aviso[0], aviso[1], 9000);
+      }
       else if (RT.stack.length === 0 && !RT.sheet) { const p = document.querySelector('#driver-ruta-ui .rt-live.vivo'); if (p) p.title = 'Actualizado ' + bogHM(new Date().toISOString()); }
     } finally { RT.vivoBusy = false; }
+  }
+
+  // ── 26-dic-2026 · La vuelta nueva aparece aunque haya otra abierta ─────────────
+  // 24-dic, 5:34 a. m.: a un conductor le pasaron la salida de las 6:15 mientras hacía la
+  // de las 5:40. Su celular la bajó 8 veces entre 5:46 y 6:08 y ninguna la pintó: la lista
+  // solo se rehacía sin nada abierto encima, y «¡Vuelta completa!» le anunció la de las
+  // 8:45. El globo salió una vez, 9 s, mientras marcaba a otra persona. Ahora:
+  //   · la lista se encaja por debajo de lo que tenga abierto, de una sola vez (sin
+  //     esperas de red a la mitad: ningún toque cae con los números cambiados);
+  //   · la vuelta que va haciendo —y la que acaba de terminar, si la está viendo— se queda
+  //     EXACTAMENTE como está en este teléfono: ni su avance ni su gente se tocan aquí;
+  //   · si el aviso llega con la lista tapada, se queda arriba hasta que lo toque.
+  const listaALaVista = () => RT.stack.length === 0 && !RT.sheet && RT.vista === 'mias';
+  // La casilla del código no lo frena: al esperar en una casa queda con el cursor puesto
+  // sola, y paintExec ya no la repinta mientras lo tenga.
+  const encajarSePuede = () => !(RT.sheet || RT.busy || RT.drag || RT.suelta);
+  function encajarLista(nv) {
+    const saved = loadSaved();
+    nv.forEach((v) => initProgress(v, saved));
+    const numAntes = {}; RT.vueltas.forEach((v) => { numAntes[v.id] = v.assignmentId; });
+    const abiertas = RT.stack.map((L) => numAntes[L.vid] || null);
+    // Las que se quedan como están: en curso, o terminada y todavía en pantalla.
+    const fijas = RT.vueltas.filter((v) => v.assignmentId && S(v) && S(v).started && (!S(v).done || abiertas.includes(v.assignmentId)));
+    const lista = nv.map((v) => fijas.find((o) => o.assignmentId === v.assignmentId) || v);
+    // Una fija que ya no viene (el corte de la madrugada la saca de la lista sin haberse
+    // borrado) no se le quita de las manos: vuelve a su puesto por hora.
+    fijas.filter((o) => !lista.includes(o)).forEach((o) => {
+      const t = Date.parse(o.startAt || '') || 0;
+      const i = lista.findIndex((v) => (Date.parse(v.startAt || '') || 0) > t);
+      if (i < 0) lista.push(o); else lista.splice(i, 0, o);
+    });
+    lista.forEach((v, i) => { v.id = v.n = 'V' + (i + 1); });
+    RT.vueltas = lista; RT.source = lista.length ? 'live' : 'empty';
+    const num = {}; lista.forEach((v) => { num[v.assignmentId] = v.id; });
+    // Miraba el detalle de una vuelta que ya no hace: a «Mi día» (el aviso ya lo dice). Si debajo
+    // tiene la que va haciendo, solo se cierra el detalle: nunca se le quita su ruta de la pantalla.
+    const ida = (aid) => !!aid && !num[aid];
+    if (RT.stack.length > 1 && ida(abiertas[abiertas.length - 1]) && !abiertas.slice(0, -1).some(ida)) {
+      const L = RT.stack.pop(), el = layerEl(L.key); abiertas.pop(); mapDrop(L.key);
+      if (el) { el.classList.add('out'); setTimeout(() => el.remove(), 270); }
+      syncBehind();
+    }
+    if (abiertas.some(ida)) { popAll(); encajarResto(); return; }
+    RT.stack.forEach((L, i) => {
+      const aid = abiertas[i]; if (!aid) return;
+      const cambioNum = L.vid !== num[aid]; L.vid = num[aid];
+      const el = layerEl(L.key), h = RT.maps[L.key], v = vById(L.vid);
+      if (h) h.v = v;
+      if (!el) return;
+      if (cambioNum && L.id === 'detail') { mapDrop(L.key); el.innerHTML = layerHTML(L); afterMount(L); return; }
+      el.querySelectorAll('[data-v]').forEach((b) => { const a = numAntes[b.dataset.v]; if (a && num[a]) b.dataset.v = num[a]; });
+    });
+    refreshVisible(); porVerPintar();
+    encajarResto();
+  }
+  // Lo que acompaña a la lista (para tomar, vuelos, sin leer) llega después: no la detiene.
+  function encajarResto() {
+    if (window.Api && Api.driverOpenRoutes) Promise.resolve().then(() => Api.driverOpenRoutes()).then((x) => { RT.libres = x || []; if (RT.open && RT.stack.length === 0) repaintBase(); }, () => {});
+    loadFlights(); syncUnread();
+  }
+  // El aviso que se queda. Se quita al tocarlo (abre la vuelta), con la X, o cuando la
+  // lista queda a la vista (ahí la vuelta ya sale con «Nueva»).
+  function porVerPoner(aid, nueva) { if (aid) { RT.porVer = RT.porVer.filter((x) => x.aid !== aid); RT.porVer.push({ aid, nueva: !!nueva }); } }
+  function porVerQuitar(aid) { RT.porVer = aid ? RT.porVer.filter((x) => x.aid !== aid) : []; porVerPintar(); }
+  function porVerPintar() {
+    const box = document.getElementById('rt-push-host'); if (!box) return 0;
+    const puesto = box.querySelector('.rx-push.fijo');
+    if (listaALaVista()) RT.porVer = [];
+    const vivos = RT.porVer.map((x) => ({ x, v: RT.vueltas.find((v) => v.assignmentId === x.aid) })).filter((o) => o.v && !S(o.v).done && !S(o.v).started);
+    if (!vivos.length) { if (puesto) puesto.remove(); return 0; }
+    if (box.querySelector('.rx-push:not(.fijo)')) return vivos.length;   // un mensaje del chat encima: vuelve cuando se vaya
+    const { x, v } = vivos[vivos.length - 1], k = x.aid + '|' + firmaV(v) + '|' + vivos.length;
+    if (puesto && puesto.dataset.k === k) { puesto.dataset.v = v.id; return vivos.length; }
+    box.innerHTML = '<div class="rx-push fijo" role="alert" data-k="' + esc(k) + '" data-rt="nueva-ver" data-v="' + esc(v.id) + '"><span class="rx-push-ic">' + ic('Route', 16) + '</span>'
+      + '<div><b>' + esc(`${x.nueva ? 'Vuelta nueva para ti' : 'Cambió tu vuelta'} · ${horaV(v)}`) + '</b><div>' + esc(`${v.type === 'salida' ? 'Salida' : 'Llegada'}: ${names(v)}`) + (vivos.length > 1 ? esc(` · y ${vivos.length - 1} más`) : '') + '</div></div>'
+      + '<button type="button" class="rx-push-x" data-rt="nueva-x" aria-label="Entendido">' + ic('X', 18) + '</button></div>';
+    return vivos.length;
   }
 
   // opts.startAssignment: abre directo en Ejecución esa vuelta («Iniciar ruta» del Inicio).
@@ -722,7 +809,7 @@
     desbloquearSonido();
     await load(profile);
     if (!RT.open) return;
-    RT.stack = [];
+    RT.stack = []; RT.porVer = []; RT.faltaEncajar = false;
     root.innerHTML = shellHTML(dayHTML());
     bindOnce();
     if (active()) gpsStart();
@@ -1882,6 +1969,7 @@
       if (!active()) gpsStop();
       swapExec('done', v.id);
       repaintBase();
+      setTimeout(vivoTick, 0);   // 26-dic: «la siguiente» se confirma ya, no en la lectura de los 30 s
       return;
     }
     s.idx = i; s.phase = 'road'; s.at = null;
@@ -2128,7 +2216,7 @@
     clearTimeout(RT.pushT);
     box.innerHTML = '<div class="rx-push" data-rt="push-tap" data-v="' + esc(p.vid || '') + '" data-rid="' + esc(p.rid || '') + '"><span class="rx-push-ic">' + ic(p.icon || 'Bell', 16) + '</span>'
       + '<div><div class="rx-push-h"><b>Rendio</b><span>ahora</span></div><b>' + esc(p.title) + '</b><div>' + esc(p.body) + '</div></div></div>';
-    RT.pushT = setTimeout(() => { box.innerHTML = ''; }, 4200);
+    RT.pushT = setTimeout(() => { box.innerHTML = ''; porVerPintar(); }, 4200);
   }
   function toast(m, icon, ms) {
     const box = document.getElementById('rt-toast-host');
@@ -2652,6 +2740,8 @@
   // Reloj de espera y «No se presentó · 4:12» cada segundo, sin repintar.
   function tick() {
     if (!RT.open) return;
+    if (RT.porVer.length && listaALaVista()) porVerPintar();                               // 26-dic: ya la ve en la lista
+    if (RT.faltaEncajar && encajarSePuede()) { RT.faltaEncajar = false; vivoTick(); }       // 26-dic: ya soltó lo que hacía
     const L0 = RT.stack[RT.stack.length - 1];
     if (!L0 || L0.id !== 'exec') return;
     const v = vById(L0.vid); if (!v) return;
@@ -2943,11 +3033,27 @@
   // tocaba, los vuelos).
   function alVolver() {
     if (document.hidden || !RT.open) return;
+    if (RT.porVer.length && !listaALaVista()) sonar();   // 26-dic: sigue sin verla
     vivoTick();
     syncUnread();
     if (RT.chat) chatSync();
     if (Date.now() - (RT.flAt || 0) >= FL_POLL_MS) loadFlights();
   }
+
+  // 26-dic-2026 (Harold: «a veces no se le actualiza súper rápido cuando el jefe le coloca las
+  // vueltas»): el aviso le llega en 2–5 s, pero la pantalla preguntaba cada 30 s («Mi día») o cada
+  // 60 s (Inicio). sw.js ya le cuenta a la app abierta que entró un aviso: con eso se trae ya.
+  let pushT = null;
+  function alLlegarAviso(ev) {
+    const d = ev && ev.data;
+    if (!d || d.type !== 'rendio-push' || document.hidden) return;
+    clearTimeout(pushT);   // varios avisos juntos = una sola lectura
+    pushT = setTimeout(() => {
+      if (RT.open) vivoTick();
+      else if (typeof driverHomeRutaALaVista === 'function' && driverHomeRutaALaVista()) Promise.resolve(renderDriverHomeRuta(true)).catch(() => {});
+    }, 400);
+  }
+  try { if (navigator.serviceWorker && navigator.serviceWorker.addEventListener) navigator.serviceWorker.addEventListener('message', alLlegarAviso); } catch (e) { /* sin avisos: siguen los 30 s */ }
 
   // ── Eventos (un solo listener delegado) ───────────────────────────────────────
   function bindOnce() {
@@ -2965,6 +3071,9 @@
       if (a === 'pop') { pop(); return; }
       if (a === 'popall') { popAll(); return; }
       if (a === 'detail') { push('detail', vid); return; }
+      // 26-dic: el aviso que se queda. La X lo quita; tocarlo abre esa vuelta encima.
+      if (a === 'nueva-x') { porVerQuitar(); return; }
+      if (a === 'nueva-ver') { const v = vById(vid); porVerQuitar(v && v.assignmentId); if (v) { if (RT.sheet) closeSheet(true); push('detail', vid); } return; }
       if (a === 'done') { push('done', vid); return; }
       if (a === 'exec') { const v = vById(vid); if (v && S(v).started && !S(v).done) swapExec('exec', vid); return; }
       if (a === 'nextv') { reset([{ id: 'detail', vid }]); return; }

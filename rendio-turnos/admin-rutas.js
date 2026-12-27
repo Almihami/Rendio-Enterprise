@@ -206,7 +206,8 @@
     });
     const pPlanning = Api.listRoutePlanning ? lanza(() => Api.listRoutePlanning('all', day || undefined)) : null;
     const pCorte = Api.getRouteNightCutoff ? lanza(() => Api.getRouteNightCutoff({ corta: true })) : null;
-    let porDia = day ? delDia(day) : null;
+    // 26-dic-2026: sin día pedido casi siempre es hoy: se pide ya, y si salió otro se vuelve a pedir.
+    let porDia = delDia(day || hoyBog);
     let loaded = null;
     try { loaded = pPlanning ? await pPlanning : null; }
     catch (e) { loaded = null; }
@@ -787,6 +788,11 @@
 
     // OSRM con plazo (26-oct-2026): el servidor público a veces no contesta y
     // fetch espera sin fin. Vencido, cae a línea recta como con cualquier error.
+    // 26-dic-2026: los mismos puntos dan los mismos minutos (sin tráfico): volver a entrar al día
+    // no los vuelve a pedir. Solo en memoria.
+    const ckO = pts.map(p => `${Number(p.lng).toFixed(5)},${Number(p.lat).toFixed(5)}`).join(';');
+    const arma = (dur) => { const M = {}; keys.forEach((ka, i) => { M[ka] = {}; keys.forEach((kb, jx) => { const s = dur[i][jx]; M[ka][kb] = (s == null) ? rtHaversineMin(pts[i], pts[jx]) : Math.max(1, s / 60); }); }); rt.M = M; return 'osrm'; };
+    if (rt._osrmCache && rt._osrmCache.key === ckO && Date.now() - rt._osrmCache.at < 6 * 3600000) return arma(rt._osrmCache.dur);
     const ctl = typeof AbortController === 'function' ? new AbortController() : null;
     const plazo = ctl ? setTimeout(() => ctl.abort(), RT_OSRM_PLAZO_MS) : null;
     try {
@@ -795,9 +801,8 @@
       const j = await (await fetch(url, ctl ? { signal: ctl.signal } : undefined)).json();
       if (!vigente()) return null;
       if (j.code === 'Ok' && j.durations) {
-        const M = {};
-        keys.forEach((ka, i) => { M[ka] = {}; keys.forEach((kb, jx) => { const s = j.durations[i][jx]; M[ka][kb] = (s == null) ? rtHaversineMin(pts[i], pts[jx]) : Math.max(1, s / 60); }); });
-        rt.M = M; return 'osrm';
+        rt._osrmCache = { key: ckO, at: Date.now(), dur: j.durations };
+        return arma(j.durations);
       }
     } catch (e) { /* cae a haversine */ }
     finally { if (plazo) clearTimeout(plazo); }

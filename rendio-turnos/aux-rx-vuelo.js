@@ -390,6 +390,10 @@
     if (ra.kind === 'joined' && hm) {
       h2 = lleVuelo ? 'Listo: te esperamos en JMC cuando aterrices' : lle ? `Listo: te esperamos en JMC a las ${hm}` : `Listo: te recogemos a las ${hm}`;
       p = quien ? `Con tu hora nueva te pasamos a la vuelta de ${quien}.` : 'Con tu hora nueva te pasamos a otra vuelta. Te avisamos quién te recoge.';
+    } else if (ra.kind === 'same') {
+      // 0202 (26-dic-2026): con la hora nueva sigue cabiendo donde iba: no se movió a nadie.
+      h2 = 'Listo: sigues en tu misma vuelta';
+      p = lleVuelo || !hm ? (quien ? `Te sigue llevando ${quien}.` : 'Tu traslado sigue como estaba.') : `${lle ? 'Te esperamos en JMC' : 'Te recogemos'} igual, a las ${hm}${quien ? ', con ' + quien : ''}.`;
     } else if (ra.kind === 'retimed' && hm) {
       // 0135: iba sola y su conductor alcanza: su misma vuelta se corrió de hora.
       h2 = lleVuelo ? 'Listo: te esperamos en JMC cuando aterrices' : lle ? `Listo: te esperamos en JMC a las ${hm}` : `Listo: te recogemos a las ${hm}`;

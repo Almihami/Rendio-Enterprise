@@ -803,6 +803,22 @@
     if (error) throw error;
   }
 
+  // 26-dic-2026: ¿la base todavía tiene ESTE celular? true | false | null (no se pudo
+  // saber: sin señal). Los avisos la borran cuando el servicio la da por vencida.
+  // Con la sesión caída la base responde «no hay» sin dar error (RLS): antes de decir
+  // que no está se confirma que sí nos está viendo, o se botaría una suscripción buena.
+  async function hasPushSubscription(endpoint) {
+    try {
+      const { data, error } = await sb.from('push_subscriptions').select('id').eq('endpoint', endpoint).limit(1);
+      if (error || !Array.isArray(data)) return null;
+      if (data.length) return true;
+      const session = await getSession();
+      if (!session || !session.user) return null;
+      const { data: yo, error: e2 } = await sb.from('profiles').select('id').eq('id', session.user.id).limit(1);
+      return e2 || !Array.isArray(yo) || !yo.length ? null : false;
+    } catch (_) { return null; }
+  }
+
   async function deletePushSubscription(endpoint) {
     const { error } = await sb.from('push_subscriptions').delete().eq('endpoint', endpoint);
     if (error) throw error;
@@ -1039,6 +1055,10 @@
     // propio arriba de todo, mismo criterio que 0096: sin la migración queda
     // ausente, Ajustes apaga el campo y el conductor sigue con los minutos.
     const DEADLINE_COLS = ', fast_start_deadline';
+    // 26-dic-2026: las dos que van SOLAS (abajo) salen a la vez que la grande: antes eran tres
+    // consultas en fila (~1 s) en cada apertura de Asignación y al entrar a la app.
+    const sola = (cols) => { let p; try { p = Promise.resolve(sel(cols)); } catch (e) { p = Promise.reject(e); } return p.then((r) => r || {}, () => ({})); };
+    const pRef = sola('aux_referrals_enabled'), p58 = sola('despacho_activo, route_solver_v2, route_apoyo_car, route_buffer_flex_min, route_band_factors');
     let { data, error } = await sel(CONFIRMADO + PRIV_COLS + CUSHION_COLS + JULIAN_COLS + ', double_rest_hours' + AUX_RX_COLS + RET_COLS + DEADLINE_COLS);
     if (error) ({ data, error } = await sel(CONFIRMADO + PRIV_COLS + CUSHION_COLS + JULIAN_COLS + ', double_rest_hours' + AUX_RX_COLS + RET_COLS));
     // Si ese escalón sí pasó, lo único que faltaba era el plazo: no hay 0105.
@@ -1077,7 +1097,7 @@
     // la cascada: sin la migración esta consulta falla, la columna queda ausente
     // (referidos apagados) y nada más se entera.
     if (data && !('aux_referrals_enabled' in data)) {
-      const { data: ref } = await sel('aux_referrals_enabled');
+      const { data: ref } = await pRef;
       if (ref) Object.assign(data, ref);
     }
     // 0158: despacho de llegadas y optimizador V2. Van SOLAS, no en la cascada: así
@@ -1087,7 +1107,7 @@
     // botón «Llegadas en espera» no salía y el optimizador nuevo no se encendía
     // aunque el ajuste estuviera puesto (prueba en dev del 11-nov).
     if (data) {
-      const { data: d58 } = await sel('despacho_activo, route_solver_v2, route_apoyo_car, route_buffer_flex_min, route_band_factors');
+      const { data: d58 } = await p58;
       if (d58) Object.assign(data, d58);
     }
     // Lo mismo con el plazo de la inspección (0105): que una columna ajena que
@@ -1312,6 +1332,14 @@
     const { data, error } = await _siCorta(opts, 'corte', () => sb.from('app_settings').select('route_night_cutoff_min').eq('id', 'singleton').maybeSingle());
     if (error || !data || data.route_night_cutoff_min == null) return null;
     return Number(data.route_night_cutoff_min);
+  }
+
+  // 26-dic-2026 · ¿El jefe PUBLICÓ la ruta de ese día? (la marca de 0178). null = no se pudo saber.
+  async function dayPublished(day) {
+    try {
+      const { data, error } = await sb.from('route_published_days').select('id').eq('day', day).limit(1);
+      return error ? null : !!(data && data.length);
+    } catch (_) { return null; }
   }
 
   // Actualiza un vehículo (admin). RLS: p_vehicles_admin_mutate.
@@ -4620,6 +4648,7 @@
       driverIds.length ? sb.from('driver_locations')
         .select('driver_profile_id, latitude, longitude, source, recorded_at, route_assignment_id')
         .in('driver_profile_id', driverIds)
+        .gte('recorded_at', new Date(nowMs - POS_RECIENTE_MS).toISOString())
         .order('recorded_at', { ascending: false })
         .limit(400) : Promise.resolve({ data: [] }),
       // El turno de cada conductor: dice si ya lo abrió («sin iniciar turno») o
@@ -4917,6 +4946,9 @@
     return data || [];
   }
 
+  // Una ubicación de hace más de 6 h no dice dónde está el carro, y buscarla obliga a la base a
+  // revisar toda la semana (26-dic-2026).
+  const POS_RECIENTE_MS = 6 * 3600000;
   async function getPublishedPlan(day, opts) {
     const d0 = day + 'T00:00:00-05:00', d1 = day + 'T23:59:59-05:00';
     const estados = (opts && Array.isArray(opts.estados) && opts.estados.length) ? opts.estados : ['planned', 'in_progress'];
@@ -5004,11 +5036,18 @@
     // punto de partida real es donde está el carro, no de donde salió.
     // 0133: los sin cuenta (paradas sin reserva) se llaman por su nombre.
     // Las dos dependen de las vueltas, no una de otra: van juntas.
-    const drvIds = [...new Set(todosRaws.map(r => r.driver_profile_id).filter(Boolean))];
+    // 26-dic-2026 («el módulo de asignaciones es súper lento»): esta lectura hacía esperar TODO
+    // el día 3,5–6,5 s: sin límite de tiempo, la base revisaba las 24.000 ubicaciones guardadas.
+    // La posición solo sirve para una vuelta que YA ARRANCÓ (alguna parada hecha y otra por hacer;
+    // nada en la app pone 'in_progress'): si no hay ninguna (la ruta de mañana), no se pide.
+    const arrancada = (r) => r.status === 'in_progress'
+      || (r.route_stops || []).some(s => s.status && s.status !== 'pending') && (r.route_stops || []).some(s => !s.status || s.status === 'pending');
+    const drvIds = [...new Set(todosRaws.filter(arrancada).map(r => r.driver_profile_id).filter(Boolean))];
     const [locsRes, guests] = await Promise.all([
       drvIds.length ? sb.from('driver_locations')
         .select('driver_profile_id, latitude, longitude, recorded_at')
         .in('driver_profile_id', drvIds)
+        .gte('recorded_at', new Date(Date.now() - POS_RECIENTE_MS).toISOString())
         .order('recorded_at', { ascending: false }).limit(400) : null,
       _guestStops(todosRaws.filter(ra => (ra.route_stops || []).some(s => !s.reservation_id)).map(ra => ra.id)),
     ]);
@@ -5041,7 +5080,7 @@
       const vivos = stops.filter(viva);
       const pend = vivos.filter(s => !atendida(s)).map(map);
       const hechas = vivos.filter(atendida).map(map);
-      const pos = posOf[ra.driver_profile_id];
+      const pos = arrancada(ra) ? posOf[ra.driver_profile_id] : null;
       const res = _opResultado(ra, nov, nowMs, reglas);
       return {
         id: ra.id,
@@ -5419,7 +5458,7 @@
     getWeekSuspensions, getMyWeekSuspension, addManualSuspension, liftSuspension,
     listAcceptedSwaps, listMySwaps, createSwap, decideSwap,
     listDriverRules, rulesToMap, addDriverRule, deleteDriverRule,
-    savePushSubscription, deletePushSubscription, sendPush, pushDevicesByProfile,
+    savePushSubscription, hasPushSubscription, deletePushSubscription, sendPush, pushDevicesByProfile,
     getMyDriverProfileId, listVehiclesForShift, createVehicle, updateVehicle, softDeleteVehicle, returnVehicleToService, driverOverrideOilBlock, registerOilChange, getMyOpenShift,
     reserveVehicleForShift, createShiftDraft, createInspection, getExistingInitialInspectionId, uploadInspectionPhoto, addInspectionPhotos,
     addIncident, listIncidents, countOpenIncidents, updateIncidentStatus,
@@ -5446,7 +5485,7 @@
     sendDriverLocation, listLiveOperation, listDispatchAlerts, getSupportDuty, setSupportDuty, mySupportDuty, listSupportTrips,
     listReservationMessages, sendReservationMessage, markReservationMessagesRead, countUnreadMessages,
     chatUnreadFor,
-    getPublishedPlan, getReservationForFit,
+    getPublishedPlan, dayPublished, getReservationForFit,
     limpiarCacheCorta,   // 26-oct-2026: Asignación la vacía al entrar y al reintentar
     trafficMatrix, getReservationRisk, listOpenRouteRisks,
     listPartStatus, listPartCatalog, listPartRealLife, listPartHistory,

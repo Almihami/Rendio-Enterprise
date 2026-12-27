@@ -109,28 +109,52 @@
     return arr;
   }
 
+  // ── 26-dic-2026 · El celular que se quedó sin avisos sin saberlo ───────────────
+  // Cuando el servicio de avisos da por vencida una suscripción (404/410), send-push y
+  // dispatch-notifications la borran de la base. El teléfono la sigue teniendo, así que
+  // la app decía «Activas», no mostraba la barra y a esa persona no le volvía a sonar
+  // nada. Caso real: un conductor sin un solo aviso del 11 al 24 de diciembre.
+  // Con el permiso ya dado se arregla sola: si la base no tiene este celular, la vieja
+  // se bota (volver a guardarla sería guardar una muerta) y se saca una nueva.
+  // Devuelve true (le suenan) | false (hay que pedírselo) | null (no se pudo saber).
+  let pushRevisadoAt = 0;
+  async function pushAlDia() {
+    if (!pushSupported() || Notification.permission !== 'granted' || !state.profile) return false;
+    // serviceWorker.ready no resuelve NUNCA si el SW no se registró: tope de 3 s.
+    const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(() => r(null), 3000))]);
+    if (!reg || !reg.pushManager) return null;
+    let sub = await reg.pushManager.getSubscription();
+    if (sub) {
+      const esta = typeof Api.hasPushSubscription === 'function' ? await Api.hasPushSubscription(sub.endpoint) : null;
+      if (esta === true) { pushRevisadoAt = Date.now(); return true; }
+      if (esta === null) return null;            // sin señal no se toca nada: se mira la próxima vez
+      try { await sub.unsubscribe(); } catch (e) { /* se saca otra igual */ }
+      sub = null;
+    }
+    try {
+      await pushGuardar(await pushNueva(reg));
+      pushRevisadoAt = Date.now();
+      return true;
+    } catch (e) { console.warn('[avisos] no se pudieron renovar solos', e); return false; }   // sale la barra «Activar»
+  }
+  const pushNueva = (reg) => reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY) });
+  async function pushGuardar(sub) {
+    const json = sub.toJSON();
+    await Api.savePushSubscription({ profileId: state.profile.id, endpoint: sub.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth, userAgent: navigator.userAgent });
+  }
+  // Rendio puede pasar días abierta sin volver a entrar: al volver a ella se revisa (cada 10 min como mucho).
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || typeof state === 'undefined' || !state.profile || Date.now() - pushRevisadoAt < 10 * 60000) return;
+    setupPushUI().catch(() => {});
+  });
+
   // Suscribe el dispositivo y guarda la suscripción en la BD.
   async function enablePush() {
     if (!pushSupported()) { toast(pushNeedsInstall() ? IOS_PUSH_MSG : 'Las notificaciones no están disponibles en este dispositivo.'); return; }
     try {
       const perm = await Notification.requestPermission();
       if (perm !== 'granted') { toast('No autorizaste las notificaciones.'); return; }
-      const reg = await navigator.serviceWorker.ready;
-      let sub = await reg.pushManager.getSubscription();
-      if (!sub) {
-        sub = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
-        });
-      }
-      const json = sub.toJSON();
-      await Api.savePushSubscription({
-        profileId: state.profile.id,
-        endpoint: sub.endpoint,
-        p256dh: json.keys.p256dh,
-        auth: json.keys.auth,
-        userAgent: navigator.userAgent,
-      });
+      if ((await pushAlDia()) !== true) throw new Error('no se pudo sacar o guardar la suscripción');
       toast('🔔 Notificaciones activadas.');
       setupPushUI(); // oculta el botón
     } catch (e) {
@@ -151,7 +175,20 @@
     // CELULAR sí se muestra: es el único canal por el que un jefe se entera de
     // una falla mecánica a las 4 de la mañana sin tener la pantalla abierta.
     if (state.profile?.role === 'admin' && !adminOnPhone()) { existing?.remove(); return; }
-    if (!pushSupported()) { existing?.remove(); return; }
+    if (!pushSupported()) {
+      // 26-dic: iPhone con Rendio en Safari (sin instalar). No salía nada y ese conductor
+      // no tenía cómo saber que ahí los avisos no le llegan.
+      const host0 = state.profile.role === 'driver' && pushNeedsInstall() ? document.querySelector('#driver-tabs-root [data-dtab="home"]') : null;
+      if (!host0) { existing?.remove(); return; }
+      if (existing && existing.dataset.k === 'install') return;
+      existing?.remove();
+      const b = document.createElement('div');
+      b.id = 'enable-push-bar'; b.dataset.k = 'install'; b.className = 'push-bar push-bar--drv push-bar--blocked';
+      b.innerHTML = '<span><b>No te van a sonar las vueltas nuevas.</b> ' + IOS_PUSH_MSG + '</span>';
+      const anc = host0.querySelector('#driver-shift-container');
+      if (anc && anc.parentElement) anc.parentElement.insertBefore(b, anc); else host0.insertBefore(b, host0.firstChild);
+      return;
+    }
     // 17-nov-2026: con las notificaciones BLOQUEADAS no salía nada en Inicio (solo
     // «Bloqueadas» al final de Perfil), y el conductor no se enteraba de las vueltas
     // nuevas: el 16-nov cuatro avisos «Llegada para ti» no se pudieron entregar. Al
@@ -159,11 +196,9 @@
     const bloqueadas = Notification.permission === 'denied';
     const esConductor = state.profile.role !== 'admin';
     if (bloqueadas && !esConductor) { existing?.remove(); return; }
+    // 26-dic: no basta con que el teléfono crea que las tiene: se mira que la base también.
     let alreadySub = false;
-    try {
-      const reg = await navigator.serviceWorker.ready;
-      alreadySub = !!(await reg.pushManager.getSubscription());
-    } catch (e) { /* ignore */ }
+    if (!bloqueadas) try { alreadySub = (await pushAlDia()) !== false; } catch (e) { /* ignore */ }
     if (alreadySub && !bloqueadas) { existing?.remove(); return; }
 
     // Contenedor según el rol (conductor: dentro de la pestaña Inicio).
@@ -261,26 +296,20 @@
       : 'Este navegador no permite notificaciones. Abre Rendio en Chrome o Safari actualizado.', 6000);
   }
 
-  // La prueba vuelve a guardar la suscripción antes de enviar: si la base la
-  // borró (send-push limpia las que el servicio de avisos da por vencidas), el
-  // celular cree que están activas y no le llega nada. Así se arregla sola.
+  // La prueba primero pone al día la suscripción (pushAlDia). Si aun así no sale, es que
+  // el servicio de avisos ya la dio por muerta y send-push la acaba de borrar: se saca una
+  // nueva y se intenta una vez más.
   async function pushSendTest() {
     try {
-      const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.getSubscription();
-      if (sub) {
-        const json = sub.toJSON();
-        await Api.savePushSubscription({
-          profileId: state.profile.id, endpoint: sub.endpoint,
-          p256dh: json.keys.p256dh, auth: json.keys.auth, userAgent: navigator.userAgent,
-        });
-      }
-      const r = await Api.sendPush({
+      const enviar = () => Api.sendPush({
         profileIds: [state.profile.id],
         title: '🔔 Prueba de Rendio',
         body: 'Si ves esto, los avisos sí te llegan.',
         url: '/',
       });
+      await pushAlDia();
+      let r = await enviar();
+      if (!(r && r.sent > 0) && (await pushAlDia()) === true) r = await enviar();
       toast(r && r.sent > 0
         ? 'Te enviamos una de prueba: debe llegarte en unos segundos.'
         : 'La prueba no salió. Vuelve a intentarlo en un rato.', 5000);

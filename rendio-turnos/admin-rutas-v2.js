@@ -364,6 +364,10 @@
   const firmaActual = () => (typeof rtFirmaPlan === 'function' ? rtFirmaPlan() : '');
   const publicado = () => !!rt.firmaPublicada;
   const conCambios = () => publicado() && firmaActual() !== rt.firmaPublicada;
+  // 26-dic-2026: una vuelta suelta hacía decir «Plan publicado» a un día que nadie había publicado
+  // (Julián: «él empezó a acomodar todo eso para mañana solo»). Manda la marca de Publicar (0178);
+  // ui.diaMarcado null = no se pudo leer → como antes.
+  const diaPublicado = () => publicado() && ui.diaMarcado !== false;
 
   /* ---------- 3. Mover / simular (con el modelo de tiempos real) ---------- */
   // Pegar la ruta del jefe (meterPegado) también pone horas (rt.horasPub), carros
@@ -893,12 +897,12 @@
     el.pending.textContent = av.length;
     el.pending.hidden = av.length === 0;
     el.pending.setAttribute('aria-label', `${av.length} ${av.length === 1 ? 'aviso' : 'avisos'}`);
-    const pubLabel = publicado() && !conCambios() ? 'Publicado' : publicado() ? 'Publicar cambios' : 'Publicar plan';
+    const pubLabel = diaPublicado() && !conCambios() ? 'Publicado' : diaPublicado() ? 'Publicar cambios' : 'Publicar plan';
     el.publishLabel.textContent = ui.publicando ? 'Publicando…' : pubLabel;
     const can = rt.source === 'live' && hayVueltas() && !ui.cargando && !ui.publicando;
     el.publish.disabled = !can;
     el.publishM.disabled = !can;
-    el.publishM.innerHTML = ui.publicando ? 'Publicando…' : publicado() && !conCambios() ? 'Plan publicado' : `${pubLabel}${av.length ? ` · <span>${plural(av.length, 'aviso', 'avisos')}</span>` : ''}`;
+    el.publishM.innerHTML = ui.publicando ? 'Publicando…' : diaPublicado() && !conCambios() ? 'Plan publicado' : `${pubLabel}${av.length ? ` · <span>${plural(av.length, 'aviso', 'avisos')}</span>` : ''}`;
   }
 
   function renderAvisos(av) {
@@ -1564,10 +1568,10 @@
     } finally { cambiandoPedido = false; }
   }
   let pasando = false;
-  async function doPasar(rid, ra, nm) {
+  async function doPasar(rid, ra, nm, yaPregunto) {
     if (pasando || !pasable() || !rid || !ra) return;
     const sucio = (rt.lanes || []).length && firmaActual() !== rt.firmaPublicada;
-    if (sucio && typeof window.confirm === 'function' && !window.confirm(`Tienes cambios en el tablero sin publicar. Al pasar a ${nm} se vuelve a leer el día y esos cambios se pierden. ¿Seguir?`)) return;
+    if (sucio && !yaPregunto && typeof window.confirm === 'function' && !window.confirm(`Tienes cambios en el tablero sin publicar. Al pasar a ${nm} se vuelve a leer el día y esos cambios se pierden. ¿Seguir?`)) return;
     pasando = true;
     if (!el.sheet.hidden) closeSheet();
     toast(`Pasando a ${nm}…`);
@@ -1586,6 +1590,39 @@
       toast('No se pudo pasar: ' + ((e && e.message) || 'error') + '. No cambió nada.' + (releido ? ' Ya se volvió a leer el día: inténtalo otra vez.' : ''), false, 9000);
     } finally { pasando = false; }
   }
+  // ── 26-dic-2026 · La sugerencia de un aviso se acepta con un toque (0202) ──────
+  // Harold: «facilitar los clics». El aviso ya dice qué hacer; al tocarlo se abre Asignación y solo
+  // pregunta. Si mientras tanto cambió algo, se dice y no se toca nada.
+  async function sugerida(p) {
+    // Con cambios sin publicar no se lee otro día ni se toca nada: se perderían.
+    if (!ui.cargando && (rt.lanes || []).length && cambiosPropios()) { toast('Primero publica o deshaz lo que tienes sin publicar, y vuelve a tocar el aviso.', false, 9000); return false; }
+    const espera = async () => { for (let i = 0; i < 80 && (ui.cargando || !rt.day) && !ui.falloCarga; i++) await new Promise((r) => setTimeout(r, 250)); };
+    const ra = p.a || p.vuelta;
+    const busca = () => {
+      const l = (rt.lanes || []).find((x) => x.raId === ra);
+      if (l) { const dd = rtDriverOf(l), f = D && D.byId && D.byId[l.id]; return { hora: f ? hhmm(f.pickup) : '', con: dd ? String(conductor(dd).name || '').split(' ')[0] : '' }; }
+      const v = vueltasSueltas().find((x) => x.id === ra);
+      return v ? { hora: v.startAt ? hmIso(v.startAt) : '', con: '' } : null;
+    };
+    await espera();
+    const dia0 = rt.day;
+    let v = busca();
+    if (!v) for (const d of [hoyBog(), new Date(Date.parse(hoyBog() + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10)]) {
+      if (d === rt.day) continue;
+      await cargarDia(d); await espera(); v = busca(); if (v) break;
+    }
+    if (!v && dia0 && rt.day !== dia0) await cargarDia(dia0);
+    const x = p.pasa ? auxDeReserva(p.pasa) : null;
+    if (!v || (p.pasa && !x)) { toast('Esa sugerencia ya no aplica: la vuelta cambió. No se tocó nada.', false, 8000); return false; }
+    const nm = x ? x.a.n || 'este tripulante' : '';
+    const quien = p.cond ? String(conductor(p.cond).name || '').split(' ')[0] : '';
+    const txt = (p.pasa ? `¿Pasar a ${nm} a la llegada de las ${v.hora}${v.con ? ' con ' + v.con : ''}?` : `¿Pasarle a ${quien} la llegada de las ${v.hora}${v.con ? ' que tiene ' + v.con : ''}?`) + '\nSe guarda ya y se les avisa.';
+    if (typeof window.confirm === 'function' && !window.confirm(txt)) return false;
+    if (p.pasa) { await doPasar(p.pasa, p.a, nm, true); return true; }
+    try { await Api.setVueltaDriver(p.vuelta, p.cond); await cargarDia(rt.day); toast(`La llegada de las ${v.hora} quedó con ${quien} · ya se avisó.`, true); return true; }
+    catch (e) { toast('No se pudo pasar: ' + ((e && e.message) || 'error') + '. No cambió nada.', false, 9000); return false; }
+  }
+
   // ── 5-dic-2026 · «Con sólo una confirmación ya lo haga» (Julián) ─────────────
   // Ese día pasó a Leslie de una llegada publicada a otra y le tocó: arrastrar →
   // «Publicar cambios» → «Publicar de nuevo» → rechazo («alguien más las cambió»: era
@@ -2858,6 +2895,8 @@
     try { res = await rtSavePlan({ toast: (m) => { dicho = aviso ? `${m} ${aviso}` : m; toast(dicho); } }); }
     catch (e) { toast('No se pudo publicar: ' + ((e && e.message) || 'error')); }
     finally { ui.publicando = false; }
+    // 26-dic: recién publicado, el botón ya no puede seguir diciendo «Publicar plan».
+    if (res && res.ok && ui.diaMarcado === false) ui.diaMarcado = true;
     // 17-nov, por vuelta: si una vuelta chocó con la base (otro jefe o el sistema la
     // cambió después de abrir el día) o la pantalla tenía una que ya no existe, la
     // pantalla está vieja. Lo que se podía guardar ya se guardó: se vuelve a leer el
@@ -3229,10 +3268,21 @@
       const base = msg.replace(/ · (las demás no cambian|al publicar se le avisa al tripulante)$/, '');
       toast(resp && resp.unchanged ? `Ya estaba así en la app: ${base}.`
         : `Publicado: ${base}${n ? ` · se avisó a ${plural(n, 'tripulante', 'tripulantes')}` : ''}. El resto del día no se tocó.`, true);
+      if (!(resp && resp.unchanged)) avisarSiNoLeSuena(pick === '__carro' ? delCarro : pick);
     } catch (e) {
       if (lanzar) { publicandoVuelta = false; throw e; }
       toast('No se pudo publicar esta vuelta: ' + ((e && e.message) || 'error') + '. No cambió nada.');
     } finally { publicandoVuelta = false; }
+  }
+  // 26-dic-2026: el 24 una salida pasó 40 min antes a un conductor sin avisos en el
+  // celular y nadie lo supo hasta que los tripulantes escribieron. Se le dice al jefe en
+  // el momento, que es cuando todavía puede llamar. Si no se puede leer, no se dice nada.
+  async function avisarSiNoLeSuena(quien) {
+    if (!quien || String(quien).startsWith('__') || !window.Api || typeof Api.pushDevicesByProfile !== 'function') return;
+    try {
+      const m = await Api.pushDevicesByProfile([quien]);
+      if (m && !m.get(quien)) toast(`Ojo: a ${conductor(quien).name} no le suenan los avisos en el celular. Llámalo para que sepa de esta vuelta.`, false, 12000);
+    } catch (_) { /* no se pudo saber */ }
   }
   const noExiste = (e) => !!e && (e.code === 'P0002' || /vuelta no existe/i.test(e.message || ''));
   // La fila publicada de una vuelta del tablero, buscada por su gente (las reservas)
@@ -3510,6 +3560,9 @@
     if (!l || !a || (l.type || 'sal') !== a.type) return false;
     return rtPaxOf(rt.order[l.id] || []) + (a.pax || 1) <= rtCapOf(rtCarOf(l));
   }
+  // 26-dic-2026: en iPhone el arrastre a veces empieza y nunca avisa que terminó: la lista quedaba
+  // desteñida y sin refrescarse hasta recargar. Sin movimiento en 6 s, o al soltar el dedo, se acaba.
+  function dragVencido() { if (ui.drag && Date.now() - (ui.dragAt || 0) > 6000) finDrag(); }
   function finDrag() {
     ui.drag = null;
     const r = root(); if (r) r.classList.remove('is-dragging');
@@ -3520,7 +3573,7 @@
     const pp = e.target.closest && e.target.closest('[data-pasar]');
     if (pp) {
       if (!pasable()) return;
-      ui.drag = { pasar: true, rid: pp.dataset.rid, fromRa: pp.dataset.from, tipo: pp.dataset.tipo, nm: pp.dataset.nm || 'Tripulante' };
+      ui.dragAt = Date.now(); ui.drag = { pasar: true, rid: pp.dataset.rid, fromRa: pp.dataset.from, tipo: pp.dataset.tipo, nm: pp.dataset.nm || 'Tripulante' };
       try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', ui.drag.rid); } catch (_) { /* */ }
       root().classList.add('is-dragging');
       $$('.rv2-row', root()).forEach((row) => { const d = raDeFila(row); row.classList.toggle('is-drop', !!d && d.tipo === ui.drag.tipo && d.ra !== ui.drag.fromRa); });
@@ -3529,7 +3582,7 @@
     const p = e.target.closest && e.target.closest('[data-drag]'); if (!p) return;
     const crewId = p.dataset.drag; const fromId = p.dataset.from || null;
     if (!aux(crewId)) return;
-    ui.drag = { crewId, fromId };
+    ui.dragAt = Date.now(); ui.drag = { crewId, fromId };
     try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', crewId); } catch (_) { /* */ }
     root().classList.add('is-dragging');
     // Las vueltas pegadas (sin data-id) no reciben: no son del tablero.
@@ -3543,6 +3596,7 @@
   }
   function onDragOver(e) {
     if (!ui.drag) return;
+    ui.dragAt = Date.now();
     const row = e.target.closest && e.target.closest('.rv2-row.is-drop');
     $$('.rv2-row.is-over', root()).forEach((x) => { if (x !== row) x.classList.remove('is-over'); });
     if (!row) return;
@@ -3834,6 +3888,7 @@
   // toca: lo que el jefe tenga sin publicar queda igual.
   let finTimer = null;
   async function refrescarFines() {
+    dragVencido();
     const r = root();
     if (!r || r.hidden || (typeof document !== 'undefined' && document.hidden)) return false;
     if (ui.cargando || ui.publicando || ui.optimizando || ui.drag || ui.moving) return false;
@@ -3905,15 +3960,21 @@
     // Con el día pedido, lo publicado se lee A LA VEZ que las reservas: no depende
     // de ellas (antes esperaba a que terminara todo lo demás).
     const leerPlan = (d) => { let p; try { p = Promise.resolve(Api.getPublishedPlan(d, { estados: ESTADOS_PLAN })); } catch (e) { p = Promise.reject(e); } p.catch(() => {}); return p; };
-    let pPlan = day && window.Api && typeof Api.getPublishedPlan === 'function' ? leerPlan(day) : null;
+    // 26-dic-2026: al abrir sin día pedido casi siempre es hoy: también sale a la vez.
+    const diaPlan = day || hoyBog();
+    let pPlan = window.Api && typeof Api.getPublishedPlan === 'function' ? leerPlan(diaPlan) : null;
+    const leerMarca = (d) => (window.Api && typeof Api.dayPublished === 'function' ? Promise.resolve(Api.dayPublished(d)).catch(() => null) : null);
+    let pMarca = leerMarca(diaPlan);
     let fallo = null;
     try {
       await aTiempo(rtLoad(day || undefined, { vigente }), 'las reservas');
       if (!vigente()) return;
       ui.dia = rt.day || day || hoyBog();
       rt.rv2Auto = {};
-      if (pPlan && rt.day !== day) pPlan = null;   // el día salió otro: rearmarPublicado pide el que es
+      if (rt.day !== diaPlan) { pPlan = null; pMarca = leerMarca(ui.dia); }   // el día salió otro: rearmarPublicado pide el que es
       const hay = await rearmarPublicado({ vigente, plan: pPlan });
+      if (!vigente()) return;
+      ui.diaMarcado = pMarca ? await Promise.race([pMarca, new Promise((r) => setTimeout(() => r(null), 4000))]) : null;
       if (!vigente()) return;
       // 0132: la placa del carro del plan, para que «Carro 1» diga «PRW443».
       if (hay) await placasDelPlan(vigente);
@@ -4123,6 +4184,7 @@
     r.addEventListener('dragover', onDragOver);
     r.addEventListener('drop', onDrop);
     r.addEventListener('dragend', finDrag);
+    document.addEventListener('touchend', () => { if (ui.drag) setTimeout(dragVencido, 6100); }, { passive: true });
     // Vista previa en el mapa al pasar por una opción de «Mover» (o con el teclado).
     const prev = (e) => {
       const b = e.target.closest && e.target.closest('[data-act="moveto"]');
@@ -4254,6 +4316,7 @@
     _sheet: { open: openSheet, close: closeSheet, head: sheetHead }, toast, diaActual: () => ui.dia,
     delegar: openDelegar,   // 0131: «Delegar a…» (lo usa la ruta de Julián)
     enrutar, _planEnrutar: planEnrutar,   // 28-oct
+    sugerida,   // 26-dic: la sugerencia de un aviso (core.js)
     llegadasEnEspera, _planEnEspera: planEnEspera,   // 10-nov
     // 0152: «Ver otras opciones» de la tarjeta del detector de cadena: la hoja
     // «Conductor de esta vuelta» de la vuelta publicada (raId), si está en el día cargado.

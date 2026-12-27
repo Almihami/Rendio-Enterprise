@@ -612,6 +612,12 @@
     if (tab === 'routes' && pre && window.RendioWhatsApp && typeof window.RendioWhatsApp.abrir === 'function') {
       setTimeout(() => { try { window.RendioWhatsApp.abrir({ dia: pre, fuente: 'pre' }); } catch (e) { /* */ } }, 0);
     }
+    // 26-dic-2026 (0202): el aviso de un vuelo tarde trae la solución. Tocarlo abre Asignación y
+    // solo pregunta: `?pasa=<reserva>&a=<vuelta>` o `?vuelta=<vuelta>&cond=<conductor>`.
+    const sug = { pasa: params.get('pasa'), a: params.get('a'), vuelta: params.get('vuelta'), cond: params.get('cond') };
+    if (tab === 'routes' && ((sug.pasa && sug.a) || (sug.vuelta && sug.cond)) && window.RendioRutasV2 && typeof window.RendioRutasV2.sugerida === 'function') {
+      setTimeout(() => { try { window.RendioRutasV2.sugerida(sug); } catch (e) { /* */ } }, 0);
+    }
     const xl = params.get('excel');
     if (tab === 'routes' && xl && window.RendioRutaJulian && typeof window.RendioRutaJulian.ofrecer === 'function') {
       setTimeout(() => { try { window.RendioRutaJulian.ofrecer(xl); } catch (e) { /* */ } }, 0);
