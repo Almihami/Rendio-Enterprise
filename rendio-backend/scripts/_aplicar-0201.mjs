@@ -19,7 +19,7 @@ import pg from 'pg';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
-const Reparto = createRequire(import.meta.url)(new URL('../../rendio-turnos/reparto-motor.js', import.meta.url).pathname);
+const Reparto = createRequire(import.meta.url)(new URL('../supabase/functions/despacho-llegadas/reparto.js', import.meta.url).pathname);
 const DEV = 'lxlphbafhtphulanhzlp', PROD = 'wvuurnfdrrdondrbbkhd';
 const ref = process.env.SUPABASE_PROJECT_REF || '';
 const prod = process.argv.includes('--produccion');
