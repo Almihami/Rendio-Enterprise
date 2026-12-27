@@ -1,0 +1,12 @@
+// 27-dic: con Asignación abierta y las salidas sin conductor, el jefe cambia el horario en otro lado. Lo sugerido cambia solo; lo puesto a mano y lo publicado, no.
+import {dia,t,cuenta} from './dia.mjs';
+const w=await dia({ahora:'2026-12-23T03:40:00-05:00',ajustes:{asignacion_lista:true}});await w.q("insert into route_published_days(organization_id,day,source) select id,'2026-12-23','tablero' from organizations on conflict do nothing");
+const hor=(m)=>w.q("update weekly_schedules set data=jsonb_set(data,'{wed}',$1::jsonb), updated_at=now()",[JSON.stringify({morning:m.map(x=>x.u),afternoon:[]})]);await hor([w.luis]);
+for(const v of [w.v1.ra,w.v2.ra])await w.q("update route_assignments set plan_car='Carro 1',driver_profile_id=null,vehicle_id=null,status='draft' where id=$1",[v]);await w.q("update route_assignments set plan_car='Carro 2' where id=$1",[w.c1.ra]);await w.q('update route_assignments set driver_profile_id=$2 where id=$1',[w.l1.ra,w.carlos.dp]);
+const j=await w.pagina(w.jefe,{ancho:390,alto:844,ir:'#/rutas'});await j.waitForSelector('.al-v[data-k]',{timeout:20000});await w.dormir(2500);const x=(q)=>j.locator('.al-v[data-k]',{hasText:q}).first().innerText();
+t('sugiere a Luis, que está en el horario',/Luis/.test(await x('Alicia Uno'))&&/sugerido, falta publicar/.test(await x('Alicia Uno')),await x('Alicia Uno'));
+await hor([w.dani]);await j.evaluate(()=>RendioRutasV2._refrescarFines());await w.dormir(900);await w.foto(j,'195-horario-nuevo');
+t('cambia el horario: ahora sugiere a Dani',/Dani/.test(await x('Alicia Uno'))&&/Dani/.test(await x('Fabio Cuatro'))&&!/Luis/.test(await x('Alicia Uno')),await x('Alicia Uno'));t('la publicada de Carlos sigue igual aunque no esté en el horario',/Carlos/.test(await x('Mario Siete')),await x('Mario Siete'));
+await j.locator('[data-al=publicar]:visible').first().click();await w.dormir(1500);await w.foto(j,'196-publicar');const b=j.locator('#rv2-sheet button:visible',{hasText:/Publicar/}).last();console.log(await b.innerText());await b.click();await w.dormir(4500);
+const r=(await w.q("select r.status s,p.full_name n from route_assignments r join driver_profiles d on d.id=r.driver_profile_id join profiles p on p.id=d.profile_id where r.plan_car='Carro 1' and r.status<>'cancelled'"));t('al publicar quedan con Dani y los conductores las ven',r.length===2&&r.every(y=>y.s==='planned'&&y.n==='Dani Mora'),r);
+cuenta();await w.fin();

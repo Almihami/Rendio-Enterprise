@@ -46,6 +46,9 @@
     opPaseOpciones: (ruta, parada) => rpc('driver_pase_opciones', { p_route: ruta, p_stop: parada || null })
       .then((d) => ({ companeros: (d && d.companeros) || [], llegadas: (d && d.llegadas) || [] })),
     opPaseCrear: (o) => rpc('driver_pase_crear', { p_route: o.ruta, p_stop: o.parada || null, p_para: o.para || null, p_cambio: o.cambio || null }),
+    // 0206: en qué carro va quien apoya sin abrir turno.
+    opApoyoCarro: () => rpc('driver_apoyo_carro', {}),
+    opApoyoCarroPoner: (o) => rpc('driver_apoyo_carro_poner', { p_vehicle: o.id || null, p_placa: o.placa || null, p_marca: o.marca || null, p_color: o.color || null }),
     opPaseCancelar: (pase) => rpc('driver_pase_cancelar', { p_pase: pase }),
     opPaseResponder: (pase, si) => rpc('driver_pase_responder', { p_pase: pase, p_si: !!si }),
     opLlegadaPasar: (ruta, parada, destino) => rpc('driver_llegada_pasar', { p_route: ruta, p_stop: parada, p_destino: destino }),

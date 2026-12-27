@@ -3357,6 +3357,14 @@
     commit(msg.charAt(0).toUpperCase() + msg.slice(1));
     return msg;
   }
+  // 27-dic-2026 (Harold: «no tenemos dónde cambiar al conductor. Henao no hará el turno»): todas
+  // las que tenía uno en ese turno pasan a otro de una vez. Queda en la lista: se publica con el botón de siempre.
+  function darTodas(laneIds, driverId, de) {
+    const ids = (laneIds || []).filter((id) => rtLaneOf(id) && !(D.byId[id] && D.byId[id].fija)); if (!ids.length || !driverId) return;
+    snapshot('conductor de un turno');
+    ids.forEach((id) => setVueltaDriver(id, driverId, true));
+    commit(`${conductor(driverId).name} hace ${ids.length === 1 ? 'la' : 'las ' + ids.length} de ${de} · toca Publicar para avisarles`);
+  }
   // La flota ya vino con las reservas (rtLoad → rt.flota): no se vuelve a pedir.
   // Solo si no está (otra puerta de entrada) se lee, con plazo.
   async function placasDelPlan(vigente) {
@@ -3920,6 +3928,28 @@
   // quién va a bordo) y se repinta. El tablero (vueltas, horas, conductores) no se
   // toca: lo que el jefe tenga sin publicar queda igual.
   let finTimer = null;
+  // 27-dic-2026 (Harold: «el sistema piensa que Henao está de turno, ya lo cambié en el horario»):
+  // el horario se leía una sola vez, al abrir el día. Ahora se relee con el resto, cada minuto: el
+  // que ya no está de turno deja de sugerirse. Lo publicado y lo que el jefe puso a mano no se toca.
+  async function refrescarHorario() {
+    if (rt.source !== 'live' || !rt.day || !rt.shiftLoaded || !window.Api || typeof Api.listDriversOnShift !== 'function') return false;
+    const dia = rt.day; let sh = null;
+    try { sh = await Api.listDriversOnShift(dia); } catch (_) { return false; }
+    if (!sh || rt.day !== dia || !rt.shift || ui.cargando) return false;
+    const ll = (o) => JSON.stringify([o.am, o.pm, o.coordAm, o.coordPm].map((l) => (l || []).map((d) => d.id)));
+    if (ll(sh) === ll(rt.shift)) return false;
+    const con = (l) => (l || []).map((x) => ({ id: x.id, n: x.n, c: ((rt.drivers || []).find((d) => d.id === x.id) || {}).c || '#8895a7' }));
+    rt.shift = { am: con(sh.am), pm: con(sh.pm), coordAm: con(sh.coordAm), coordPm: con(sh.coordPm) };
+    Object.keys(rt.rv2Auto || {}).forEach((k) => {
+      const [carId, b] = k.split('|'), car = rt.cars.find((c) => c.id === carId);
+      if (b === 'mad' || poolTurno(b).some((d) => d.id === rt.rv2Auto[k])) return;
+      if (car && rtCarDrv(car, b) === rt.rv2Auto[k]) rtSetCarDrv(car, b, null);
+      delete rt.rv2Auto[k];
+    });
+    autoLlenar();
+    toast('Cambió el horario: ya están los conductores de turno');
+    return true;
+  }
   async function refrescarFines() {
     dragVencido();
     const r = root();
@@ -3945,6 +3975,7 @@
       else if (!rt.rv2Fijas[l.id] && (v.atendidas || []).length) rt.rv2Fijas[l.id] = 'in_progress';
     });
     await cargarApoyo().catch(() => false);   // 0158: por cuáles llegadas se pidió apoyo
+    await refrescarHorario().catch(() => false);
     // 0154: lo que el sistema le cambió a una vuelta que el jefe no ha tocado.
     const limpio = publicado() && firmaActual() === rt.firmaPublicada;
     const cambiadas = sincronizarConBase(porId);
@@ -4160,6 +4191,7 @@
       render(); autoSelect();
       const hora = rt.cargadoEn ? new Date(rt.cargadoEn).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit', hour12: false }) : '';
       toast(`Tus cambios sin publicar siguen aquí${hora ? ` · datos de las ${hora}` : ''}. Para recargar, cambia de día y vuelve.`);
+      refrescarHorario().then((c) => { if (c) render(); }).catch(() => {});
       return;
     }
     await cargarDia(ui.dia || null);
@@ -4356,7 +4388,7 @@
     matchesQ, solasLista, pegadasLista, sinVueltaLista, fijosHTML, madSigHTML, emptyHTML, avisosDe, arrancoV, ultima,
     hayVueltas, publicado, conCambios, diaPublicado, cambiosPropios, turnoTxt,
     poolTurno, horarioDe, alcanceDe, inicioDe, finDe, TOL_CHOQUE, LLE_ESPERA_LARGA,
-    setVueltaDriver, publicarVuelta, delegarVuelta, cajaDeLaVuelta, libretaDelegada, pagoDelegada, openAssignVuelta,
+    setVueltaDriver, darTodas, publicarVuelta, delegarVuelta, cajaDeLaVuelta, libretaDelegada, pagoDelegada, openAssignVuelta,
     ponerHoras, simular, pillDe, puedeRecibir, candidatas, moveCrew, openMove, sugerencia, pasoDirecto,
     pasable, raDeFila, destinosPasar, doPasar, optCambiarPedido, abrirDatos, sacarDeRuta, pasarASola,
     dibujarMapa, refrescarMapa, abrirAvisos, openPublish, cargarDia, toast, undo,

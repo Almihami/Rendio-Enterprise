@@ -515,13 +515,47 @@
   // ── Más ──────────────────────────────────────────────────────────────────────────
   const MAS = [['avail', 'CalOk', 'Disponibilidad'], ['schedule', 'Calendar', 'Mi horario'], ['requests', 'Cambio', 'Solicitudes'], ['horas', 'Clock', 'Mis horas'], ['perfil', 'User', 'Perfil']];
   const filaInsp = (t) => `<button type="button" class="o-fi" data-o="insp"><span class="o-ci">${ic('Shield', 21)}</span><span><b>Hacer la inspección</b><small>${esc(t.inspeccion)}</small></span>${ic('ChevronRight', 20)}</button>`;
+  // ── El carro de quien apoya sin abrir turno (0206) ───────────────────────────────
+  // Con turno, la placa sale del turno. Sin turno la dice al entrar, y es lo que ve el tripulante.
+  const sinTurno = () => !!W.DriverOp.turno && !W.DriverOp.turno().activo;
+  const comoEs = (c) => [c.marca, c.color && c.color.toLowerCase()].filter(Boolean).join(' ');
+  const apoyoCarro = () => (sinTurno() && O.apoyo && O.apoyo.carro) || null;
+  async function traeApoyo(pregunta) {
+    if (!sinTurno() || !Api.opApoyoCarro) return;
+    try { O.apoyo = await Api.opApoyoCarro(); } catch (e) { return; }   // sin señal o sin 0206: entra igual
+    if (!RT.open || !sinTurno()) return;
+    paint();
+    if (pregunta && !O.apoyo.turno && !O.apoyo.carro && !RT.sheet && !M.active()) pideCarro();
+  }
+  function pideCarro(otro) {
+    const a = O.apoyo || {}, f = a.flota || [], c = a.carro;
+    if (otro || !f.length) {
+      hoja('carro', '¿En qué carro vas?', `<input class="o-ca" id="op-ca-p" maxlength="8" autocapitalize="characters" autocomplete="off" placeholder="Placa" aria-label="Placa"><input class="o-ca" id="op-ca-m" maxlength="40" autocomplete="off" placeholder="Marca" aria-label="Marca"><input class="o-ca" id="op-ca-c" maxlength="30" autocomplete="off" placeholder="Color" aria-label="Color"><span class="o-nt" id="op-ca-e" role="alert"></span><button type="button" class="o-q me" data-o="caotro">Listo</button>`);
+      const i = document.getElementById('op-ca-p'); if (i) i.focus();
+      return;
+    }
+    hoja('carro', '¿En qué carro vas?', '<span class="o-nt">Es lo que ven los tripulantes para reconocerte.</span>'
+      + f.map((v) => `<button type="button" class="o-q" data-o="caflota" data-id="${esc(v.id)}"><span class="o-a1${c && c.id === v.id ? '' : ' ex'}">${ic(c && c.id === v.id ? 'Check' : 'Car', 17)}</span><span>${esc(v.placa)}<small>${esc([comoEs(v), v.quien ? `lo tiene ${v.quien}` : ''].filter(Boolean).join(' · '))}</small></span></button>`).join('')
+      + `<button type="button" class="o-q" data-o="caform"><span class="o-a1 ex">${ic('Car', 17)}</span><span>Otro carro<small>${c && !f.some((v) => v.id === c.id) ? `Vas en ${esc([comoEs(c), c.placa].filter(Boolean).join(' · '))}` : 'Placa, marca y color'}</small></span></button>`);
+  }
+  async function ponCarro(o, el) {
+    if (O.caB) return; O.caB = true; if (el) el.disabled = true;
+    try {
+      const c = await Api.opApoyoCarroPoner(o); O.apoyo = Object.assign({}, O.apoyo, { carro: c });
+      M.closeSheet(); avisa(`Vas en ${[comoEs(c), c.placa].filter(Boolean).join(' · ')}`); paint();
+    } catch (e) {
+      const t = (e && e.message) || 'No se pudo guardar: revisa la señal', d = document.getElementById('op-ca-e');
+      if (d) { d.textContent = t; d.className = 'o-nt mal'; } else avisa(t, { icon: 'AlertTriangle' });
+    } finally { O.caB = false; if (el && el.isConnected) el.disabled = false; }
+  }
   function mas() {
     const t = W.DriverOp.turno ? W.DriverOp.turno() : {};
     return '<h2>Más</h2>' + (W.DriverOp.filaEntrega ? W.DriverOp.filaEntrega() : '')
       + (t.inspeccion ? filaInsp(t) : '')
       + MAS.map(([k, i, n]) => `<button type="button" class="o-fi" data-o="fuera" data-k="${k}"><span class="o-ci">${ic(i, 21)}</span><span><b>${n}</b></span>${ic('ChevronRight', 20)}</button>`).join('')
       + (t.activo ? `<button type="button" class="o-fi" data-o="fin"><span class="o-ci">${ic('Bandera', 21)}</span><span><b>Terminar turno</b></span>${ic('ChevronRight', 20)}</button>`
-        : `<button type="button" class="o-fi" data-o="salir"><span class="o-ci">${ic('ChevronLeft', 21)}</span><span><b>Volver al inicio</b><small>No has abierto turno</small></span>${ic('ChevronRight', 20)}</button>`);
+        : (O.apoyo && !O.apoyo.turno ? `<button type="button" class="o-fi" data-o="carro"><span class="o-ci">${ic('Car', 21)}</span><span><b>Tu carro</b><small>${esc(apoyoCarro() ? [comoEs(apoyoCarro()), apoyoCarro().placa].filter(Boolean).join(' · ') : 'Di en cuál vas')}</small></span>${ic('ChevronRight', 20)}</button>` : '')
+          + `<button type="button" class="o-fi" data-o="salir"><span class="o-ci">${ic('ChevronLeft', 21)}</span><span><b>Volver al inicio</b><small>No has abierto turno</small></span>${ic('ChevronRight', 20)}</button>`);
   }
 
   // ── Pintar ───────────────────────────────────────────────────────────────────────
@@ -532,7 +566,7 @@
   function cabeza() {
     const c = M.active(), sin = ((O.board && O.board.vueltas) || []).map(deTablero).filter((m) => !m.mia && !m.drv && !m.est && !m.venc).length;
     const cola = M.enCola ? M.enCola() : 0;
-    const est = cola && !navigator.onLine ? `<i class="o-pg mal"></i>Sin señal: lo tuyo se guarda aquí` : c ? (RT.sharing ? '<i class="o-pg on"></i>Compartiendo tu ubicación' : '<i class="o-pg mal"></i>Prende la ubicación del celular') : esc(turnoCarro() ? `Carro ${turnoCarro()}`.replace(/^Carro Carro/i, 'Carro') : 'Listo para salir');
+    const est = cola && !navigator.onLine ? `<i class="o-pg mal"></i>Sin señal: lo tuyo se guarda aquí` : c ? (RT.sharing ? '<i class="o-pg on"></i>Compartiendo tu ubicación' : '<i class="o-pg mal"></i>Prende la ubicación del celular') : esc(turnoCarro() ? `Carro ${turnoCarro()}`.replace(/^Carro Carro/i, 'Carro') : apoyoCarro() ? [comoEs(apoyoCarro()), apoyoCarro().placa].filter(Boolean).join(' · ') : 'Listo para salir');
     return `<span class="o-dn"><b>En operación</b><small>${est}</small></span><button type="button" class="o-sos" data-rt="sos" data-v="${c ? esc(c.id) : ''}">SOS</button>`
       + (O.tab === 'ruta' ? `<div class="o-sg" role="group" aria-label="Qué vueltas ver"><button type="button" data-o="ver" data-k="mias" aria-pressed="${O.ver === 'mias'}">Mis vueltas</button><button type="button" data-o="ver" data-k="todas" aria-pressed="${O.ver === 'todas'}">Todas${sin ? `<em aria-label="${sin} sin conductor">${sin}</em>` : ''}</button></div>` : '');
   }
@@ -1033,7 +1067,7 @@
     document.body.classList.add('op-dentro');
     const u = document.getElementById('driver-ruta-ui'); if (u) u.classList.add('op-tema');
     const r = M.host(); if (r) r.classList.remove('op-fuera');
-    enlaza(); trae();
+    enlaza(); trae(); O.apoyo = null; traeApoyo(true);
     if (O.poll) clearInterval(O.poll);
     O.poll = setInterval(() => { if (!document.hidden) trae(); }, 30000);
     if (W.ChatTurno && ChatTurno.alCambiar && !O.oye) O.oye = ChatTurno.alCambiar(() => { if (RT.open && on()) paint(); });
@@ -1158,6 +1192,10 @@
     if (o === 'vuelo') { M.flightOpen(null, d.fl, { code: d.fl, day: d.dia, quienes: (d.q || '').split('|'), reqAt: d.req || null }); return; }
     if (o === 'fuera') { sale(d.k); return; }
     if (o === 'fin') { terminar(); return; }
+    if (o === 'carro') { pideCarro(); return; }
+    if (o === 'caform') { pideCarro(true); return; }
+    if (o === 'caflota') { ponCarro({ id: d.id }, el); return; }
+    if (o === 'caotro') { const v = (k) => ((document.getElementById('op-ca-' + k) || {}).value || '').trim(); ponCarro({ placa: v('p'), marca: v('m'), color: v('c') }, el); return; }
     if (o === 'insp') { if (W.DriverOp.completar) W.DriverOp.completar(); return; }
     if (o === 'entregado' && W.DriverOp.entregado) { W.DriverOp.entregado(d.dia, d.band, d.un === '1').then(() => paint()); }
   }
