@@ -19,6 +19,7 @@
   // ── Estado de la pantalla (siempre por el id real de la vuelta: V1, V2… cambian) ──
   const O = {
     tab: 'ruta', ver: 'mias', ab: null, sel: null, dat: null, con: null, he: false,
+    cerr: null,          // la persona «aquí» que cerré a mano
     mapa: null,          // id de la vuelta con el mapa abierto a mano
     board: null, boardAt: 0, boardErr: false, falta: false, boardP: null,
     mudo: 0, des: null, avT: null, fuera: null, sc: 0, cam: false,
@@ -99,7 +100,16 @@
   // ── Una vuelta, igual para las mías (motor) y las del equipo (tablero) ─────────────
   // g: { k, rid, stop, n, hm, ms, sec, fl, tarde, marca, pres, est, guest, leg }
   //   est: '' | 'si' (a bordo) | 'no' | 'jmc' | 'casa' | 'dem' (se demora, va en otro)
-  function horaLle(l, dia) { try { return M.horasLle([l], dia)[0] || null; } catch (e) { return null; } }
+  function horaLle(l, dia) {
+    let L = null; try { L = M.horasLle([l], dia)[0] || null; } catch (e) { return null; }
+    // La lista de siempre avisa desde 30 min; aquí, con la hora ya corregida, desde 15.
+    if (L && !L.tarde && L.marca !== 'aterrizó') {
+      let e = null; try { e = M.flCode(l.flight) && W.RendioVuelos ? W.RendioVuelos.para(M.flCode(l.flight), l.reqDay || dia, 'lle') : null; } catch (_) { /* sin dato */ }
+      if (e && e.delayMin >= 15 && M.bogHM(e.estimatedAt || '') === L.hm) L.tarde = `${e.delayMin} min tarde`;
+    }
+    return L;
+  }
+  const mayus = (s) => String(s || '').replace(/^./, (c) => c.toUpperCase());
   const corto = (s) => String(s || '').split(/[,·]/)[0].trim();
   function deMotor(v) {
     const b = delTablero(v.assignmentId), s = S(v), sal = v.type === 'salida';
@@ -110,7 +120,7 @@
       return {
         k: l.rid, rid: l.guest ? null : l.rid, stop: l.stopId || l.guestStopId || null, n: first(l.name) || 'Tripulante', full: l.name,
         hm: sal ? (l.pickup || l.eta || '') : (L ? L.hm : l.dl || ''), ms: sal ? Date.parse(l.etaAt || '') : (L ? L.ms : Date.parse(l.reqAt || '')),
-        sec: corto(bs && bs.place) || corto(l.addr) || corto(bs && bs.sector), fl: M.flCode(l.flight), tarde: (L && L.tarde) || '', marca: (L && L.marca) || '',
+        sec: corto(bs && bs.place) || corto(l.addr) || corto(bs && bs.sector), fl: M.flCode(l.flight) || M.flCode(bs && bs.flight), tarde: (L && L.tarde) || '', marca: (L && L.marca) || '',
         pres: l.dl || '', guest: l.guest, leg: l,
         est: dem ? 'dem' : r === 'delivered' ? (sal ? 'jmc' : 'casa') : r === 'onboard' || r === 'nocode' ? 'si' : r ? 'no' : '',
       };
@@ -131,7 +141,7 @@
       const L = sal ? null : horaLle(l, l.reqDay);
       return {
         k: x.rid || 'g:' + x.id, rid: x.rid, stop: x.id, n: first(x.name) || 'Tripulante', full: x.name,
-        hm: sal ? hm(x.at) : (L ? L.hm : hm(x.req_at || b.start_at)), ms: sal ? Date.parse(x.at || '') : (L ? L.ms : Date.parse(x.req_at || '')),
+        hm: sal ? hm(x.at) : (L ? L.hm : hm(x.req_at)), ms: sal ? Date.parse(x.at || '') : (L ? L.ms : Date.parse(x.req_at || '')),
         sec: corto(x.place) || corto(x.sector), fl: M.flCode(x.flight), tarde: (L && L.tarde) || '', marca: (L && L.marca) || '', pres: hm(x.req_at), guest: !!x.guest,
         leg: { k: sal ? 'pick' : 'drop', name: x.name, lat: x.lat, lng: x.lng, rid: x.rid },
         est: x.status === 'delivered' ? (sal ? 'jmc' : 'casa') : x.status === 'picked_up' ? 'si' : x.status === 'no_show' ? 'no' : '',
@@ -249,6 +259,11 @@
   // Quien viene tarde, en una línea.
   const tardes = (m) => m.g.filter((x) => x.tarde && !x.est);
 
+  // Lo que va entre paréntesis: el barrio, y en una llegada el vuelo (o el hotel de reserva).
+  const parDe = (m, x, lleva) => (m.sal || lleva ? x.sec : x.marca === 'hotel' ? 'hotel' : x.fl || x.sec);
+  // La nota de la persona sin el «Vuelo AV8520.» que la app le escribe adelante.
+  const notaDe = (l) => (l.guest ? '' : String(l.notes || '').replace(/^\s*vuelo\s*:?\s*[A-Za-z]{0,3}\s*-?\s*\d{2,5}\.?\s*/i, '').replace(/\s*·\s*Regreso del mismo día\s*$/i, '').trim());
+
   // ── Personas ─────────────────────────────────────────────────────────────────────
   // Solo llegadas mías, y solo quien falta por llevar.
   const mueve = (m) => (!m.mia || m.sal || !m.v || m.est === 'done' || !W.Api || !Api.opLlegadaOrdenar ? [] : m.g.filter((x) => !x.est || x.est === 'si'));
@@ -259,7 +274,7 @@
     const aqui = c && a && a.x && a.x.k === x.k, num = x.est === 'si' && lleva, est = num ? '' : x.est;
     const mo = mueve(m), as = mo.length > 1 && mo.some((z) => z.k === x.k), p = x.stop && paseMio(m.aid, x.stop);
     const solo = O.dat && O.dat.startsWith(m.aid + '|') && m.g.some((z) => O.dat === m.aid + '|' + z.k && !(num ? false : z.est));
-    const ab = m.mia && !est && m.est !== 'done' && (O.dat === k || (aqui && !solo));
+    const ab = m.mia && !est && m.est !== 'done' && (O.dat === k || (aqui && !solo && O.cerr !== k));
     const un = x.rid ? RT.unread[x.rid] || 0 : 0;
     const TX = { si: 'A bordo', no: m.sal ? 'No se presentó' : 'No llegó', jmc: 'En JMC', casa: 'En su casa', dem: 'Va en otro carro' };
     const jmc = c && !m.sal && st && st.k === 'apt' && s.phase === 'at';
@@ -267,22 +282,25 @@
       : p ? `<small class="am">Esperando${p.para ? ' a ' + esc(p.para) : ''}</small>`
         : `${x.tarde && !num ? `<small class="mal">${esc(x.tarde)}</small>` : !m.mia ? `<small>${m.sal ? (x.pres ? 'pres. ' + esc(x.pres) : '') : esc(x.sec)}</small>` : ''}`
           + (m.mia ? `${un ? `<i class="o-pt" role="img" aria-label="Mensaje sin leer"></i>` : ''}<button type="button" class="o-chv" data-o="pe" data-k="${esc(k)}" aria-expanded="${ab}" aria-label="${ab ? 'Cerrar' : 'Ver a'} ${esc(x.n)}">${ic(ab ? 'ChevronUp' : 'ChevronDown', 18)}</button>` : '');
-    const par = m.sal || lleva ? x.sec : x.marca === 'hotel' ? 'hotel' : x.fl || 'tierra';
+    const par = parDe(m, x, lleva);
     return `<div class="o-pe${aqui ? ' aq' : ''}${est ? ' ya' : ''}${mo.length > 1 ? ' mo' : ''}" data-pe="${esc(k)}"${m.mia ? ' data-o="pe" data-k="' + esc(k) + '"' : ''}${soltable(m, x) ? ' data-sw' : ''}>`
       + (as ? `<button type="button" class="o-as" data-as="${esc(k)}" aria-label="Mover a ${esc(x.n)}, va de ${i + 1}. Arrastra, o usa las flechas arriba y abajo">${ic('Grip', 20)}</button>` : mo.length > 1 ? '<span class="o-as"></span>' : '')
       + `<span class="o-n1"><time>${esc(x.hm)}</time> <b>${esc(x.n)}</b>${par ? ` <small>(${esc(par)})</small>` : ''}${x.marca === 'aterrizó' && !lleva && !est ? ' <small class="bi">aterrizó</small>' : ''}</span><span class="o-de">${der}</span>`
       + (ab ? detalle(m, x, lleva, num) : '') + '</div>';
   }
   function detalle(m, x, lleva, num) {
-    const l = x.leg, b = Number(l.bags) || 0, un = M.unitTxt(l), dir = [l.addr, un].filter(Boolean).join(' · ');
-    const l1 = [m.sal && x.pres ? `Presentación <b>${esc(x.pres)}</b>` : '', !m.sal && !lleva && x.sec ? esc(x.sec) : '', b ? `${b} ${b > 1 ? 'maletas' : 'maleta'}` : '', M.quiet(l) ? 'Prefiere silencio' : ''].filter(Boolean).join(' · ');
+    const l = x.leg, b = Number(l.bags) || 0, un = M.unitTxt(l), sec = x.sec, visto = parDe(m, x, lleva) === sec;
+    // El barrio se dice una sola vez: entre paréntesis o en la primera línea.
+    const calle = !sec ? l.addr || '' : l.addr === sec ? '' : String(l.addr || '').startsWith(sec + ', ') ? mayus(l.addr.slice(sec.length + 2)) : l.addr || '';
+    const dir = [calle, un].filter(Boolean).join(' · ');
+    const l1 = [m.sal && x.pres ? `Presentación <b>${esc(x.pres)}</b>` : '', !visto && sec ? esc(sec) : '', b ? `${b} ${b > 1 ? 'maletas' : 'maleta'}` : '', M.quiet(l) ? 'Prefiere silencio' : ''].filter(Boolean).join(' · ');
     const res = M.reservaTxt(l), meet = !m.sal && !lleva ? l.meetingPoint : '';
     const f = x.fl && !num ? M.flightOf(m.v, l) : null;
     const tel = l.phone ? `<a href="tel:${esc(String(l.phone).replace(/\s/g, ''))}">Llamar</a>` : '';
     const chat = x.rid ? `<button type="button" data-o="chat" data-rid="${esc(x.rid)}">Chat${RT.unread[x.rid] ? '<i class="o-pt" style="margin-left:6px"></i>' : ''}</button>` : '';
     const av = f && M.flSeguible(m.v, f) ? `<button type="button" data-rt="flight" data-v="${esc(m.v.id)}" data-code="${esc(f.code)}">Avión</button>` : '';
     return `<span class="o-dt">${l1 ? `<span>${l1}</span>` : ''}${dir ? `<span>${esc(dir)}</span>` : ''}${res ? `<span class="am">${esc(res)}</span>` : ''}${meet ? `<span>Lo encuentras en: <b>${esc(meet)}</b></span>` : ''}`
-      + `${l.notes ? `<span class="am">${esc(l.notes)}</span>` : ''}${x.guest ? `<span>${esc(x.n)} no tiene la app${l.phone ? ': si no sale, llama' : ''}</span>` : ''}`
+      + `${notaDe(l) ? `<span class="am">${esc(notaDe(l))}</span>` : ''}${x.guest ? `<span>${esc(x.n)} no tiene la app${l.phone ? ': si no sale, llama' : ''}</span>` : ''}`
       + (chat || tel || av ? `<span class="o-ba">${chat}${tel}${av}</span>` : '') + '</span>';
   }
 
@@ -346,10 +364,11 @@
     const quien = p ? `<span class="o-dr no">Esperando${p.para || p.dueno ? ' a ' + esc(p.tipo === 'pide' ? p.dueno : p.para || '') : ''}</span>`
       : m.mia ? (O.ver === 'mias' ? (m.nueva ? '<span class="o-dr no">Nueva</span>' : '') : `<span class="o-dr sg">${m.est === 'cur' ? 'En curso' : 'Tuya'}</span>`)
         : m.drv ? `<span class="o-dr">${esc(m.drv)}</span>` : '<span class="o-dr no">Sin conductor</span>';
-    const ord = m.sal ? m.g : [...m.g].sort((a, b) => (a.ms || 0) - (b.ms || 0));
+    // Quien no tiene hora de vuelo (una visita, por ejemplo) va de último.
+    const ord = m.sal ? m.g : [...m.g].sort((a, b) => (a.ms || Infinity) - (b.ms || Infinity) || 0), h0 = ord.some((x) => x.hm) ? '' : laDe(m);
     return `<button type="button" class="o-w${m.nueva ? ' o-nue' : ''}" data-o="ab" data-aid="${esc(m.aid)}" aria-expanded="false"><span class="o-wi${m.sal ? '' : ' l'}">${ico(m)}</span><span class="o-wl">`
       + (m.madr ? `<span><small>${esc(m.madr)}</small></span>` : '')
-      + ord.map((x) => `<span><time>${esc(x.hm)}</time> <b>${esc(x.n)}</b> <small>(${esc(m.sal ? x.sec : x.marca === 'hotel' ? 'hotel' : x.fl || 'tierra')})</small>${m.mia && x.rid && RT.unread[x.rid] ? ' <i class="o-pt"></i>' : ''}</span>`).join('')
+      + ord.map((x, i) => `<span><time>${esc(x.hm || (i ? '' : h0))}</time> <b>${esc(x.n)}</b> ${parDe(m, x) ? `<small>(${esc(parDe(m, x))})</small>` : ''}${m.mia && x.rid && RT.unread[x.rid] ? ' <i class="o-pt"></i>' : ''}</span>`).join('')
       + t.map((x) => `<span><em>${esc(x.tarde === 'cancelado' ? `El vuelo de ${x.n} está cancelado` : `${x.n} llega ${x.tarde}`)}</em></span>`).join('')
       + `</span><span class="o-wr">${quien}${m.est === 'cur' && !m.mia ? '<small class="bi">en curso</small>' : ''}</span></button>`;
   }
@@ -612,7 +631,7 @@
   // ── El botón grande ──────────────────────────────────────────────────────────────
   function hacer(k) {
     const a = accion(); if (a.k !== k || RT.busy) { paint(); return; }
-    const m = a.m; O.dat = null;
+    const m = a.m; O.dat = O.cerr = null;
     if (k === 'fin') { terminar(); return; }
     entra(); O.tab = 'ruta'; O.ver = 'mias'; O.mapa = null; O.ab = null;
     if (k === 'ini') {
@@ -623,7 +642,8 @@
     } else if (k === 'llegue') {
       M.arrive(m.v.id, false);
       const v = motor(m.aid);
-      if (v && S(v).phase === 'at') avisa(a.x ? (a.x.guest ? `${a.x.n} no tiene la app: si no sale, llama` : `Le avisamos a ${a.x.n} que llegaste`) : 'Les avisamos que ya estás en JMC');
+      if (v && S(v).phase === 'at' && !navigator.onLine) avisa('Guardado. Se avisa cuando vuelva la señal');
+      else if (v && S(v).phase === 'at') avisa(a.x ? (a.x.guest ? `${a.x.n} no tiene la app: si no sale, llama` : `Le avisamos a ${a.x.n} que llegaste`) : 'Les avisamos que ya estás en JMC');
     } else if (k === 'sube') sube(a, true);
     else if (k === 'sale') {
       if (RT.suelta && RT.suelta.aid === m.aid) { M.leaveApt(m.v.id); return; }
@@ -643,14 +663,17 @@
     if (st && st.k === 'drop') conDeshacer(m, () => (S(m.v).done ? finTxt(m) : `${a.x.n} ya está en su casa`), () => M.drop(m.v.id));
     else conDeshacer(m, () => finTxt(m), () => M.finish(m.v.id));
   }
+  // En JMC cada persona se marca aparte. Primero se quita el «Deshacer» anterior: es de otra persona.
+  async function enJmc(a, val, texto) {
+    const m = a.m, k = a.x.k; quitaAviso(); O.mudo++;
+    try { await M.setRes(m.v.id, k, val); } finally { O.mudo--; }
+    if (S(m.v).res[k]) avisa(navigator.onLine ? texto : texto.replace('Le avisamos', 'Se avisa cuando vuelva la señal'), { undo: () => vuelve(m.aid, k) });
+    paint();
+  }
   // A bordo: con código lo confirma la base; sin código (o sin cuenta) se puede deshacer.
   function sube(a, limpio) {
-    const m = a.m, x = a.x, s = S(m.v); O.dat = null;
-    if (a.jmc) {
-      O.mudo++;
-      M.setRes(m.v.id, x.k, 'nocode').then(() => { if (s.res[x.k]) avisa(`${x.n} a bordo`, { undo: () => vuelve(m.aid, x.k) }); }).finally(() => { O.mudo--; paint(); });
-      return;
-    }
+    const m = a.m, x = a.x; O.dat = null;
+    if (a.jmc) { enJmc(a, 'nocode', `${x.n} a bordo`); return; }
     conDeshacer(m, `${x.n} a bordo${limpio ? '' : ' sin código'}`, () => { M.write({ f: 'board', rid: x.k, code: null, sin: true }); x.leg.stopStatus = 'picked_up'; delete RT.code[x.k]; M.advance(m.v, { [x.k]: 'nocode' }); });
   }
   async function vuelve(aid, k) {
@@ -665,7 +688,7 @@
     if (t.length < a.len) return;
     const bien = String(a.x.leg.meetCode || '').trim() === t, m = a.m, x = a.x;
     let ok = false;
-    if (bien) { inp.disabled = true; O.mudo++; try { ok = await M.board(m.v, x.leg, t, false, true); } finally { O.mudo--; } }
+    if (bien) { quitaAviso(); inp.disabled = true; O.mudo++; try { ok = await M.board(m.v, x.leg, t, false, true); } finally { O.mudo--; } }
     if (ok) { O.dat = null; avisa(`${x.n} a bordo`, a.jmc ? { undo: () => vuelve(m.aid, x.k) } : {}); paint(true); return; }
     if (bien) { inp.disabled = false; avisa(RT.lastBoardErr || 'No se pudo marcar: revisa la señal', { icon: 'AlertTriangle' }); inp.value = ''; return; }
     inp.value = ''; inp.placeholder = 'No es'; inp.classList.add('er');
@@ -674,11 +697,7 @@
   }
   function noEsta() {
     const a = accion(); if (!a.x) return;
-    if (a.jmc) {
-      O.mudo++;
-      M.setRes(a.m.v.id, a.x.k, 'notarrived').then(() => { if (S(a.m.v).res[a.x.k]) avisa(`${a.x.n} no llegó. Le avisamos`, { undo: () => vuelve(a.m.aid, a.x.k) }); }).finally(() => { O.mudo--; paint(); });
-      return;
-    }
+    if (a.jmc) { enJmc(a, 'notarrived', `${a.x.n} no llegó. Le avisamos`); return; }
     const t = M.waitLeft(a.m.v);
     if (t > 0) { avisa(`Espera ${seg(t)} más: es el tiempo acordado`); return; }
     M.noShow(a.m.v.id);
@@ -1088,7 +1107,7 @@
     }
     if (o === 'ab2') { quitaAviso(); O.tab = 'ruta'; O.ab = aid; entra(); paint(); return; }
     if (o === 'elige') { O.sel = aid; O.ab = null; paint(true); return; }
-    if (o === 'pe') { if (e.target.closest('.o-dt') && !e.target.closest('.o-chv')) return; const c = accion(), abierto1 = !!el.closest('.o-pe').querySelector('.o-dt'); O.dat = abierto1 ? (c.x && O.dat !== d.k && c.m.aid + '|' + c.x.k === d.k ? d.k + '#' : null) : d.k; paint(); return; }
+    if (o === 'pe') { if (e.target.closest('.o-dt') && !e.target.closest('.o-chv')) return; const c = accion(), abierto1 = !!el.closest('.o-pe').querySelector('.o-dt'); O.dat = abierto1 ? null : d.k; O.cerr = abierto1 && c.x && c.m.aid + '|' + c.x.k === d.k ? d.k : null; paint(); return; }
     if (o === 'he') { O.he = !O.he; paint(); return; }
     if (o === 'mapa') { O.mapa = O.mapa === aid ? null : aid; paint(); const z = q(`.o-mh[data-mapa="${aid}"]`); if (z && z.scrollIntoView) z.scrollIntoView({ block: 'nearest' }); return; }
     if (o === 'waze') { waze(); return; }
@@ -1170,7 +1189,7 @@
   }
 
   W.DriverOp = Object.assign(W.DriverOp || {}, {
-    on, nueva: encendida, volver: () => { entra(); O.tab = 'ruta'; paint(); }, verVuelta, marco, alAbrir, abierta, alCerrar, paint, ver, irChat, verPase, listaALaVista, fundir, yaNoEsMia, loHiceYo, meLaQuitaron, tick, vivo, avisa, tapaMensaje,
+    on, nueva: encendida, volver: () => { entra(); O.tab = 'ruta'; paint(); }, verVuelta, marco, alAbrir, alAbrirHoja: quitaAviso, abierta, alCerrar, paint, ver, irChat, verPase, listaALaVista, fundir, yaNoEsMia, loHiceYo, meLaQuitaron, tick, vivo, avisa, tapaMensaje,
     iconos, ic, _O: O, _t: { deMotor, deTablero, accion, laDe, mueve, reordena, gente, trae },
   });
 })();

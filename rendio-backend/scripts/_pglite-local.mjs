@@ -17,6 +17,7 @@
 // PGlite no está declarado en package.json (igual que jsdom): se busca en
 // node_modules y, si no está, en la ruta de PGLITE_PATH.
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -154,12 +155,23 @@ END $$;
 
 // Arma la base con las migraciones 0001 … `hasta` (número). Devuelve { db, informe }.
 //   informe.fallas = [{ archivo, n, sql, error }] de lo que aquí no pudo correr.
-export async function abrirBase({ hasta = 9999, callado = false } = {}) {
+// guardada: carpeta donde dejar la base ya armada. La próxima vez, si las migraciones no
+// cambiaron, se abre de ahí en un segundo en vez de volver a correrlas todas.
+export async function abrirBase({ hasta = 9999, callado = false, guardada = null } = {}) {
   const PGlite = await cargarPGlite();
-  const db = new PGlite();
-  await db.exec(DOBLES);
   const archivos = fs.readdirSync(MIGRACIONES).filter((f) => /^\d{4}_.*\.sql$/.test(f)).sort()
     .filter((f) => Number(f.slice(0, 4)) <= hasta);
+  let copia = null;
+  if (guardada) {
+    const h = createHash('sha1'); h.update(DOBLES); archivos.forEach((f) => { h.update(f); h.update(fs.readFileSync(path.join(MIGRACIONES, f))); });
+    fs.mkdirSync(guardada, { recursive: true }); copia = path.join(guardada, `base-${h.digest('hex').slice(0, 16)}.tar`);
+    if (fs.existsSync(copia)) {
+      const db = new PGlite({ loadDataDir: new Blob([fs.readFileSync(copia)]) }); await db.waitReady;
+      return { db, informe: { archivos: archivos.length, sentencias: 0, fallas: [], ms: 0, guardada: true } };
+    }
+  }
+  const db = new PGlite();
+  await db.exec(DOBLES);
   const informe = { archivos: archivos.length, sentencias: 0, fallas: [], ms: 0 };
   const t0 = Date.now();
   for (const f of archivos) {
@@ -174,6 +186,7 @@ export async function abrirBase({ hasta = 9999, callado = false } = {}) {
     }
   }
   informe.ms = Date.now() - t0;
+  if (copia) { const b = await db.dumpDataDir('none'); fs.writeFileSync(copia + '.t' + process.pid, Buffer.from(await b.arrayBuffer())); fs.renameSync(copia + '.t' + process.pid, copia); }
   if (!callado) console.log(`base local (PGlite): ${informe.archivos} migraciones, ${informe.sentencias} sentencias, ${informe.fallas.length} que aquí no corren, ${(informe.ms / 1000).toFixed(1)} s`);
   return { db, informe };
 }

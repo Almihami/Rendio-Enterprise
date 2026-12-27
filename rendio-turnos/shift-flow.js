@@ -221,7 +221,8 @@
         new Promise((res) => setTimeout(() => res(null), KM_ESPERA_MS)),
       ]);
     } catch (e) { return null; }
-    const ref = ultimo && Number(ultimo.km);
+    if (!ultimo || ultimo.km == null) return null; // sin lectura anterior no hay con qué comparar (Number(null) es 0)
+    const ref = Number(ultimo.km);
     if (!(ref >= 0)) return null;
     const diff = km - ref;
     if (Math.abs(diff) <= KM_TOLERANCIA) return null;

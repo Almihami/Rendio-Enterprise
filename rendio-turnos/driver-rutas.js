@@ -2144,6 +2144,7 @@
   function openSheet(kind, html, o) {
     closeSheet(true);
     const box = document.getElementById('rt-sheet-host'); if (!box || !window.AuxRxUI) return null;
+    if (OP()) OP().alAbrirHoja();
     const h = AuxRxUI.sheetOpen(box, html, { tall: o && o.tall, onClose: () => sheetGone(kind) });
     RT.sheet = { kind, close: h && h.close, el: h && h.el };
     return h;

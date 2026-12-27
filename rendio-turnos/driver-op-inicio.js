@@ -108,6 +108,7 @@
     })().finally(() => { I.trayendo = null; pinta(); });
     return I.trayendo;
   }
+  const saludo = () => { const h = new Date().getHours(); return h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches'; };   // también a las 4 a. m., que es cuando arrancan
   const conCarro = (c) => (/^carro/i.test(c) ? c : `Carro ${c}`);
   function tarjetaTurno() {
     const x = I.turno, t = x && x.t; let arriba = '', gran = '', abajo = '';
@@ -169,8 +170,8 @@
     const t = turno(), hoy = new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Bogota' });
     const listo = ['libre', 'borrador', 'error', 'activo'].includes(t.est);
     const btn = t.est === 'sinperfil' || t.est === 'suspendido' ? '' : `<div class="o-pie1"><div><button type="button" class="o-gb" data-oi="ini"${listo ? '' : ' disabled'}>${!listo ? 'Un momento…' : t.est === 'borrador' ? 'Continuar la inspección' : t.activo ? 'Entrar a la operación' : 'Iniciar turno'}</button></div></div>`;
-    const h = `<div class="o-cab1"><b>${esc(getGreetingPrefix())}, ${esc(firstNameOf(state.profile))}</b><small>${esc(hoy[0].toUpperCase() + hoy.slice(1))}</small></div>`
-      + tarjetaTurno() + filaRecibe() + filas().filter((r) => r.role === 'entrega').map(() => filaEntrega()).slice(0, 1).join('') + filaSemana() + '<div class="o-hue"></div>' + btn;
+    const h = `<div class="o-cab1"><b>${saludo()}, ${esc(firstNameOf(state.profile))}</b><small>${esc(hoy[0].toUpperCase() + hoy.slice(1))}</small></div>`
+      + tarjetaTurno() + filaRecibe() + filaEntrega() + filaSemana() + '<div class="o-hue"></div>' + btn;
     if (b._h !== h) { b.innerHTML = h; b._h = h; }
     if (!I.turno || Date.now() - I.turnoAt > 10 * 60000) { if (!I.trayendo && !(I.turno && I.turno.err && Date.now() - (I.err || 0) < 20000)) { I.err = Date.now(); traeTurno(); } }
   }
