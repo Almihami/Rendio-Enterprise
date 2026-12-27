@@ -1059,6 +1059,9 @@
     // consultas en fila (~1 s) en cada apertura de Asignación y al entrar a la app.
     const sola = (cols) => { let p; try { p = Promise.resolve(sel(cols)); } catch (e) { p = Promise.reject(e); } return p.then((r) => r || {}, () => ({})); };
     const pRef = sola('aux_referrals_enabled'), p58 = sola('despacho_activo, route_solver_v2, route_apoyo_car, route_buffer_flex_min, route_band_factors');
+    // 0205: los interruptores de las pantallas nuevas. Solos y a la vez que los otros: sin la
+    // migración quedan ausentes y la app sigue con las pantallas de siempre.
+    const p205 = sola('asignacion_lista, operacion_nueva');
     let { data, error } = await sel(CONFIRMADO + PRIV_COLS + CUSHION_COLS + JULIAN_COLS + ', double_rest_hours' + AUX_RX_COLS + RET_COLS + DEADLINE_COLS);
     if (error) ({ data, error } = await sel(CONFIRMADO + PRIV_COLS + CUSHION_COLS + JULIAN_COLS + ', double_rest_hours' + AUX_RX_COLS + RET_COLS));
     // Si ese escalón sí pasó, lo único que faltaba era el plazo: no hay 0105.
@@ -1109,6 +1112,10 @@
     if (data) {
       const { data: d58 } = await p58;
       if (d58) Object.assign(data, d58);
+    }
+    if (data) {
+      const { data: d205 } = await p205;
+      if (d205) Object.assign(data, d205);
     }
     // Lo mismo con el plazo de la inspección (0105): que una columna ajena que
     // falte no devuelva a los minutos a un jefe que eligió «al cerrar el turno».

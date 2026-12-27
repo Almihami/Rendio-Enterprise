@@ -646,12 +646,44 @@ END;
 $$;
 
 -- -----------------------------------------------------------------------------
+-- 7b. «Carlos sí alcanza» → «Avisarle a Carlos»
+-- -----------------------------------------------------------------------------
+-- La vuelta no tiene conductor y a mí me choca: le digo al compañero que sí alcanza. Solo
+-- es un aviso (uno por vuelta y persona cada 10 min); la toma él, con las reglas de siempre.
+CREATE OR REPLACE FUNCTION public.driver_avisar_libre(p_route uuid, p_dp uuid)
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE v_dp uuid := public.my_driver_profile_id(); v_org uuid := public.current_user_org(); ra public.route_assignments; t record; v_yo text; v_el text; v_pid uuid; v_ok boolean;
+BEGIN
+  IF v_dp IS NULL OR v_org IS NULL THEN RAISE EXCEPTION 'Solo un conductor' USING ERRCODE = '42501'; END IF;
+  SELECT * INTO ra FROM public.route_assignments WHERE id = p_route AND organization_id = v_org;
+  IF ra.id IS NULL OR ra.status <> 'planned' OR ra.driver_profile_id IS NOT NULL OR ra.delegated_at IS NOT NULL THEN
+    RAISE EXCEPTION 'Esa vuelta ya tiene quien la haga' USING ERRCODE = 'P0001';
+  END IF;
+  SELECT d.profile_id, initcap(split_part(btrim(p.full_name), ' ', 1)) INTO v_pid, v_el
+    FROM public.driver_profiles d JOIN public.profiles p ON p.id = d.profile_id
+   WHERE d.id = p_dp AND d.id <> v_dp AND p.organization_id = v_org AND p.deleted_at IS NULL
+     AND EXISTS (SELECT 1 FROM public.conductores_del_turno(v_org, now()) c WHERE c.profile_id = d.profile_id);
+  IF v_pid IS NULL THEN RAISE EXCEPTION 'Ese compañero ya no está en turno' USING ERRCODE = 'P0001'; END IF;
+  SELECT initcap(split_part(btrim(full_name), ' ', 1)) INTO v_yo FROM public.profiles WHERE id = auth.uid();
+  SELECT * INTO t FROM public.pase_texto(ra.id);
+  v_ok := public.trip_notify(v_pid, 'Falta conductor para una vuelta 🚐',
+    v_yo || ' dice que tú alcanzas la ' || t.tipo || ' de las ' || t.hora || ' · ' || t.quien || '. Ábrela y tómala si puedes.',
+    '/#/ruta?ver=' || ra.id::text, 'alcanzas:' || ra.id::text || ':' || p_dp::text || ':' || floor(extract(epoch FROM now()) / 600)::text);
+  PERFORM public.trip_kick();
+  RETURN jsonb_build_object('para', v_el, 'avisado', coalesce(v_ok, false));
+END;
+$$;
+
+-- -----------------------------------------------------------------------------
 -- 8. Permisos
 -- -----------------------------------------------------------------------------
 REVOKE ALL ON FUNCTION public.pase_vigente(public.vuelta_pases), public.pase_texto(uuid, uuid), public.pase_alcanza(uuid, uuid, uuid), public.pase_dar_vuelta(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.driver_pase_opciones(uuid, uuid), public.driver_pase_crear(uuid, uuid, uuid, uuid), public.driver_pase_cancelar(uuid),
-  public.driver_pase_responder(uuid, boolean), public.driver_llegada_pasar(uuid, uuid, uuid), public.driver_llegada_ordenar(uuid, uuid[]), public.driver_vuelta_deshacer_inicio(uuid) FROM PUBLIC, anon;
+  public.driver_pase_responder(uuid, boolean), public.driver_llegada_pasar(uuid, uuid, uuid), public.driver_llegada_ordenar(uuid, uuid[]), public.driver_vuelta_deshacer_inicio(uuid), public.driver_avisar_libre(uuid, uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.driver_pase_opciones(uuid, uuid), public.driver_pase_crear(uuid, uuid, uuid, uuid), public.driver_pase_cancelar(uuid),
-  public.driver_pase_responder(uuid, boolean), public.driver_llegada_pasar(uuid, uuid, uuid), public.driver_llegada_ordenar(uuid, uuid[]), public.driver_vuelta_deshacer_inicio(uuid) TO authenticated;
+  public.driver_pase_responder(uuid, boolean), public.driver_llegada_pasar(uuid, uuid, uuid), public.driver_llegada_ordenar(uuid, uuid[]), public.driver_vuelta_deshacer_inicio(uuid), public.driver_avisar_libre(uuid, uuid) TO authenticated;
 
 COMMIT;

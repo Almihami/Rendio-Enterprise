@@ -115,6 +115,8 @@
     try {
       if (window.Api && Api.listMyVueltasForDriver) vueltas = await Api.listMyVueltasForDriver(state.profile.id);
     } catch (e) { if (callado) return; /* sin ruta: la sección simplemente no aparece */ }
+    // 0205: con la operación nueva, fuera de turno no se listan vueltas.
+    if (window.DriverOp && DriverOp.vueltasInicio && DriverOp.vueltasInicio(vueltas)) return;
     if (!vueltas || !vueltas.length) { if (callado) box.innerHTML = ''; return; }
     // Si quedó una vuelta en curso (la app se cerró o se recargó), la ubicación vuelve
     // a compartirse sin tener que entrar a la ruta (ruta v2, cambio 1 de la entrega).

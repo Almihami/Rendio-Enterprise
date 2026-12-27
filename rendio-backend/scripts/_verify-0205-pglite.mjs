@@ -187,6 +187,19 @@ await caso('8 · «La inicié por error»', async () => {
   t('con gente marcada ya no se deshace', /gente marcada/.test(await falla(() => rpc(A, 'driver_vuelta_deshacer_inicio', L.ra))));
 });
 
+await caso('9 · «Avisarle a Carlos»', async () => {
+  const w = await mundo(), A = await w.conductor('Andrés Uno', 'AAA111'), B = await w.conductor('Bruno Dos', 'BBB222');
+  const p1 = await w.persona('Alicia', 'olivar', 'home_to_airport', 120), L = await w.ruta('home_to_airport', 60, {}, [{ p: p1, eta: 60 }]);
+  const r = await rpc(A, 'driver_avisar_libre', L.ra, B.dp);
+  t('le llega a Bruno, dice quién y cuál', r.para === 'Bruno' && r.avisado === true && (await w.av(B, 'Falta conductor%Andrés dice que tú alcanzas%Alicia%')) === 1, r);
+  await rpc(A, 'driver_avisar_libre', L.ra, B.dp);
+  t('tocarlo dos veces no manda dos', (await w.av(B, 'Falta conductor%')) === 1);
+  t('la vuelta sigue sin conductor hasta que él la tome', (await w.de(L.ra)).d === null);
+  t('a uno mismo no', /turno/.test(await falla(() => rpc(A, 'driver_avisar_libre', L.ra, A.dp))));
+  await q(`UPDATE public.route_assignments SET driver_profile_id=$2 WHERE id=$1`, [L.ra, B.dp]);
+  t('si ya tiene conductor, lo dice', /ya tiene quien/.test(await falla(() => rpc(A, 'driver_avisar_libre', L.ra, B.dp))));
+});
+
 await aplicar(db, DOWN);
 t('el reverso quita todo', (await one(`SELECT to_regclass('public.vuelta_pases') x`)).x === null && (await one(`SELECT count(*)::int n FROM pg_proc WHERE proname LIKE 'driver_pase_%' OR proname LIKE 'pase_%'`)).n === 0);
 t('y se puede volver a aplicar', (await aplicar(db, MIG)) === n1);
