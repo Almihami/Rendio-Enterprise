@@ -71,6 +71,7 @@
         if (st.dia !== dia) { st.filas = null; }
         st.dia = dia; st.leido = Date.now(); st.error = '';
         st.sinBase = r === null; st.filas = (r || []).slice().sort((x, y) => Date.parse(y.at) - Date.parse(x.at));
+        marcar();
       } catch (e) { st.error = (e && e.message) || 'error'; st.leido = Date.now(); }
       finally { st.leyendo = null; }
       pintarBoton();
@@ -78,6 +79,16 @@
     })();
     return st.leyendo;
   }
+  // 0207 · Quién cambió su hora con la ruta ya publicada: { reserva: { antes, ahora, at } }.
+  // La lista de Asignación pinta a esa persona de amarillo; si algo cambió, se repinta.
+  function marcar() {
+    const m = {}; (st.filas || []).forEach((f) => { if (f.marca && f.rid) m[f.rid] = f.marca; });
+    const k = JSON.stringify(m), antes = st.marcasK; st.marcas = m; st.marcasK = k;
+    const L = W.RendioAsignacionLista;
+    if (k === (antes || '{}') || !L || !L.activa()) return;
+    try { L.lista(); L.detalle(); } catch (_) { /* sale en el siguiente repintado */ }
+  }
+  const marcaDe = (rid) => (rid && st.marcas && st.marcas[rid]) || null;
   function pintarBoton() {
     const b = btn(); if (!b) return;
     b.hidden = st.sinBase;
@@ -220,5 +231,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', atar); else atar();
 
   // cuando y _queCambio también los usa Reservas › Cambios (admin-reservas.js, 28-oct).
-  W.RendioCambios = { pintar, abrir, leer, cuando, _st: st, _queCambio: queCambio };
+  W.RendioCambios = { pintar, abrir, leer, cuando, marcaDe, hm, _st: st, _queCambio: queCambio };
 })();

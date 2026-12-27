@@ -5,12 +5,12 @@
 
 .opx,.op-ini,.op-hoja,.op-av,.op-ent,.op-lista{
   --o-bg:#F8F8F6;--o-card:#fff;--o-tx:#18181B;--o-tx2:#6B6B73;--o-tx3:#A1A1AA;--o-ln:#EFEFEC;--o-soft:#F1F1EE;--o-soft2:#EDEDE9;
-  --o-acc:#F26522;--o-accd:#C2470C;--o-accs:#FEEEE3;--o-acct:#7A2A05;--o-am:#A63D0B;--o-ok:#047857;--o-oks:#E7F8F1;--o-bad:#B42318;--o-bads:#FDECEA;
+  --o-acc:#F26522;--o-accd:#C2470C;--o-accs:#FEEEE3;--o-acct:#7A2A05;--o-am:#A63D0B;--o-ok:#047857;--o-oks:#E7F8F1;--o-bad:#B42318;--o-bads:#FDECEA;--o-cam:#7A5200;--o-cams:#FFF6D9;
   --o-ink:#1B1712;--o-inkt:#F6F1E7;--o-inks:#C9C1B3;--o-inv:#18181B;--o-invt:#fff;
   font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,sans-serif;letter-spacing:-.005em;color:var(--o-tx)}
 .night .opx,.night .op-hoja,.op-ini[data-noche="1"],.op-lista[data-noche="1"]{
   --o-bg:#0B0A09;--o-card:#1C1916;--o-tx:#F6F1E7;--o-tx2:#B8B0A3;--o-tx3:#8B8376;--o-ln:rgba(246,241,231,.1);--o-soft:#2A2622;--o-soft2:#26221D;
-  --o-accd:#FF9A66;--o-accs:#3A2417;--o-acct:#FFCDB0;--o-am:#FFB48C;--o-ok:#6EE7B7;--o-oks:#12332A;--o-bad:#FDA4A4;--o-bads:#3B1D1A;--o-ink:#26201A;--o-inv:#F6F1E7;--o-invt:#18181B}
+  --o-accd:#FF9A66;--o-accs:#3A2417;--o-acct:#FFCDB0;--o-am:#FFB48C;--o-ok:#6EE7B7;--o-oks:#12332A;--o-bad:#FDA4A4;--o-bads:#3B1D1A;--o-cam:#F5D680;--o-cams:rgba(245,200,66,.13);--o-ink:#26201A;--o-inv:#F6F1E7;--o-invt:#18181B}
 .opx *,.op-ini *,.op-hoja *,.op-lista *{box-sizing:border-box}
 .opx button,.op-ini button,.op-hoja button,.op-lista button{font-family:inherit;letter-spacing:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .opx button:focus-visible,.op-ini button:focus-visible,.op-hoja button:focus-visible,.op-lista button:focus-visible,.opx a:focus-visible{outline:2px solid var(--o-acc);outline-offset:2px}
@@ -54,6 +54,12 @@
 .opx .o-pt{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--o-acc);flex:none}
 .opx .o-pe.ya .o-n1,.opx .o-pe.ya .o-n1 *{color:var(--o-tx3);font-weight:500}
 .opx .o-pe.aq .o-n1 time,.opx .o-pe.aq .o-n1 b{color:var(--o-accd)}
+/* 0207: cambió su hora con la ruta ya publicada: amarillo suave y una línea pequeña. */
+.opx .o-pe.cam{margin:0 -8px;padding:0 8px;border-radius:12px;background:var(--o-cams)}
+.opx .o-pe .o-cam{grid-column:1/-1;margin:-9px 0 11px;font-size:13px;line-height:1.35;color:var(--o-cam);font-variant-numeric:tabular-nums}
+.opx .o-pe.mo .o-cam{margin-left:34px}
+.opx .o-wl>span.cam{margin:1px -8px;padding:3px 8px 5px;border-radius:10px;background:var(--o-cams);white-space:normal}
+.opx .o-wl .cam .o-cam{display:block;font-size:13px;line-height:1.35;color:var(--o-cam);white-space:normal}
 .opx .mal,.op-hoja .mal{color:var(--o-bad)!important;font-weight:600}.opx .bi,.op-hoja .bi{color:var(--o-ok)!important;font-weight:600}.opx .am,.op-hoja .am{color:var(--o-am)!important;font-weight:600}
 .opx .o-dt{grid-column:1/-1;display:grid;gap:3px;margin:-6px 0 12px;font-size:14.5px;line-height:1.4;color:var(--o-tx2);overflow-wrap:anywhere}
 .opx .o-pe.mo .o-dt{margin-left:34px}
@@ -80,7 +86,7 @@
 .opx .o-esp.ya .o-arp{display:none}.opx .o-esp.ya .o-aro circle{stroke:#10B981}
 
 /* La que sigue: el degradado de siempre (naranja = salida, verde = llegada). */
-.opx .o-v.sig,.opx .o-w.sig{--to:#F26522;--o-tx:#F6F1E7;--o-tx2:#C9C1B3;--o-tx3:#C9C1B3;--o-ln:rgba(246,241,231,.12);--o-soft:rgba(246,241,231,.14);--o-accd:#FFB48C;--o-am:#FFB48C;--o-ok:#6EE7B7;--o-bad:#FDA4A4;
+.opx .o-v.sig,.opx .o-w.sig{--to:#F26522;--o-tx:#F6F1E7;--o-tx2:#C9C1B3;--o-tx3:#C9C1B3;--o-ln:rgba(246,241,231,.12);--o-soft:rgba(246,241,231,.14);--o-accd:#FFB48C;--o-am:#FFB48C;--o-ok:#6EE7B7;--o-bad:#FDA4A4;--o-cam:#F5D680;--o-cams:rgba(245,200,66,.13);
   background:#1B1712;background:radial-gradient(circle at 105% -5%,color-mix(in srgb,var(--to) 46%,transparent),transparent 62%),#1B1712;color:#F6F1E7;border-radius:24px;padding:18px 16px 10px;box-shadow:0 18px 34px -18px rgba(27,23,18,.65)}
 .opx .o-v.sig.lle,.opx .o-w.sig.lle{--to:#10B981}
 .opx .sig .o-tl{background:var(--to);color:#fff}.opx .o-v.sig .o-hr{font-size:21px}

@@ -101,6 +101,12 @@
 #routes-v2 .al-pe.al-fijo { cursor: pointer; grid-template-columns: 2px 43px minmax(0, 1fr) auto; }
 #routes-v2 .al-pe:not(.al-fijo):hover { border-color: var(--al-gris2); background: #FFF; }
 #routes-v2 .al-pe.al-ro { border-color: var(--al-roj-l); background: var(--al-roj-s); }
+/* 0207: cambió su hora con la ruta ya publicada. Si además está mal, manda el rojo. */
+#routes-v2 .al-pe.al-cam { border-color: #EBD48F; background: #FFFAE8; }
+#routes-v2 .al-pe.al-cam:not(.al-fijo):hover { border-color: #D9BC63; background: #FFFCF1; }
+#routes-v2 .al-pe.al-cam.al-ro { border-color: var(--al-roj-l); background: var(--al-roj-s); }
+#routes-v2 .al-pe .al-cam1 { grid-column: 3 / -1; margin-top: -1px; }
+#routes-v2 .al-cam1 { color: #7A5200; font-size: 12.5px; line-height: 1.35; font-variant-numeric: tabular-nums; }
 #routes-v2 .al-pe time { font-weight: 600; font-variant-numeric: tabular-nums; }
 #routes-v2 .al-pe b { font-weight: 600; }
 #routes-v2 .al-gr { width: 17px; height: 17px; color: #B4B4BB; touch-action: none; }
