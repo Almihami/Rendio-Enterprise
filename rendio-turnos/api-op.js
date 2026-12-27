@@ -5,7 +5,7 @@
 // traduce el caso de una base que todavía no tiene la actualización.
 //
 //   Api.opBoard()                          el día del equipo y las peticiones abiertas
-//   Api.opTomar(ruta)                      «La hago yo»
+//   Api.opTomar(ruta)                      «La hago yo», solo si nadie la tiene
 //   Api.opPaseOpciones(ruta, parada?)      a quién se la puedo pasar
 //   Api.opPaseCrear({ruta, parada, para, cambio})
 //   Api.opPaseCancelar(pase) · Api.opPaseResponder(pase, si)
@@ -42,7 +42,7 @@
 
   Object.assign(window.Api, {
     opBoard,
-    opTomar: (ruta) => rpc('driver_tomar_vuelta', { p_route: ruta }, '0201'),
+    opTomar: (ruta) => rpc('driver_tomar_libre', { p_route: ruta }),
     opPaseOpciones: (ruta, parada) => rpc('driver_pase_opciones', { p_route: ruta, p_stop: parada || null })
       .then((d) => ({ companeros: (d && d.companeros) || [], llegadas: (d && d.llegadas) || [] })),
     opPaseCrear: (o) => rpc('driver_pase_crear', { p_route: o.ruta, p_stop: o.parada || null, p_para: o.para || null, p_cambio: o.cambio || null }),

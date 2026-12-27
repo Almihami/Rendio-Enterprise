@@ -13,6 +13,10 @@
   if (!D || !M) return;
   const { RT, esc, first, bogHM } = M, O = D._O, ic = D.ic;
   const I = { turno: null, turnoAt: 0, carro: '', vueltas: null, ent: false, cerro: 0, activo: null, poll: null, trayendo: null };
+  // Cuándo cerró turno: queda en el teléfono, para que Inicio lo siga diciendo si reabre la app.
+  const CERRO = 'rendio.op.cerro';
+  function cerroYa(t) { I.cerro = t; try { if (t) localStorage.setItem(CERRO, state.profile.id + '|' + t); else localStorage.removeItem(CERRO); } catch (e) { /* modo privado */ } }
+  function cerroDe() { if (!I.cerro) { try { const [u, t] = String(localStorage.getItem(CERRO) || '').split('|'); if (u === state.profile.id) I.cerro = Number(t) || 0; } catch (e) { /* modo privado */ } } return I.cerro; }
   const DIAS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
   const $1 = (id) => document.getElementById(id);
   const esDriver = () => { try { return !!state.profile && state.profile.role === 'driver'; } catch (e) { return false; } };
@@ -41,7 +45,8 @@
     D.iconos();
     const t = turno(), casa = panel();
     if (casa) { casa.classList.toggle('op-tarjeta', t.est === 'sinperfil'); document.body.classList.toggle('op-home', !casa.classList.contains('hidden')); }
-    if (I.activo === true && !t.activo && t.est === 'libre') I.cerro = Date.now();
+    if (I.activo === true && !t.activo && t.est === 'libre') cerroYa(Date.now());
+    else if (t.activo && I.cerro) cerroYa(0);
     if (t.est !== 'cargando' && t.est !== 'error') I.activo = t.activo;
     if (!asistente()) {
       if (t.activo && !RT.open) { abrir(); return; }
@@ -119,7 +124,7 @@
       const hoy = diaBog(Date.now()), d = t.dia === hoy || t.a < Date.now() ? 'Tu turno de hoy' : t.dia === mas(hoy, 1) ? 'Tu turno de mañana' : `Tu próximo turno · ${new Date(t.dia + 'T12:00:00').toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric' })}`;
       const h = `${hhmm(t.ini)} – ${hhmm(t.fin)}`, v1 = primera(), cerca = t.a - Date.now() < 14 * 3600000;
       const car = cerca && (I.carro || (filas().find((r) => r.role === 'recibe') || {}).car || (filas().find((r) => r.role === 'recibe') || {}).plate || '');
-      if (I.cerro && Date.now() - I.cerro < 4 * 3600000) return `<div class="o-tu"><span>Turno terminado</span><b class="o-gh tx">Que descanses</b><span class="o-pv">${esc(d)}: ${h}</span></div>`;
+      if (cerroDe() && Date.now() - I.cerro < 4 * 3600000) return `<div class="o-tu"><span>Turno terminado</span><b class="o-gh tx">Que descanses</b><span class="o-pv">${esc(d)}: ${h}</span></div>`;
       return `<div class="o-tu"><span>${esc(d)}</span><b class="o-gh">${h}</b>${car || t.doble ? `<span>${esc([car ? conCarro(car) : '', t.doble ? 'turno doble' : ''].filter(Boolean).join(' · '))}</span>` : ''}${v1 && cerca ? `<span class="o-pv">Tu primera vuelta es a las ${esc(v1)}</span>` : ''}</div>`;
     }
     return `<div class="o-tu"><span>${arriba}</span><b class="o-gh tx">${gran}</b>${abajo ? `<span>${abajo}</span>` : ''}</div>`;

@@ -1,5 +1,6 @@
 -- Deshace 0205. Las pantallas nuevas quedan apagadas (la app cae a las de siempre).
 BEGIN;
+DROP FUNCTION IF EXISTS public.driver_tomar_libre(uuid);
 DROP FUNCTION IF EXISTS public.driver_avisar_libre(uuid, uuid);
 DROP FUNCTION IF EXISTS public.driver_vuelta_deshacer_inicio(uuid);
 DROP FUNCTION IF EXISTS public.driver_llegada_ordenar(uuid, uuid[]);

@@ -730,7 +730,15 @@
       const nv = rtBuild(vs.length ? vs : []);
       const antes = new Map(RT.vueltas.map((v) => [v.assignmentId, firmaV(v)]));
       const cambio = nv.length !== RT.vueltas.length || nv.some((v) => antes.get(v.assignmentId) !== firmaV(v));
-      const nuevas = nv.filter((v) => !antes.has(v.assignmentId)), movidas = nv.filter((v) => antes.has(v.assignmentId) && antes.get(v.assignmentId) !== firmaV(v));
+      // 0205: «Publicar» borra la vuelta y la crea otra vez con otro número. En la operación
+      // nueva se reconoce por su gente: igual no se anuncia, y con otra hora es «Cambió tu vuelta».
+      const sinId = (v) => firmaV(v).slice(String(v.assignmentId).length);
+      const gemela = (v) => (OP() && !antes.has(v.assignmentId) ? RT.vueltas.find((o) => !S(o).started && o.type === v.type
+        && !nv.some((x) => x.assignmentId === o.assignmentId) && crew(o).some((l) => crew(v).some((z) => z.rid === l.rid))) : null);
+      const otraVez = new Map(nv.map((v) => [v.assignmentId, gemela(v)]).filter((x) => x[1]));
+      nv.forEach((v) => { const g = otraVez.get(v.assignmentId); if (g && sinId(g) === sinId(v)) RT.avisadas[v.assignmentId] = firmaV(v); });
+      const renacidas = new Set([...otraVez.values()].map((g) => g.assignmentId));
+      const nuevas = nv.filter((v) => !antes.has(v.assignmentId) && !otraVez.has(v.assignmentId)), movidas = nv.filter((v) => otraVez.has(v.assignmentId) || (antes.has(v.assignmentId) && antes.get(v.assignmentId) !== firmaV(v)));
       // 29-nov-2026 (revisado tras lo del 28-nov; se deja como estaba, a propósito):
       //   · `quitadas` no cuenta las iniciadas, y así se queda: esta lista NO sirve para
       //     decir que una vuelta en curso dejó de existir. Solo trae el día de turno, y al
@@ -743,7 +751,7 @@
       // de la siguiente marca, el punto de GPS o el `false` de «Iniciar ruta» (reorgSiToca).
       // 0205: lo que acaba de hacer él mismo (tomarla, pasarla, cambiarla) no se le anuncia.
       const mio = (v) => !!OP() && OP().loHiceYo(v.assignmentId);
-      const quitadas = RT.vueltas.filter((v) => !nv.some((x) => x.assignmentId === v.assignmentId) && !S(v).done && !mio(v)
+      const quitadas = RT.vueltas.filter((v) => !nv.some((x) => x.assignmentId === v.assignmentId) && !S(v).done && !mio(v) && !renacidas.has(v.assignmentId)
         && (!S(v).started || (!!OP() && OP().yaNoEsMia(v))));
       let aviso = null;
       nuevas.concat(movidas).filter(mio).forEach((v) => { RT.avisadas[v.assignmentId] = firmaV(v); });

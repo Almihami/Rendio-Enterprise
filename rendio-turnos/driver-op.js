@@ -226,8 +226,17 @@
     const cerca = minA(kmA(p, a));
     if (!m.sal) return { cerca };
     for (let i = s.idx; i < v.legs.length; i++) { const b = legPt(v.legs[i]); if (!b) continue; km += kmA(p, b); p = b; if (v.legs[i].k === 'pick') par++; }
-    const lim = msDe(m.dl || m.pres, Date.now()); if (!isFinite(lim)) return { cerca };
+    const lim = msDe(deben(m), Date.now()); if (!isFinite(lim)) return { cerca };
     return { cerca, tarde: Math.round((Date.now() + (km / 0.55 + par * 2) * MIN - lim) / MIN) };
+  }
+
+  // «Deben estar»: la hora que puso el jefe; si la vuelta no la trae (al publicar se rehace),
+  // la presentación más temprana menos el colchón de JMC, igual que en Asignación.
+  function deben(m) {
+    if (m.dl || !m.pres) return m.dl || '';
+    let c = 10; try { c = Number((state.settings || {}).route_airport_buffer_min) || 10; } catch (e) { /* el de siempre */ }
+    const t = msDe(m.pres, isFinite(m.t0) ? m.t0 : Date.now());
+    return isFinite(t) ? M.bogHM(t - c * MIN) : '';
   }
 
   // ── Textos de la tarjeta ─────────────────────────────────────────────────────────
@@ -251,7 +260,8 @@
     if (m.sal) {
       const t = c ? aTiempo(m) : null;
       const va = !t || t.tarde == null ? '' : t.tarde > 3 ? `, <span class="mal">vas ${t.tarde} min tarde</span>` : ', vas a tiempo';
-      return mad + (m.dl ? `${n > 1 ? 'Deben' : 'Debe'} estar <b>${esc(m.dl)}</b>${va}` : m.pres ? `Presentación <b>${esc(m.pres)}</b>${va}` : 'Salida');
+      const db = m.sal ? deben(m) : '';
+      return mad + (db ? `${n > 1 ? 'Deben' : 'Debe'} estar <b>${esc(db)}</b>${va}` : 'Salida');
     }
     const nv = new Set(m.g.map((x) => x.fl).filter(Boolean)).size;
     return mad + ['Llegada', nv ? (nv > 1 ? nv + ' vuelos' : '1 vuelo') : '', m.start && !(c && S(m.v).idx > 0) ? `en JMC <b>${esc(m.start)}</b>` : ''].filter(Boolean).join(' · ');
@@ -822,7 +832,7 @@
     }
     const b = delTablero(p.route), m = b && deTablero(b), cur = m && m.est === 'cur';
     hoja('pase', p.stop ? `¿Recoges a ${p.quien}?` : `${p.dueno} ${p.dirigido ? 'te pasa' : 'busca quién haga'} una vuelta`,
-      `<div class="o-q"><span class="o-a1 ex">${ic(p.sentido === 'salida' ? 'Sale' : 'Llega', 17)}</span><span>${esc(may(p.sentido))} de las ${esc(p.hora)}<small>${esc(p.quien)}${m && m.dl ? ` · deben estar ${esc(m.dl)}` : ''}</small></span></div>`
+      `<div class="o-q"><span class="o-a1 ex">${ic(p.sentido === 'salida' ? 'Sale' : 'Llega', 17)}</span><span>${esc(may(p.sentido))} de las ${esc(p.hora)}<small>${esc(p.quien)}${m && deben(m) ? ` · deben estar ${esc(deben(m))}` : ''}</small></span></div>`
       + (cur ? `<span class="o-nb">${ic('MapPin', 19)}<span>Ya arrancó: irías hasta donde está ${esc(p.dueno)}.</span></span>` : '')
       + `<button type="button" class="o-q me" data-o="pase-si" data-id="${esc(id)}">La hago yo</button><button type="button" class="o-q ce" data-o="pase-no" data-id="${esc(id)}">No puedo</button>`);
   }

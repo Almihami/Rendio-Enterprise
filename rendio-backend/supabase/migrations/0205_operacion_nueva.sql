@@ -678,12 +678,35 @@ END;
 $$;
 
 -- -----------------------------------------------------------------------------
+-- 7c. «La hago yo», solo si nadie la tiene
+-- -----------------------------------------------------------------------------
+-- driver_tomar_vuelta (0201) también deja tomar la de un compañero. En la operación nueva esa
+-- se PIDE y él acepta: si dos tocan «La hago yo» a la vez, el segundo se la quitaba al primero.
+-- Aquí la vuelta se bloquea, y al segundo se le dice quién la tomó.
+CREATE OR REPLACE FUNCTION public.driver_tomar_libre(p_route uuid)
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE v_dp uuid := public.my_driver_profile_id(); v_org uuid := public.current_user_org(); v_de uuid; v_el text;
+BEGIN
+  IF v_dp IS NULL OR v_org IS NULL THEN RAISE EXCEPTION 'Solo un conductor toma vueltas' USING ERRCODE = '42501'; END IF;
+  SELECT driver_profile_id INTO v_de FROM public.route_assignments WHERE id = p_route AND organization_id = v_org FOR UPDATE;
+  IF v_de IS NOT NULL AND v_de <> v_dp THEN
+    SELECT initcap(split_part(btrim(p.full_name), ' ', 1)) INTO v_el FROM public.driver_profiles d JOIN public.profiles p ON p.id = d.profile_id WHERE d.id = v_de;
+    RAISE EXCEPTION '% la acaba de tomar', coalesce(v_el, 'Un compañero') USING ERRCODE = 'P0001';
+  END IF;
+  RETURN public.driver_tomar_vuelta(p_route);
+END;
+$$;
+
+-- -----------------------------------------------------------------------------
 -- 8. Permisos
 -- -----------------------------------------------------------------------------
 REVOKE ALL ON FUNCTION public.pase_vigente(public.vuelta_pases), public.pase_texto(uuid, uuid), public.pase_alcanza(uuid, uuid, uuid), public.pase_dar_vuelta(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.driver_pase_opciones(uuid, uuid), public.driver_pase_crear(uuid, uuid, uuid, uuid), public.driver_pase_cancelar(uuid),
-  public.driver_pase_responder(uuid, boolean), public.driver_llegada_pasar(uuid, uuid, uuid), public.driver_llegada_ordenar(uuid, uuid[]), public.driver_vuelta_deshacer_inicio(uuid), public.driver_avisar_libre(uuid, uuid) FROM PUBLIC, anon;
+  public.driver_pase_responder(uuid, boolean), public.driver_llegada_pasar(uuid, uuid, uuid), public.driver_llegada_ordenar(uuid, uuid[]), public.driver_vuelta_deshacer_inicio(uuid), public.driver_avisar_libre(uuid, uuid), public.driver_tomar_libre(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.driver_pase_opciones(uuid, uuid), public.driver_pase_crear(uuid, uuid, uuid, uuid), public.driver_pase_cancelar(uuid),
-  public.driver_pase_responder(uuid, boolean), public.driver_llegada_pasar(uuid, uuid, uuid), public.driver_llegada_ordenar(uuid, uuid[]), public.driver_vuelta_deshacer_inicio(uuid), public.driver_avisar_libre(uuid, uuid) TO authenticated;
+  public.driver_pase_responder(uuid, boolean), public.driver_llegada_pasar(uuid, uuid, uuid), public.driver_llegada_ordenar(uuid, uuid[]), public.driver_vuelta_deshacer_inicio(uuid), public.driver_avisar_libre(uuid, uuid), public.driver_tomar_libre(uuid) TO authenticated;
 
 COMMIT;

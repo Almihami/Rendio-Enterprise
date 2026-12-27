@@ -232,7 +232,7 @@
 
 /* ── Más → Disponibilidad, Mi horario…: la pantalla de siempre, con el menú del turno ── */
 #driver-ruta-root.op-fuera{background:transparent!important;pointer-events:none;overflow:visible}
-#driver-ruta-root.op-fuera .opx{background:transparent!important}
+#driver-ruta-root.op-fuera :is(#driver-ruta-ui,#rt-base,.opx){background:transparent!important}
 #driver-ruta-root.op-fuera .o-cab,#driver-ruta-root.op-fuera .o-pie{display:none}
 #driver-ruta-root.op-fuera .o-li{visibility:hidden}
 #driver-ruta-root.op-fuera .o-nav,#driver-ruta-root.op-fuera .op-av,#driver-ruta-root.op-fuera #rt-push-host>*,#driver-ruta-root.op-fuera #rt-sheet-host>*{pointer-events:auto}

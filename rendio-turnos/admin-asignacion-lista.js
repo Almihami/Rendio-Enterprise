@@ -107,6 +107,8 @@
     return p;
   }
 
+  // El conductor que la app puso sola (autoLlenar) mientras nadie lo elija ni se publique.
+  const sugerido = (l) => M.conCambios() && l.drv === undefined && !!l.car && !!(rt.rv2Auto || {})[l.car + '|' + rtBandOf(l)];
   // Una vuelta del tablero.
   function deTablero(r, avs) {
     const lle = r.type === 'llegada', l = rtLaneOf(r.id) || {}, d = M.conductor(r.driverId);
@@ -124,7 +126,7 @@
       seAvisa: !!(l.raId && !r.fija && viva() && conApi('setVueltaDriver')), shift: r.shift,
     });
     if (r.delegada) Object.assign(t, { modo: 'deleg', deleg: { name: r.delegName || '', phone: r.delegPhone || '' } });
-    else if (d) Object.assign(t, { modo: 'drv', drv: d, nota: r.tomar ? (M.enDespacho(r) ? 'se la dio el sistema' : 'la tomó') : '' });
+    else if (d) Object.assign(t, { modo: 'drv', drv: d, nota: r.tomar ? (M.enDespacho(r) ? 'se la dio el sistema' : 'la tomó') : sugerido(l) ? 'sugerido, falta publicar' : '' });
     else t.modo = r.tomar ? (M.enDespacho(r) ? 'espera' : 'tomar') : 'sin';
     if (hecha) { if (fin === 'bad') t.rojos.push(`Terminada · ${esc(r.fin.motivos.join(' · '))}`); else t.gris = `Terminada${r.fin && r.fin.at ? ' ' + esc(r.fin.at) : ''}${r.fin ? ', sin novedad' : ''}`; } else if (fin === 'sinmarcar') t.gris = r.fin.estado === 'delegada' ? 'Ya pasó su hora' : `Pasó su hora · ${plural(r.fin.faltan, 'parada', 'paradas')} sin marcar`;
     else {

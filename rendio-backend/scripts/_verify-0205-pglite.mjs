@@ -200,6 +200,17 @@ await caso('9 · «Avisarle a Carlos»', async () => {
   t('si ya tiene conductor, lo dice', /ya tiene quien/.test(await falla(() => rpc(A, 'driver_avisar_libre', L.ra, B.dp))));
 });
 
+await caso('10 · Dos tocan «La hago yo» a la vez', async () => {
+  const w = await mundo(), A = await w.conductor('Andrés Uno', 'AAA111'), B = await w.conductor('Bruno Dos', 'BBB222');
+  const p1 = await w.persona('Alicia', 'olivar', 'home_to_airport', 120), L = await w.ruta('home_to_airport', 60, {}, [{ p: p1, eta: 60 }]);
+  await rpc(A, 'driver_tomar_libre', L.ra);
+  t('el primero se queda con ella', (await w.de(L.ra)).d === A.dp);
+  t('al segundo le dicen quién la tomó', /Andrés la acaba de tomar/.test(await falla(() => rpc(B, 'driver_tomar_libre', L.ra))));
+  t('y sigue siendo del primero', (await w.de(L.ra)).d === A.dp);
+  t('si el primero la vuelve a tocar, no pasa nada', (await rpc(A, 'driver_tomar_libre', L.ra)).ya === true);
+  t('los jefes se enteran una sola vez', (await w.av(w.jefe, '%tomó%')) + (await w.av(w.jefe, '%hace%')) <= 1);
+});
+
 await aplicar(db, DOWN);
 t('el reverso quita todo', (await one(`SELECT to_regclass('public.vuelta_pases') x`)).x === null && (await one(`SELECT count(*)::int n FROM pg_proc WHERE proname LIKE 'driver_pase_%' OR proname LIKE 'pase_%'`)).n === 0);
 t('y se puede volver a aplicar', (await aplicar(db, MIG)) === n1);
