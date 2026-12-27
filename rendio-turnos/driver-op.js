@@ -345,7 +345,7 @@
   function tarjeta(m, a) {
     const c = m.mia && m.est === 'cur', sg = m.mia && !m.est && !m.venc && O.ver === 'mias' && !M.active() && (sig() || {}).aid === m.aid;
     const road = c && S(m.v).phase === 'road' && O.ver === 'mias', verMapa = road || O.mapa === m.aid;
-    const cierra = O.ver === 'todas' || m.venc || m.est === 'done' || (M.active() && !c);
+    const cierra = O.ver === 'todas' || (!c && !sg);
     const suya = a && a.m && a.m.aid === m.aid;
     let pie = '';
     if (m.mia && m.v && m.est !== 'done') {
@@ -1068,7 +1068,7 @@
   function ver(id, vid) {
     const v = M.vById(vid); entra(); O.tab = 'ruta'; O.ver = 'mias';
     if (id === 'detail' && v) {
-      O.ab = v.assignmentId; if (!M.active() && !S(v).started) O.sel = v.assignmentId; O.dat = null; paint();
+      O.ab = v.assignmentId; O.dat = null; paint();
       const e = q(`.o-v[data-aid="${v.assignmentId}"]`); if (e && e.scrollIntoView) e.scrollIntoView({ block: 'start' });
       return;
     }
@@ -1170,10 +1170,10 @@
     if (o === 'salir') { M.host() && W.DriverRutas.close(); return; }
     if (o === 'undo') { const f = O.des; quitaAviso(); if (f) f(); return; }
     if (o === 'ab') {
-      const m = motor(aid) && deMotor(motor(aid)), ab = O.ab === aid; O.dat = null; O.mapa = null;
+      const ab = O.ab === aid; O.dat = null; O.mapa = null;
       O.ab = ab ? null : aid;
-      // Tocar otra tarjeta mía la pone de primera en el botón grande (por si no hace la que seguía).
-      if (m && !ab && !m.est && !M.active() && O.ver === 'mias') O.sel = aid;
+      // Mirar otra tarjeta NO cambia el botón grande (27-dic: por mirar la de las 21:55 se inició
+      // esa en vez de la de las 17:20). Para cambiarlo está «Hacer esta primero».
       paint(); const z = q(`.o-v[data-aid="${aid}"]`); if (z && z.scrollIntoView) z.scrollIntoView({ block: 'nearest' }); return;
     }
     if (o === 'ab2') { quitaAviso(); O.tab = 'ruta'; O.ab = aid; entra(); paint(); return; }
