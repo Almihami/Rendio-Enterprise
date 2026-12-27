@@ -1059,6 +1059,7 @@
     // consultas en fila (~1 s) en cada apertura de Asignación y al entrar a la app.
     const sola = (cols) => { let p; try { p = Promise.resolve(sel(cols)); } catch (e) { p = Promise.reject(e); } return p.then((r) => r || {}, () => ({})); };
     const pRef = sola('aux_referrals_enabled'), p58 = sola('despacho_activo, route_solver_v2, route_apoyo_car, route_buffer_flex_min, route_band_factors');
+    const pLista = sola('asignacion_lista');   // 0205: Asignación en lista
     let { data, error } = await sel(CONFIRMADO + PRIV_COLS + CUSHION_COLS + JULIAN_COLS + ', double_rest_hours' + AUX_RX_COLS + RET_COLS + DEADLINE_COLS);
     if (error) ({ data, error } = await sel(CONFIRMADO + PRIV_COLS + CUSHION_COLS + JULIAN_COLS + ', double_rest_hours' + AUX_RX_COLS + RET_COLS));
     // Si ese escalón sí pasó, lo único que faltaba era el plazo: no hay 0105.
@@ -1110,6 +1111,8 @@
       const { data: d58 } = await p58;
       if (d58) Object.assign(data, d58);
     }
+    // 0205: el interruptor de la pantalla en lista. Sola: sin la columna queda ausente y se ve la de siempre.
+    if (data) { const { data: dl } = await pLista; if (dl) Object.assign(data, dl); }
     // Lo mismo con el plazo de la inspección (0105): que una columna ajena que
     // falte no devuelva a los minutos a un jefe que eligió «al cerrar el turno».
     // Solo si la cascada bajó más allá de 0096; si no, ya se sabe que no está.

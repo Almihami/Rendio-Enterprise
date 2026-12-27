@@ -323,6 +323,9 @@
   const st = { dia: null, texto: '', lectura: null, cands: [], apodos: {}, elegido: {}, auto: {}, opciones: {}, puntos: {}, ocupado: false,
     frescos: null, modo: 'rearmar', modoMano: false, sinApp: {}, todos: [], tripOps: {}, tripPts: {}, errores: {}, yaPasoTrip: {} };
   const V2 = () => W.RendioRutasV2 || null;
+  // 26-dic: con la pantalla en lista se llama «Pegar ruta» y se pasa «a la lista».
+  const enLista = () => !!(W.RendioAsignacionLista && W.RendioAsignacionLista.activa());
+  const alTablero = () => (enLista() ? 'Pasar a la lista' : 'Pasar al tablero');
   const sheet = () => (V2() && V2()._sheet) || null;
   const say = (m, ms) => { const v = V2(); if (v && v.toast) v.toast(m, false, ms || 0); else if (W.toast) W.toast(m); };
   const diaActual = () => (V2() && typeof V2().diaActual === 'function' ? V2().diaActual() : null) || (typeof rt !== 'undefined' ? rt.day : null);
@@ -333,11 +336,11 @@
     if (!st.dia) { say('Elige primero el día en Rutas del día.'); return; }
     try { st.texto = localStorage.getItem(LS(st.dia)) || ''; } catch (_) { st.texto = ''; }
     st.lectura = null;
-    S.open(S.head(`Ruta de Julián · ${esc(diaTxt(st.dia))}`, 'Pega el mismo mensaje que mandas al grupo. Se emparejan los nombres con los pedidos del día y cada vuelta entra al tablero con tus horas; se publica con «Publicar», como siempre.')
+    S.open(S.head(`${enLista() ? 'Pegar ruta' : 'Ruta de Julián'} · ${esc(diaTxt(st.dia))}`, 'Pega el mismo mensaje que mandas al grupo. Se emparejan los nombres con los pedidos del día y cada vuelta entra ' + (enLista() ? 'a la lista' : 'al tablero') + ' con tus horas; se publica con «Publicar», como siempre.')
       + `<div class="rv2-sh-body rj-body"><textarea class="rj-ta" id="rj-ta" rows="12" spellcheck="false" placeholder="3:10 Isa rivera (Mota)&#10;3:15 Karol L (Viverdi)&#10;Deben estar 3:40&#10;&#10;12:00 Jessica y Erika (av9563)">${esc(st.texto)}</textarea>`
       + '<div class="rj-prev" id="rj-prev"></div></div>'
       + '<div class="rv2-sh-foot"><button class="rv2-btn" data-act="sclose">Cancelar</button><button class="rv2-btn" data-rj="leer">Leer la ruta</button>'
-      + '<button class="rv2-btn rv2-btn--cta" data-rj="publicar" disabled>Pasar al tablero</button></div>');
+      + '<button class="rv2-btn rv2-btn--cta" data-rj="publicar" disabled>' + alTablero() + '</button></div>');
     atar();
   }
   let atado = false;
@@ -555,12 +558,13 @@
       + `<small>El tablero queda como el texto, sin repetidos. ${quedan ? `${quedan} ${quedan === 1 ? 'pedido que no está en el texto queda' : 'pedidos que no están en el texto quedan'} sin carro (en Avisos).` : 'Nadie queda sin carro.'} Las vueltas que no cambian se quedan con su conductor; lo que ya arrancó no se toca.</small></span></label>`
       + `<label class="rj-modo-op"><input type="radio" name="rj-modo" value="parte"${st.modo === 'parte' ? ' checked' : ''}><span><b>Solo cambiar estas vueltas</b>`
       + '<small>Para cuando pegas unas pocas: el resto del tablero queda como está.</small></span></label></div>';
-    prev.innerHTML = resumen + modo + h;
+    const enTexto = (x) => (enLista() ? x.replace(/al tablero/g, 'a la lista').replace('El tablero queda', 'La lista queda').replace('el resto del tablero queda', 'el resto de la lista queda') : x);
+    prev.innerHTML = enTexto(resumen + modo + h);
     const pub = document.querySelector('#rv2-sheet [data-rj="publicar"]');
     if (pub) {
       pub.disabled = !(nOk + nGuest + nCrear) || nRev > 0 || nFalta > 0 || st.ocupado;
       const nCon = nOk + nCrear;
-      pub.textContent = st.ocupado ? (nCrear ? `Creando ${nCrear} ${nCrear === 1 ? 'pedido' : 'pedidos'}…` : 'Pasando al tablero…') : nFalta ? `Falta elegir ${nFalta}` : nCon ? `Pasar al tablero · ${nCon}${nGuest ? ` y ${nGuest} sin cuenta` : ''}` : (nGuest ? `Pasar al tablero · ${nGuest} sin cuenta` : 'Pasar al tablero');
+      pub.textContent = st.ocupado ? (nCrear ? `Creando ${nCrear} ${nCrear === 1 ? 'pedido' : 'pedidos'}…` : 'Pasando al tablero…') : nFalta ? `Falta elegir ${nFalta}` : nCon ? `${alTablero()} · ${nCon}${nGuest ? ` y ${nGuest} sin cuenta` : ''}` : (nGuest ? `${alTablero()} · ${nGuest} sin cuenta` : alTablero());
     }
   }
   // Los bloques para la base: horas resueltas a fecha y hora; un bloque con
