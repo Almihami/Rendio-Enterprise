@@ -120,7 +120,7 @@
       return {
         k: l.rid, rid: l.guest ? null : l.rid, stop: l.stopId || l.guestStopId || null, n: first(l.name) || 'Tripulante', full: l.name,
         hm: sal ? (l.pickup || l.eta || '') : (L ? L.hm : l.dl || ''), ms: sal ? Date.parse(l.etaAt || '') : (L ? L.ms : Date.parse(l.reqAt || '')),
-        sec: corto(bs && bs.place) || corto(l.addr) || corto(bs && bs.sector), fl: M.flCode(l.flight) || M.flCode(bs && bs.flight), tarde: (L && L.tarde) || '', marca: (L && L.marca) || '',
+        sec: corto(bs && bs.place) || corto(l.addr) || corto(bs && bs.sector), fl: M.flCode(l.flight) || M.flCode(bs && bs.flight), tarde: (L && L.tarde) || '', marca: (L && L.marca) || '', cam: (bs && bs.cambio) || null,
         pres: l.dl || '', guest: l.guest, leg: l,
         est: dem ? 'dem' : r === 'delivered' ? (sal ? 'jmc' : 'casa') : r === 'onboard' || r === 'nocode' ? 'si' : r ? 'no' : '',
       };
@@ -142,7 +142,7 @@
       return {
         k: x.rid || 'g:' + x.id, rid: x.rid, stop: x.id, n: first(x.name) || 'Tripulante', full: x.name,
         hm: sal ? hm(x.at) : (L ? L.hm : hm(x.req_at)), ms: sal ? Date.parse(x.at || '') : (L ? L.ms : Date.parse(x.req_at || '')),
-        sec: corto(x.place) || corto(x.sector), fl: M.flCode(x.flight), tarde: (L && L.tarde) || '', marca: (L && L.marca) || '', pres: hm(x.req_at), guest: !!x.guest,
+        sec: corto(x.place) || corto(x.sector), fl: M.flCode(x.flight), tarde: (L && L.tarde) || '', marca: (L && L.marca) || '', cam: x.cambio || null, pres: hm(x.req_at), guest: !!x.guest,
         leg: { k: sal ? 'pick' : 'drop', name: x.name, lat: x.lat, lng: x.lng, rid: x.rid },
         est: x.status === 'delivered' ? (sal ? 'jmc' : 'casa') : x.status === 'picked_up' ? 'si' : x.status === 'no_show' ? 'no' : '',
       };
@@ -287,6 +287,8 @@
   // Solo llegadas mías, y solo quien falta por llevar.
   const mueve = (m) => (!m.mia || m.sal || !m.v || m.est === 'done' || !W.Api || !Api.opLlegadaOrdenar ? [] : m.g.filter((x) => !x.est || x.est === 'si'));
   const soltable = (m, x) => m.mia && !!m.v && m.est !== 'done' && !x.est && !!x.stop && !paseMio(m.aid, x.stop) && m.g.filter((z) => z.est !== 'no' && z.est !== 'dem').length > 1;
+  // 0207 · Cambió su hora después de publicada la ruta: en amarillo, hasta que se suba.
+  const camTxt = (m, x) => (x.cam && !x.est && m.est !== 'done' ? `Cambió su hora: ${m.sal ? 'presentación ' : ''}${hm(x.cam.antes)} → ${hm(x.cam.ahora)}` : '');
   function persona(m, x, i, a) {
     const c = m.mia && m.est === 'cur', s = c ? S(m.v) : null, st = c ? m.v.legs[s.idx] : null, k = m.aid + '|' + x.k;
     const lleva = !m.sal && c && s.idx > 0;
@@ -301,10 +303,10 @@
       : p ? `<small class="am">Esperando${p.para ? ' a ' + esc(p.para) : ''}</small>`
         : `${x.tarde && !num ? `<small class="mal">${esc(x.tarde)}</small>` : !m.mia ? `<small>${m.sal ? (x.pres ? 'pres. ' + esc(x.pres) : '') : esc(x.sec)}</small>` : ''}`
           + (m.mia ? `${un ? `<i class="o-pt" role="img" aria-label="Mensaje sin leer"></i>` : ''}<button type="button" class="o-chv" data-o="pe" data-k="${esc(k)}" aria-expanded="${ab}" aria-label="${ab ? 'Cerrar' : 'Ver a'} ${esc(x.n)}">${ic(ab ? 'ChevronUp' : 'ChevronDown', 18)}</button>` : '');
-    const par = parDe(m, x, lleva);
-    return `<div class="o-pe${aqui ? ' aq' : ''}${est ? ' ya' : ''}${mo.length > 1 ? ' mo' : ''}" data-pe="${esc(k)}"${m.mia ? ' data-o="pe" data-k="' + esc(k) + '"' : ''}${soltable(m, x) ? ' data-sw' : ''}>`
+    const par = parDe(m, x, lleva), cam = camTxt(m, x);
+    return `<div class="o-pe${cam ? ' cam' : ''}${aqui ? ' aq' : ''}${est ? ' ya' : ''}${mo.length > 1 ? ' mo' : ''}" data-pe="${esc(k)}"${m.mia ? ' data-o="pe" data-k="' + esc(k) + '"' : ''}${soltable(m, x) ? ' data-sw' : ''}>`
       + (as ? `<button type="button" class="o-as" data-as="${esc(k)}" aria-label="Mover a ${esc(x.n)}, va de ${i + 1}. Arrastra, o usa las flechas arriba y abajo">${ic('Grip', 20)}</button>` : mo.length > 1 ? '<span class="o-as"></span>' : '')
-      + `<span class="o-n1"><time>${esc(x.hm)}</time> <b>${esc(x.n)}</b>${par ? ` <small>(${esc(par)})</small>` : ''}${x.marca === 'aterrizó' && !lleva && !est ? ' <small class="bi">aterrizó</small>' : ''}</span><span class="o-de">${der}</span>`
+      + `<span class="o-n1"><time>${esc(x.hm)}</time> <b>${esc(x.n)}</b>${par ? ` <small>(${esc(par)})</small>` : ''}${x.marca === 'aterrizó' && !lleva && !est ? ' <small class="bi">aterrizó</small>' : ''}</span><span class="o-de">${der}</span>${cam ? `<span class="o-cam">${esc(cam)}</span>` : ''}`
       + (ab ? detalle(m, x, lleva, num) : '') + '</div>';
   }
   function detalle(m, x, lleva, num) {
@@ -396,7 +398,7 @@
     const ord = m.sal ? m.g : [...m.g].sort((a, b) => (a.ms || Infinity) - (b.ms || Infinity) || 0), h0 = ord.some((x) => x.hm) ? '' : laDe(m);
     return `<button type="button" class="o-w${m.nueva ? ' o-nue' : ''}" data-o="ab" data-aid="${esc(m.aid)}" aria-expanded="false"><span class="o-wi${m.sal ? '' : ' l'}">${ico(m)}</span><span class="o-wl">`
       + (m.madr ? `<span><small>${esc(m.madr)}</small></span>` : '')
-      + ord.map((x, i) => `<span><time>${esc(x.hm || (i ? '' : h0))}</time> <b>${esc(x.n)}</b> ${parDe(m, x) ? `<small>(${esc(parDe(m, x))})</small>` : ''}${m.mia && x.rid && RT.unread[x.rid] ? ' <i class="o-pt"></i>' : ''}</span>`).join('')
+      + ord.map((x, i) => `<span${camTxt(m, x) ? ' class="cam"' : ''}><time>${esc(x.hm || (i ? '' : h0))}</time> <b>${esc(x.n)}</b> ${parDe(m, x) ? `<small>(${esc(parDe(m, x))})</small>` : ''}${m.mia && x.rid && RT.unread[x.rid] ? ' <i class="o-pt"></i>' : ''}${camTxt(m, x) ? `<small class="o-cam">${esc(camTxt(m, x))}</small>` : ''}</span>`).join('')
       + t.map((x) => `<span><em>${esc(x.tarde === 'cancelado' ? `El vuelo de ${x.n} está cancelado` : `${x.n} llega ${x.tarde}`)}</em></span>`).join('')
       + `</span><span class="o-wr">${quien}${m.est === 'cur' && !m.mia ? '<small class="bi">en curso</small>' : ''}</span></button>`;
   }

@@ -185,14 +185,19 @@
     return `<span class="al-dr al-dr--p">${pil}${abajo}</span>`;
   };
 
+  // 0207 · Cambió su hora después de publicada la ruta: en amarillo, hasta que la recojan.
+  const cambio = (p) => (!p.listo && window.RendioCambios && window.RendioCambios.marcaDe ? window.RendioCambios.marcaDe(p.rid) : null);
+  const cambioTxt = (c) => `Cambió su hora: ${hm2(c.antes)} → ${hm2(c.ahora)}`;
+  const hm2 = (iso) => hhmm(M.minDelDia(iso));
   // La tarjetica de una persona: se arrastra a otra vuelta.
   function persHTML(t, p, i) {
     const de = [t.lle ? p.de : '', p.zona].filter(Boolean).join(' · ');
     const der = p.listo && !t.hecha ? '<span class="al-bi">recogido</span>'
       : t.lle ? (p.vtxt ? `<span class="${p.vmal ? 'al-mal' : 'al-bi'}">${esc(p.vtxt)}</span>` : '')
         : p.tarde ? `<span class="al-mal">Tarde ${dur(p.tarde)}</span>` : p.pres != null ? `Pres. <b>${hhmm(p.pres)}</b>` : p.guest ? 'sin cuenta' : '';
-    return `<div class="al-pe${p.tarde || (p.vmal && /cancelado|desviado/.test(p.vtxt)) ? ' al-ro' : ''}${p.mueve ? '' : ' al-fijo'}" data-v="${esc(t.id)}" data-i="${i}"${p.mueve ? ' title="Arrástrala a otra vuelta"' : ''}>`
-      + `${p.mueve ? I.grip : '<span></span>'}<time>${p.hora == null ? '' : hhmm(p.hora)}</time><span class="al-nl"><b>${M.hl(p.n)}</b> <span class="al-g">${M.hl(de)}</span></span><span class="al-de">${der}</span></div>`;
+    const c = t.hecha ? null : cambio(p);
+    return `<div class="al-pe${c ? ' al-cam' : ''}${p.tarde || (p.vmal && /cancelado|desviado/.test(p.vtxt)) ? ' al-ro' : ''}${p.mueve ? '' : ' al-fijo'}" data-v="${esc(t.id)}" data-i="${i}"${p.mueve ? ' title="Arrástrala a otra vuelta"' : ''}>`
+      + `${p.mueve ? I.grip : '<span></span>'}<time>${p.hora == null ? '' : hhmm(p.hora)}</time><span class="al-nl"><b>${M.hl(p.n)}</b> <span class="al-g">${M.hl(de)}</span></span><span class="al-de">${der}</span>${c ? `<span class="al-cam1">${cambioTxt(c)}</span>` : ''}</div>`;
   }
   const attrFila = (t) => (t.k === 'tab' ? `data-id="${esc(t.id)}"` : t.k === 'peg' ? `data-julian="${esc(t.ra)}"` : t.k === 'sola' ? `data-sola="${esc(t.ra)}"` : `data-sinv="${esc(t.crewId)}"`);
   const subTxt = (t) => {
@@ -587,11 +592,11 @@
       const abajo = t.lle
         ? [esc(lug), esc(p.de)].filter(Boolean).join(' · ') + (p.vtxt ? ` · <span class="${p.vmal ? 'al-mal' : 'al-bi'}">${esc(p.vtxt)}</span>` : '') + (p.era != null ? `, era ${hhmm(p.era)}` : '')
         : [esc(lug), p.pres != null ? 'presentación ' + hhmm(p.pres) : p.guest ? 'sin cuenta' : '', esc(p.res || '')].filter(Boolean).join(' · ') + (p.tarde ? `<br><span class="al-mal">llega ${dur(p.tarde)} tarde</span>` : '');
-      const ab = st.mover && st.mover.id === p.crewId && p.mueve;
+      const ab = st.mover && st.mover.id === p.crewId && p.mueve, c = t.hecha ? null : cambio(p);
       const tel = p.tel ? `<a href="${esc(M.telHref(p.tel))}" aria-label="Llamar a ${esc(p.n)}">Llamar</a>` : `<button type="button" disabled title="No tiene teléfono registrado">Llamar</button>`;
       const datos = p.profileId && typeof window.openEditarDatos === 'function' ? `<button type="button" data-al="datos" data-i="${i}" aria-label="Datos de ${esc(p.n)}">Datos</button>` : '';
       const mv = p.listo ? '<button type="button" disabled>Ya recogido</button>' : p.mueve ? `<button type="button" data-al="mover" data-i="${i}" data-fk="m:${i}" aria-expanded="${!!ab}" aria-label="Mover a ${esc(p.n)}">Mover</button>` : '';
-      return fila(kp ? nums.get(kp) : '<span title="Sin ubicar en el mapa">–</span>', t.lle ? ' al-l' : '', esc(p.n), abajo, p.min, `<span class="al-bt">${tel}${datos}${mv}</span>`, ab ? moverHTML(t, p) : '');
+      return fila(kp ? nums.get(kp) : '<span title="Sin ubicar en el mapa">–</span>', t.lle ? ' al-l' : '', esc(p.n), abajo + (c ? `<br><span class="al-cam1">${cambioTxt(c)} · ${esc(window.RendioCambios.cuando(c.at))}</span>` : ''), p.min, `<span class="al-bt">${tel}${datos}${mv}</span>`, ab ? moverHTML(t, p) : '');
     }).join('');
     if (t.lle) {
       const vs = t.gente.map((p) => p.hora).filter((x) => x != null), u = vs.length ? Math.max(...vs) : null, w = t.r && t.r.wait;
