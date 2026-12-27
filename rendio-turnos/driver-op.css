@@ -275,7 +275,7 @@ body.op-on.op-home:not(.op-dentro) #app-shell>header:not(:has(#install-btn-mobil
 .op-lista .o-ip.ok .o-nu1{background:var(--o-oks);color:var(--o-ok)}.op-lista .o-ip.ya .o-nu1{background:var(--o-acc);color:#fff}.op-lista .o-ip.ya b{font-weight:700}
 .op-lista .o-lp{position:fixed;left:0;right:0;bottom:0;padding:10px 14px calc(env(safe-area-inset-bottom,0px) + 14px);background:var(--o-card);box-shadow:0 -1px 0 var(--o-ln)}
 .op-lista .o-lp>div{max-width:492px;margin:0 auto}
-.op-lista .o-l2{display:block;width:100%;min-height:44px;margin-top:4px;border:0;background:none;font-size:14.5px;font-weight:600;color:var(--o-tx2)!important}
+.op-lista .o-l2,.op-ini .o-l2{display:block;width:100%;min-height:44px;margin-top:4px;border:0;background:none;font-size:14.5px;font-weight:600;color:var(--o-tx2)!important}
 .op-lista .o-nt{margin:12px 4px 0;font-size:13.5px;line-height:1.45;color:var(--o-tx2)}
 
 /* Cada paso por dentro (y el cierre) son los de siempre, con el mismo fondo y el mismo botón. */

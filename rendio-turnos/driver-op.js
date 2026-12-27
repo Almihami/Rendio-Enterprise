@@ -511,7 +511,8 @@
     return '<h2>Más</h2>' + (W.DriverOp.filaEntrega ? W.DriverOp.filaEntrega() : '')
       + (t.inspeccion ? filaInsp(t) : '')
       + MAS.map(([k, i, n]) => `<button type="button" class="o-fi" data-o="fuera" data-k="${k}"><span class="o-ci">${ic(i, 21)}</span><span><b>${n}</b></span>${ic('ChevronRight', 20)}</button>`).join('')
-      + (t.activo ? `<button type="button" class="o-fi" data-o="fin"><span class="o-ci">${ic('Bandera', 21)}</span><span><b>Terminar turno</b></span>${ic('ChevronRight', 20)}</button>` : '');
+      + (t.activo ? `<button type="button" class="o-fi" data-o="fin"><span class="o-ci">${ic('Bandera', 21)}</span><span><b>Terminar turno</b></span>${ic('ChevronRight', 20)}</button>`
+        : `<button type="button" class="o-fi" data-o="salir"><span class="o-ci">${ic('ChevronLeft', 21)}</span><span><b>Volver al inicio</b><small>No has abierto turno</small></span>${ic('ChevronRight', 20)}</button>`);
   }
 
   // ── Pintar ───────────────────────────────────────────────────────────────────────

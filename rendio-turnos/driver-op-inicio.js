@@ -169,12 +169,18 @@
       return `<button type="button" class="o-fi" data-oi="semana"><span class="o-ci">${ic('CalOk', 21)}</span><span><b>Confirma tu semana</b><small>Cierra ${esc(avDeadline().when)}</small></span>${ic('ChevronRight', 20)}</button>`;
     } catch (e) { return ''; }
   }
+  // Quien cubre vueltas sin abrir turno (un jefe que maneja, o alguien que ya cerró): si tiene
+  // una de aquí a 3 horas, entra a hacerla. El botón grande sigue siendo «Iniciar turno».
+  function sinTurno(t) {
+    if (t.activo || !['libre', 'borrador', 'error'].includes(t.est)) return false;
+    return (I.vueltas || []).some((v) => !v.done && !v.vencida && Date.parse(v.startAt || '') - Date.now() < 3 * 3600000);
+  }
   function pinta() {
     if (!esDriver() || !D.nueva()) return;
     const b = caja(); if (!b || RT.open) return;
     const t = turno(), hoy = new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Bogota' });
     const listo = ['libre', 'borrador', 'error', 'activo'].includes(t.est);
-    const btn = t.est === 'sinperfil' || t.est === 'suspendido' ? '' : `<div class="o-pie1"><div><button type="button" class="o-gb" data-oi="ini"${listo ? '' : ' disabled'}>${!listo ? 'Un momento…' : t.est === 'borrador' ? 'Continuar la inspección' : t.activo ? 'Entrar a la operación' : 'Iniciar turno'}</button></div></div>`;
+    const btn = t.est === 'sinperfil' || t.est === 'suspendido' ? '' : `<div class="o-pie1"><div><button type="button" class="o-gb" data-oi="ini"${listo ? '' : ' disabled'}>${!listo ? 'Un momento…' : t.est === 'borrador' ? 'Continuar la inspección' : t.activo ? 'Entrar a la operación' : 'Iniciar turno'}</button>${sinTurno(t) ? '<button type="button" class="o-l2" data-oi="sin">Entrar sin abrir turno</button>' : ''}</div></div>`;
     const h = `<div class="o-cab1"><b>${saludo()}, ${esc(firstNameOf(state.profile))}</b><small>${esc(hoy[0].toUpperCase() + hoy.slice(1))}</small></div>`
       + tarjetaTurno() + filaRecibe() + filaEntrega() + filaSemana() + '<div class="o-hue"></div>' + btn;
     if (b._h !== h) { b.innerHTML = h; b._h = h; }
@@ -186,6 +192,7 @@
     const a = x.dataset.oi;
     if (a === 'semana') { setDriverTab('avail'); return; }
     if (a === 'ent') { if (e.target.closest('a')) return; I.ent = !I.ent; pinta(); return; }
+    if (a === 'sin') { M.desbloquearSonido(); abrir(); return; }
     if (a === 'ini') { M.desbloquearSonido(); if (turno().activo) abrir(); else ShiftFlow.openWizard(); }
   }
   // Las vueltas que trae Inicio: solo sirven para decir a qué hora es la primera y para
@@ -194,7 +201,10 @@
     if (!esDriver() || !D.nueva()) return false;
     I.vueltas = vs || [];
     if (W.DriverRutas.deepLink && /^#\/(viaje|ruta|chat-turno)/i.test(String(location.hash || ''))) { O.porTurno = turno().activo; W.DriverRutas.deepLink(state.profile); return true; }
-    const andando = I.vueltas.some((v) => !v.done && (v.legs || []).some((l) => l.stopStatus && l.stopStatus !== 'pending'));
+    // La que va haciendo: ya marcó a alguien, o la inició en este teléfono y va por el primero.
+    let mia = {}; try { mia = (JSON.parse(localStorage.getItem('rendio-rt-v2-' + state.profile.id) || '{}') || {}).v || {}; } catch (e) { /* modo privado */ }
+    const inicio = (v) => { const s = mia[v.assignmentId]; return !!s && !s.done && !v.vencida && (!s.day || s.day === v.day); };
+    const andando = I.vueltas.some((v) => !v.done && (inicio(v) || (v.legs || []).some((l) => l.stopStatus && l.stopStatus !== 'pending')));
     if (andando && !RT.open && !asistente()) abrir(); else pinta();
     return true;
   }

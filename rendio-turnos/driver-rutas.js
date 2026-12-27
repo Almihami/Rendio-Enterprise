@@ -818,6 +818,7 @@
     lista.forEach((v, i) => { v.id = v.n = 'V' + (i + 1); });
     RT.vueltas = lista; RT.source = lista.length ? 'live' : 'empty';
     if (OP() && RT.watchId != null && !active()) gpsStop();   // la que iba haciendo ya la hace otro
+    else if (OP() && RT.watchId == null && active()) gpsStart();   // le pasaron una que ya va en camino
     const num = {}; lista.forEach((v) => { num[v.assignmentId] = v.id; });
     // Miraba el detalle de una vuelta que ya no hace: a «Mi día» (el aviso ya lo dice). Si debajo
     // tiene la que va haciendo, solo se cierra el detalle: nunca se le quita su ruta de la pantalla.
