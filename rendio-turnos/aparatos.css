@@ -1,0 +1,25 @@
+/* aparatos.css · La espera de un aparato sin aprobar (0208). Mismo aspecto del ingreso (login-rx.css). */
+.ap-esp{position:fixed;inset:0;z-index:70;display:flex;overflow:auto;padding:calc(env(safe-area-inset-top,0px) + 32px) 20px calc(env(safe-area-inset-bottom,0px) + 32px);
+  background:linear-gradient(to bottom right,#fff,#f8fafc 55%,#FFF4EC);color:#18181B;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.ap-esp *{box-sizing:border-box}
+.ap-in{width:100%;max-width:384px;margin:auto}
+.ap-logo{display:block;height:48px;width:auto;margin:0 auto 28px}
+.ap-card{display:flex;flex-direction:column;align-items:center;text-align:center;background:#fff;border:1px solid rgba(228,228,231,.75);border-radius:20px;padding:28px 24px 14px;box-shadow:0 1px 2px rgba(24,24,27,.04),0 14px 34px -14px rgba(24,24,27,.16)}
+.ap-ic{display:grid;place-items:center;width:52px;height:52px;border-radius:16px;background:#FEEEE3;color:#C2470C;margin-bottom:16px}
+.ap-ic svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.ap-card h1{margin:0;font-size:22px;line-height:1.2;font-weight:700;letter-spacing:-.4px;text-wrap:balance}
+.ap-card p{margin:8px 0 0;font-size:15px;line-height:1.5;color:#5F5F68;text-wrap:pretty}
+.ap-cod{width:100%;margin-top:20px;padding:14px 16px 15px;border-radius:14px;background:#F4F4F1}
+.ap-cod small,.ap-cod span{display:block;font-size:13px;color:#5F5F68}
+.ap-cod b{display:block;margin:2px 0 4px;font-size:38px;line-height:1.1;font-weight:700;letter-spacing:.16em;text-indent:.16em;font-variant-numeric:tabular-nums}
+.ap-va{display:flex;align-items:center;gap:9px;margin-top:18px;font-size:14px;color:#5F5F68}
+.ap-va i{width:9px;height:9px;border-radius:50%;background:#F26522;animation:apLate 1.4s ease-in-out infinite}
+@keyframes apLate{50%{opacity:.25;transform:scale(.8)}}
+.ap-volver{margin-top:12px;min-height:44px;padding:0 18px;border:0;border-radius:12px;background:none;font:600 15px/1 inherit;font-family:inherit;color:#5F5F68;cursor:pointer}
+.ap-volver:hover{color:#B4461A}
+.ap-volver:focus-visible,.ap-q:focus-visible{outline:2px solid #F26522;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.ap-va i{animation:none}}
+/* En la ficha de Personal */
+.pc .ap-f .v{display:flex;align-items:center;gap:10px}
+.pc .ap-q{min-height:32px;padding:0 10px;border:1px solid var(--pc-line2);border-radius:9px;background:var(--pc-panel);font:inherit;font-size:12.5px;font-weight:700;color:var(--pc-red);cursor:pointer}
+.pc .ap-n{font-size:13px;color:var(--pc-ink2)}

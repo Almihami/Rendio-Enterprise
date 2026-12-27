@@ -32,9 +32,9 @@
   async function renderWorkers() {
     const list = $('#workers-list');
     list.innerHTML = '<p class="text-sm text-slate-500">Cargando…</p>';
-    let admins, drivers, strikeCounts, weekSusp, rulesRows, sched, closedShifts, deleted, pedidos;
+    let admins, drivers, strikeCounts, weekSusp, rulesRows, sched, closedShifts, deleted, pedidos, aparatos;
     try {
-      [admins, drivers, strikeCounts, weekSusp, rulesRows, sched, closedShifts, deleted, pedidos] = await Promise.all([
+      [admins, drivers, strikeCounts, weekSusp, rulesRows, sched, closedShifts, deleted, pedidos, aparatos] = await Promise.all([
         Api.listAdmins({ includeInactive: true }), Api.listAllDriversForAdmin(),
         Api.getActiveStrikeCounts().catch(() => new Map()),
         Api.getWeekSuspensions(state.currentWeek).catch(() => new Map()),
@@ -45,6 +45,8 @@
         // Solicitudes de contraseña (0104) de conductores y jefes; las de los
         // tripulantes salen en Rutas › Tripulantes (usuarios.js).
         usrPedidosClave(['driver', 'admin', '']),
+        // Aparatos de las cuentas de jefe y finanzas (0208): solo le contesta a quien los aprueba.
+        window.RendioAparatos ? RendioAparatos.lista() : null,
       ]);
     } catch (e) {
       list.innerHTML = `<p class="text-sm text-rose-600">Error cargando personal: ${escapeHtml(e.message)}</p>`;
@@ -133,7 +135,7 @@
     const SI = '<svg class="pc-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>';
 
     list.classList.add('pc');
-    list.innerHTML = `<div id="pc-pw"></div><div class="md">
+    list.innerHTML = `<div id="pc-ap"></div><div id="pc-pw"></div><div class="md">
       <div class="mdlist">
         <div class="lh"><div class="pc-search">${SI}<input id="pc-q" placeholder="Buscar persona…" autocomplete="off"></div></div>
         <div id="pc-rows"></div>
@@ -236,6 +238,7 @@
               : (p.strikes === 0 ? `<p style="font-size:13px;color:var(--pc-ink2)">Sin strikes en ${mesActual}. Historial limpio.</p>`
                  : `<div style="display:flex;align-items:center;gap:12px">${strikesEl(p)}<span style="font-size:13px;color:var(--pc-ink2)">${p.strikes} de ${lim} activos en ${mesActual}. Al llegar a ${lim} queda suspendido la semana siguiente. Abre el historial para el detalle.</span></div>`)}
           </div>
+          ${adm && window.RendioAparatos ? RendioAparatos.fichaHTML(aparatos, p.id) : ''}
           ${adm ? '' : `<div class="dblock full">
             <h3>Kilometraje acumulado</h3>
             <div style="display:flex;align-items:baseline;gap:10px">
@@ -292,6 +295,15 @@
       usrPedidoAccion(b, pedidos, (l) => { pedidos = l; paintPw(); }, refreshPeople);
     });
     paintPw();
+    // Los aparatos por aprobar, también arriba. «Quitar» está en la ficha de cada jefe.
+    const apEl = list.querySelector('#pc-ap');
+    const paintAp = () => { apEl.innerHTML = aparatos ? RendioAparatos.esperaHTML(aparatos) : ''; };
+    const apToca = async (e) => {
+      const b = e.target.closest('[data-ap]'); if (!b || b.disabled) return;
+      const l = await RendioAparatos.decidir(b); if (l) { aparatos = l; paintAp(); paint(); }
+    };
+    apEl.addEventListener('click', apToca); detEl.addEventListener('click', apToca);
+    paintAp();
     list.querySelector('#pc-q').addEventListener('input', paint);
     paint();
   }

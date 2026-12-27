@@ -54,6 +54,13 @@
   // Boot
   // ====================================================================
 
+  // El perfil con el que se entra. Una cuenta de jefe o de finanzas en un aparato sin aprobar no pasa de aquí (0208, aparatos.js):
+  // lanza un error con .aparato y se le muestra la espera.
+  async function perfilDeSesion() {
+    const p = await Api.getCurrentProfile();
+    return window.RendioAparatos ? RendioAparatos.revisar(p) : p;
+  }
+
   async function boot() {
     // Safety net: el splash se quita siempre a los 5s, pase lo que pase.
     setTimeout(dismissSplash, 5000);
@@ -88,7 +95,7 @@
     try {
       const session = await Api.getSession();
       if (session) {
-        const profile = await Api.getCurrentProfile();
+        const profile = await perfilDeSesion();
         if (!profile) {
           // Un tripulante que verificó su correo y cerró la app antes de
           // terminar el paso 3 cae exactamente aquí: tiene sesión y no tiene
@@ -116,8 +123,11 @@
         }
       }
     } catch (e) {
-      console.error(e);
-      nextAction = () => showLogin('No pudimos verificar tu sesión. Inicia sesión de nuevo.');
+      if (e.aparato) nextAction = () => { showLogin(); RendioAparatos.esperar(e.aparato); };
+      else {
+        console.error(e);
+        nextAction = () => showLogin('No pudimos verificar tu sesión. Inicia sesión de nuevo.');
+      }
     }
 
     await splashHold;
@@ -334,7 +344,7 @@
     btn.textContent = 'Entrando…';
     try {
       await Api.signIn(email, password);
-      const profile = await Api.getCurrentProfile();
+      const profile = await perfilDeSesion();
       if (!profile) throw new Error('Tu cuenta no tiene perfil asociado.');
       if (profile.deleted_at) {
         await Api.signOut();
@@ -345,7 +355,8 @@
       if (profile.must_change_password) await openCambiarMiClave({ forced: true });
       await enterApp();
     } catch (err) {
-      showLogin(err.message || 'Error iniciando sesión');
+      if (err.aparato) { showLogin(); RendioAparatos.esperar(err.aparato); }
+      else showLogin(err.message || 'Error iniciando sesión');
     } finally {
       btn.disabled = false;
       btn.textContent = 'Entrar';

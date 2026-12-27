@@ -4515,6 +4515,7 @@ html,body{overflow-x:hidden}
 .usr-pw-head b { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .usr-pw-head span { display: block; font-size: 12.5px; color: var(--ink2, #5B554C); margin-top: 3px; line-height: 1.45; }
 .usr-pw-n { font-size: 12px; font-weight: 800; background: var(--orange, #F26522); color: #fff; border-radius: 999px; padding: 1px 8px; }
+.usr-pw-head .usr-pw-n { color: #fff; margin: 0; line-height: 1.5; }
 .usr-pw-list { display: flex; flex-direction: column; gap: 6px; margin-top: 11px; }
 .usr-pw-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--panel, #fff); border-radius: 11px; padding: 9px 12px; }
 .usr-pw-who { min-width: 0; }
