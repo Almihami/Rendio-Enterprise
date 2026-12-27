@@ -67,6 +67,18 @@
 .opx .o-mas1{grid-column:1/-1;display:flex;align-items:center;gap:6px;min-height:44px;margin:2px 0 -8px;padding:0;border:0;border-top:1px solid var(--o-ln);background:none;font-size:14.5px;font-weight:600;color:var(--o-tx2)!important}
 .opx .o-sel{grid-column:1/-1;min-height:44px;margin:6px 0 -8px;border:0;background:none;font-size:14.5px;font-weight:600;color:var(--o-accd)!important}
 
+/* El tiempo de espera en la puerta */
+.opx .o-esp{grid-column:1/-1;display:flex;align-items:center;gap:14px;margin-top:14px;padding:11px 14px 11px 11px;border-radius:16px;background:var(--o-accs)}
+.opx .o-aro{position:relative;flex:none;width:62px;height:62px}
+.opx .o-aro svg{width:100%;height:100%;transform:rotate(-90deg)}
+.opx .o-aro circle{fill:var(--o-card);stroke:var(--o-soft2);stroke-width:5}
+.opx .o-aro .o-arp{fill:none;stroke:var(--o-acc);stroke-linecap:round}
+.opx .o-aro b{position:absolute;inset:0;display:grid;place-items:center;font-size:18px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.opx .o-est{min-width:0}.opx .o-est b{display:block;font-size:16.5px;line-height:1.25;font-weight:700}
+.opx .o-est small{display:block;margin-top:2px;font-size:14px;line-height:1.35;color:var(--o-tx2)}
+.opx .o-esp.ya{background:var(--o-oks)}.opx .o-esp.ya .o-est b,.opx .o-esp.ya .o-aro b{color:var(--o-ok)}
+.opx .o-esp.ya .o-arp{display:none}.opx .o-esp.ya .o-aro circle{stroke:#10B981}
+
 /* La que sigue: el degradado de siempre (naranja = salida, verde = llegada). */
 .opx .o-v.sig,.opx .o-w.sig{--to:#F26522;--o-tx:#F6F1E7;--o-tx2:#C9C1B3;--o-tx3:#C9C1B3;--o-ln:rgba(246,241,231,.12);--o-soft:rgba(246,241,231,.14);--o-accd:#FFB48C;--o-am:#FFB48C;--o-ok:#6EE7B7;--o-bad:#FDA4A4;
   background:#1B1712;background:radial-gradient(circle at 105% -5%,color-mix(in srgb,var(--to) 46%,transparent),transparent 62%),#1B1712;color:#F6F1E7;border-radius:24px;padding:18px 16px 10px;box-shadow:0 18px 34px -18px rgba(27,23,18,.65)}

@@ -332,6 +332,14 @@
     if (a.cod || a.espera) return (a.cod ? `<button type="button" data-o="sin">Sin código</button>` : '') + (m.sal ? `<button type="button" data-o="no">No se presentó <time class="o-rj"></time></button>` : `<button type="button" data-o="no">No llegó</button>`) + nov + so;
     return (cur ? (a.nav ? `<button type="button" data-o="waze">${ic('Nav', 17)}Cómo llegar</button>` : '') : mapa) + nov + so;
   }
+  // El tiempo de espera en la puerta: arranca al marcar «Llegué» y dura lo de Ajustes
+  // (aux_wait_minutes). Los números los pone reloj() cada segundo, sin repintar la tarjeta.
+  const ARO = 2 * Math.PI * 27;
+  function enPuerta(m) { const s = m.mia && m.est === 'cur' && S(m.v), l = s && s.phase === 'at' && m.v.legs[s.idx]; return l && l.k === 'pick' ? l : null; }
+  function espera(m) {
+    const l = enPuerta(m); if (!l) return '';
+    return `<div class="o-esp" role="timer"><span class="o-aro"><svg viewBox="0 0 62 62" aria-hidden="true"><circle cx="31" cy="31" r="27"></circle><circle class="o-arp" cx="31" cy="31" r="27" style="stroke-dasharray:${ARO}"></circle></svg><b></b></span><span class="o-est"><b></b><small></small></span></div>`;
+  }
   function tarjeta(m, a) {
     const c = m.mia && m.est === 'cur', sg = m.mia && !m.est && !m.venc && O.ver === 'mias' && !M.active() && (sig() || {}).aid === m.aid;
     const road = c && S(m.v).phase === 'road' && O.ver === 'mias', verMapa = road || O.mapa === m.aid;
@@ -348,6 +356,7 @@
     return `<article class="o-v${sg ? ' sig' + (m.sal ? '' : ' lle') : ''}${m.nueva ? ' o-nue' : ''}" data-aid="${esc(m.aid)}" aria-label="${m.sal ? 'Salida' : 'Llegada'} de las ${esc(laDe(m))}">`
       + `<span class="o-tl${m.sal ? '' : ' l'}">${ico(m)}</span><span><span class="o-hr">${esc(titulo(m))}</span><span class="o-su">${sub(m)}</span></span>`
       + (cierra ? `<button type="button" class="o-cer" data-o="ab" data-aid="${esc(m.aid)}" aria-expanded="true" aria-label="Cerrar">${ic('ChevronUp', 22)}</button>` : '')
+      + (suya ? espera(m) : '')
       + (m.nota ? `<span class="o-pr am">${esc(m.nota)}</span>` : '')
       + (verMapa ? `<div class="o-mh" data-mapa="${esc(m.aid)}"></div>` : '')
       + `<div class="o-pp">${m.g.map((x, i) => persona(m, x, i, suya ? a : null)).join('')}</div>${pie}</article>`;
@@ -617,8 +626,14 @@
     u.style.setProperty('--op-b', ((p.hidden || O.fuera ? 0 : p.offsetHeight) + n.offsetHeight + 10) + 'px');
   }
   function reloj() {
-    const v = M.active(), e = q('.o-rj'); if (!v || !e) return;
-    const t = M.waitLeft(v); e.textContent = t > 0 ? seg(t) : '';
+    const v = M.active(); if (!v) return;
+    const t = M.waitLeft(v), e = q('.o-rj'), w = q('.o-esp'); if (e) e.textContent = t > 0 ? seg(t) : '';
+    if (!w) return;
+    const l = v.legs[S(v).idx] || {}, f = first(l.name), ya = t <= 0, [n, tt, tx] = ['.o-aro>b', '.o-est>b', '.o-est>small'].map((c) => w.querySelector(c));
+    const di = (el, x) => { if (el.textContent !== x) el.textContent = x; };
+    w.classList.toggle('ya', ya); w.querySelector('.o-arp').style.strokeDashoffset = String(ARO * (1 - Math.min(1, Math.max(0, t) / M.waitSec())));
+    di(n, ya ? '0:00' : seg(t)); di(tt, ya ? 'Espera cumplida' : 'Tiempo de espera');
+    di(tx, ya ? `Si ${f} no sale, marca «No se presentó»` : l.guest ? `${f} no tiene la app: llama si no sale` : `${f} ve este mismo reloj en su app`);
   }
 
   // ── El mapa: uno solo, dentro de la tarjeta; no se rehace en cada toque ───────────

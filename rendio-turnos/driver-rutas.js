@@ -3256,7 +3256,7 @@
   window.DriverRutas._m = {
     RT, S, MDE, FAR_APT_KM, FAR_HOME_KM, RT_ON, RT_NO, RT_KINDS, RT_CAT,
     esc, ic, btn, first, crew, vById, active, names, quiet, hasUnit, unitTxt, present, flCode, flightOf, flightsOf, flSeguible, llegadaDe, horaV,
-    madrugadaDe, reservaTxt, bogHM, kmTxt, fmtSec, hav, legPt, road, cssVar, waitLeft, waitMin, codeLen, esNueva, night, host, bDia, despachoOn, abiertaOtra,
+    madrugadaDe, reservaTxt, bogHM, kmTxt, fmtSec, hav, legPt, road, cssVar, waitLeft, waitMin, waitSec, codeLen, esNueva, night, host, bDia, despachoOn, abiertaOtra,
     load, save, write, writeErr, retener, soltarRetenidas, quitarRetenida, vivoTick, repaintBase, encajarSePuede,
     start, arrive, drop, finish, leaveApt, advance, board, setRes, noShow, markEnRoute, gpsStart, gpsStop, wakeSync,
     openSheet, closeSheet, reportOpen, flightOpen, chatSync, chatSend, chatPaint, syncUnread, porVerPintar, porVerQuitar,
