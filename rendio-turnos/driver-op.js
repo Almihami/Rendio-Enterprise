@@ -241,7 +241,7 @@
   // «Deben estar»: la hora que puso el jefe; si la vuelta no la trae (al publicar se rehace),
   // la presentación más temprana menos el colchón de JMC, igual que en Asignación.
   function deben(m) {
-    if (m.dl || !m.pres) return m.dl || '';
+    if (!m.sal || m.dl || !m.pres) return (m.sal && m.dl) || '';   // en una llegada nadie «debe estar»
     let c = 10; try { c = Number((state.settings || {}).route_airport_buffer_min) || 10; } catch (e) { /* el de siempre */ }
     const t = msDe(m.pres, isFinite(m.t0) ? m.t0 : Date.now());
     return isFinite(t) ? M.bogHM(t - c * MIN) : '';
