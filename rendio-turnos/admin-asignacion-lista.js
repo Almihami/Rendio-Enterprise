@@ -180,7 +180,7 @@
     if (t.modo === 'drv') return `<span class="al-dr" title="${esc(t.drv.name)}"><span class="al-av" aria-hidden="true">${esc(primero(t.drv.name)[0])}</span><span class="al-qn"><b>${M.hl(corto(t.drv.name))}</b>${abajo}</span></span>`;
     const pil = t.modo === 'deleg' ? `<span class="al-no al-dl">Delegada${t.deleg.name ? '<br>' + M.hl(t.deleg.name) : ''}</span>`
       : t.modo === 'espera' ? '<span class="al-no al-dl" title="El sistema se la da al carro que esté en JMC cuando el vuelo confirme la hora">En espera</span>'
-        : t.modo === 'tomar' ? '<span class="al-no al-dl" title="La ven los conductores del turno en «Vueltas para tomar»">Para tomar</span>'
+        : t.modo === 'tomar' ? '<span class="al-no al-dl" title="' + texto('La ven los conductores del turno en «Vueltas para tomar»') + '">Para tomar</span>'
           : `<span class="al-no${t.hecha ? ' al-dl' : ''}">Sin conductor</span>`;
     return `<span class="al-dr al-dr--p">${pil}${abajo}</span>`;
   };
@@ -1003,6 +1003,8 @@
   }, true);
 
   // Las hojas y los avisos de siempre hablan del «tablero»; aquí es la lista. Solo cambia la palabra.
-  const texto = (s) => String(s == null ? '' : s).replace(/\bdel tablero\b/g, 'de la lista').replace(/\bal tablero\b/g, 'a la lista').replace(/\bel tablero\b/g, 'la lista').replace(/\bEl tablero\b/g, 'La lista').replace(/\bPublicar plan\b/g, 'Publicar');
+  // Con la app nueva del conductor, las que nadie ha tomado se ven en «Todas».
+  const opNueva = () => { try { return !!(state.settings && state.settings.operacion_nueva === true); } catch (e) { return false; } };
+  const texto = (s) => (opNueva() ? String(s == null ? '' : s).replace(/«Vueltas para tomar»/g, '«Todas»') : String(s == null ? '' : s)).replace(/\bdel tablero\b/g, 'de la lista').replace(/\bal tablero\b/g, 'a la lista').replace(/\bel tablero\b/g, 'la lista').replace(/\bEl tablero\b/g, 'La lista').replace(/\bPublicar plan\b/g, 'Publicar');
   window.RendioAsignacionLista = { activa, texto, lista, detalle, barra, abrir, cerrar, soltar, ocupado, irA, medir, _st: st };
 })();
