@@ -2947,6 +2947,7 @@
   let lastFocus = null;
   function openSheet(html) {
     lastFocus = document.activeElement;
+    const vl = vistaL(); if (vl) html = vl.texto(html);
     el.sheet.innerHTML = '<div class="rv2-handle" aria-hidden="true"></div>' + html;
     el.sheet.hidden = false; el.scrim.hidden = false;
     const f = el.sheet.querySelector('[aria-checked="true"]:not(:disabled), .rv2-opt:not(:disabled), .rv2-sh-foot .rv2-btn--cta:not(:disabled), button:not([data-act="sclose"]):not(:disabled)');
@@ -3535,6 +3536,7 @@
   // ms (17-nov): cuánto se queda un aviso largo que hay que alcanzar a leer.
   function toast(msg, withUndo = false, ms = 0) {
     if (!el.toast) return;
+    { const vl = vistaL(); if (vl) msg = vl.texto(msg); }
     el.toast.innerHTML = `<span>${esc(msg)}</span>${withUndo && hist.length ? '<button data-act="undo">Deshacer</button>' : ''}`;
     el.toast.hidden = false; clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { el.toast.hidden = true; }, ms || (withUndo ? 6000 : 3200));

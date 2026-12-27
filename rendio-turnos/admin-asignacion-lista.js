@@ -201,13 +201,19 @@
     return `Salida<i class="al-sep"> · </i><span class="al-cap">${t.gente.length > 1 ? 'deben' : 'debe'} estar ${hhmm(t.debe)}</span>`;
   };
   const rojosHTML = (t) => t.rojos.map((x) => `<p class="al-rj">${x}</p>`).join('') + (t.gris ? `<p class="al-gs">${t.gris}</p>` : '');
+  // En una llegada, por hora del vuelo (en el detalle sigue el orden en que los deja).
+  function enOrden(t) {
+    const l = t.gente.map((p, i) => [p, i]), b = t.lle ? (t.gente.find((p) => p.hora != null) || {}).hora : null;
+    const k = (p) => (p.hora == null ? 1e6 : (p.hora - b + 2160) % 1440);
+    return b == null ? l : l.sort((x, y) => k(x[0]) - k(y[0]) || x[1] - y[1]);
+  }
   function tarjetaHTML(t) {
     const aqui = !celu() && st.lat === 'det' && st.sel === t.id;
     const av = rojosHTML(t);
     return `<div class="al-v${t.hecha || t.fin ? ' al-vieja' : ''}" role="group" tabindex="0" data-k="${esc(t.id)}" data-fk="v:${esc(t.id)}" ${attrFila(t)}${aqui ? ' aria-current="true"' : ''} aria-label="${esc(`${t.lle ? 'Llegada' : 'Salida'} ${t.hora}, ${t.carro}. Tocar para ver el recorrido`)}">`
       + `<span class="al-tl${t.lle ? ' al-l' : ''}">${t.lle ? I.llega : I.sale}</span>`
       + `<span class="al-cu1"><span class="al-hr">${t.hora}</span><span class="al-su">${subTxt(t)}${t.enCurso ? '<span class="al-ec">En curso</span>' : ''}</span></span>`
-      + `<div class="al-pp">${t.gente.map((p, i) => persHTML(t, p, i)).join('')}</div>${quienHace(t)}`
+      + `<div class="al-pp">${enOrden(t).map(([p, i]) => persHTML(t, p, i)).join('')}</div>${quienHace(t)}`
       + `${av ? `<div class="al-avs">${av}</div>` : ''}${tresHTML(t, 'li')}</div>`;
   }
   // Los 3 botones de siempre, en el mismo sitio y en TODAS. Se abren ahí mismo.
@@ -996,5 +1002,7 @@
     e.preventDefault(); e.stopPropagation();
   }, true);
 
-  window.RendioAsignacionLista = { activa, lista, detalle, barra, abrir, cerrar, soltar, ocupado, irA, medir, _st: st };
+  // Las hojas y los avisos de siempre hablan del «tablero»; aquí es la lista. Solo cambia la palabra.
+  const texto = (s) => String(s == null ? '' : s).replace(/\bdel tablero\b/g, 'de la lista').replace(/\bal tablero\b/g, 'a la lista').replace(/\bel tablero\b/g, 'la lista').replace(/\bEl tablero\b/g, 'La lista').replace(/\bPublicar plan\b/g, 'Publicar');
+  window.RendioAsignacionLista = { activa, texto, lista, detalle, barra, abrir, cerrar, soltar, ocupado, irA, medir, _st: st };
 })();

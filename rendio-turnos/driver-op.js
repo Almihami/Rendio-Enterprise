@@ -177,6 +177,14 @@
     const l = mias().filter((m) => !m.est && !m.venc);
     return l.find((m) => m.aid === O.sel) || l[0] || null;
   }
+  // De otro día de turno y todavía lejos: por la noche ya le salen las de mañana, y lo que
+  // sigue no es iniciarlas sino terminar el turno. Devuelve «mañana», «hoy» o el día.
+  function otroDia(m) {
+    const v = m && m.v; if (!v || m.est || !(m.t0 - Date.now() > 3 * 3600000)) return '';
+    const hoy = M.bDia(new Date().toISOString()); if (!v.opDay || v.opDay <= ((O.board && O.board.day) || hoy)) return '';
+    const d = Math.round((Date.parse(v.day + 'T12:00:00Z') - Date.parse(hoy + 'T12:00:00Z')) / 86400000);
+    return d < 1 ? 'hoy' : d === 1 ? 'mañana' : 'el ' + new Date(v.day + 'T12:00:00Z').toLocaleDateString('es-CO', { weekday: 'long', timeZone: 'UTC' });
+  }
   // Las mías que ya terminé: las del teléfono y las que la base cerró.
   function misHechas() {
     const t = mias(), ids = new Set(t.map((m) => m.aid));
@@ -190,7 +198,7 @@
     const v = M.active();
     if (!v) {
       const n = sig();
-      if (n) return { tx: `Iniciar la de las ${laDe(n)}`, k: 'ini', m: n };
+      if (n && !otroDia(n)) return { tx: `Iniciar la de las ${laDe(n)}`, k: 'ini', m: n };
       return { tx: 'Terminar turno', k: 'fin', gris: true };
     }
     const m = deMotor(v), s = S(v), st = v.legs[s.idx], en = s.phase === 'at';
@@ -243,6 +251,7 @@
   function falta(m) {
     const d = Math.round((m.t0 - Date.now()) / MIN), pr = sig(), p = pr && pr.aid === m.aid;
     if (!isFinite(d)) return laDe(m);
+    const od = otroDia(m); if (od) return mayus(`${od} a las ${laDe(m)}`);
     return d < 1 ? 'Sigue ahora' : `${p ? 'Sigue en' : 'En'} ${cuanto(d)}`;
   }
   function titulo(m) {
@@ -331,7 +340,7 @@
     let pie = '';
     if (m.mia && m.v && m.est !== 'done') {
       if (M.armaLlegada(m.v)) pie += `<button type="button" class="o-mas1" data-rt="addpax" data-v="${esc(m.v.id)}">${ic('Plus', 17)}Agregar a alguien</button>`;
-      const otra = O.ver === 'mias' && !M.active() && !m.est && !suya;
+      const otra = O.ver === 'mias' && !M.active() && !m.est && !suya && !otroDia(m);
       if (otra) pie += `<button type="button" class="o-sel" data-o="elige" data-aid="${esc(m.aid)}">Hacer esta primero</button>`;
       if (O.ver === 'todas' || !suya) pie += `<span class="o-qu">${acciones(m)}</span>`;
     }
@@ -663,7 +672,7 @@
     } else if (k === 'dejo') dejar(a);
     paint(true);
   }
-  function finTxt(m) { const n = sig(); return `Terminaste la de las ${laDe(m)}.${n ? ` Sigue la de las ${laDe(n)}` : ''}`; }
+  function finTxt(m) { const n = sig(), od = n && otroDia(n); return `Terminaste la de las ${laDe(m)}.${od ? ` La próxima es ${od} a las ${laDe(n)}` : n ? ` Sigue la de las ${laDe(n)}` : ''}`; }
   function dejar(a, ya) {
     const m = a.m, st = m.v.legs[S(m.v).idx], pt = st ? legPt(st) : null, km = RT.lastPos && RT.sharing && pt ? hav(RT.lastPos, pt) : null;
     const lim = st && st.k === 'apt' ? M.FAR_APT_KM : M.FAR_HOME_KM;

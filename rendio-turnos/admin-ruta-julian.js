@@ -558,13 +558,13 @@
       + `<small>El tablero queda como el texto, sin repetidos. ${quedan ? `${quedan} ${quedan === 1 ? 'pedido que no está en el texto queda' : 'pedidos que no están en el texto quedan'} sin carro (en Avisos).` : 'Nadie queda sin carro.'} Las vueltas que no cambian se quedan con su conductor; lo que ya arrancó no se toca.</small></span></label>`
       + `<label class="rj-modo-op"><input type="radio" name="rj-modo" value="parte"${st.modo === 'parte' ? ' checked' : ''}><span><b>Solo cambiar estas vueltas</b>`
       + '<small>Para cuando pegas unas pocas: el resto del tablero queda como está.</small></span></label></div>';
-    const enTexto = (x) => (enLista() ? x.replace(/al tablero/g, 'a la lista').replace('El tablero queda', 'La lista queda').replace('el resto del tablero queda', 'el resto de la lista queda') : x);
+    const enTexto = (x) => (enLista() ? W.RendioAsignacionLista.texto(x) : x);
     prev.innerHTML = enTexto(resumen + modo + h);
     const pub = document.querySelector('#rv2-sheet [data-rj="publicar"]');
     if (pub) {
       pub.disabled = !(nOk + nGuest + nCrear) || nRev > 0 || nFalta > 0 || st.ocupado;
       const nCon = nOk + nCrear;
-      pub.textContent = st.ocupado ? (nCrear ? `Creando ${nCrear} ${nCrear === 1 ? 'pedido' : 'pedidos'}…` : 'Pasando al tablero…') : nFalta ? `Falta elegir ${nFalta}` : nCon ? `${alTablero()} · ${nCon}${nGuest ? ` y ${nGuest} sin cuenta` : ''}` : (nGuest ? `${alTablero()} · ${nGuest} sin cuenta` : alTablero());
+      pub.textContent = st.ocupado ? (nCrear ? `Creando ${nCrear} ${nCrear === 1 ? 'pedido' : 'pedidos'}…` : enTexto('Pasando al tablero…')) : nFalta ? `Falta elegir ${nFalta}` : nCon ? `${alTablero()} · ${nCon}${nGuest ? ` y ${nGuest} sin cuenta` : ''}` : (nGuest ? `${alTablero()} · ${nGuest} sin cuenta` : alTablero());
     }
   }
   // Los bloques para la base: horas resueltas a fecha y hora; un bloque con
