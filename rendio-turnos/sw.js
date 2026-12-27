@@ -6,7 +6,7 @@
 //   - Llamadas a Supabase: NUNCA cachear (datos sensibles + necesitan estar
 //     frescos siempre). Pasan directo a la red.
 
-const CACHE_VERSION = 'rendio-turnos-v315';
+const CACHE_VERSION = 'rendio-turnos-v316';
 const OFFLINE_URL = '/offline.html';
 const APP_SHELL = [
   '/',
@@ -130,6 +130,7 @@ const APP_SHELL = [
   '/admin-acomodar.js',
   '/admin-cadena.js',
   '/admin-whatsapp.js',
+  '/admin-asignacion-lista.js',
   '/auxiliar.js',
   '/driver-rutas.js',
   '/driver-op.js',
@@ -179,6 +180,7 @@ const APP_SHELL = [
   '/admin-tiempos-reales.css',
   '/vuelos.css',
   '/admin-rutas-v2.css',
+  '/admin-asignacion-lista.css',
   '/manifest.json',
   '/assets/navidad/telon.svg',
   '/assets/navidad/cenefa.svg',

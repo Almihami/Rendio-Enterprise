@@ -515,10 +515,14 @@
   let bound = false;
   const el = {};
   const root = () => $('#routes-v2');
+  // 26-dic-2026 · la vista en lista (admin-asignacion-lista.js), detrás del interruptor
+  // app_settings.asignacion_lista (0205). Apagado, esto da null y todo sigue como siempre.
+  const vistaL = () => { const m = window.RendioAsignacionLista; try { return m && m.activa() ? m : null; } catch (_) { return null; } };
   const esCajon = () => { const r = root(); return !!r && r.dataset.lay === 'cajon'; };
 
   function medir() {
     const r = root(); if (!r || r.hidden) return;
+    const vl = vistaL(); if (vl) vl.medir();
     const C = r.clientWidth;
     if (mq('(max-width: 767px)')) { r.dataset.lay = 'cajon'; r.dataset.fila = 'tarjeta'; r.dataset.det = ''; return; }
     if (!C) return;
@@ -1242,7 +1246,7 @@
   // (Volver a pegar, Excel del día, Quitar la ruta) y cada vuelta pegada va en la
   // lista, en su hora, con la etiqueta «Ruta de Julián» y sus botones (conductor,
   // Delegar, Cambiar hora: admin-ruta-julian.js · filaLista).
-  const hayPegadas = () => !!(ui.manual && ui.manual.mixto && !ui.cargando && window.RendioRutaJulian && typeof window.RendioRutaJulian.filaLista === 'function');
+  const hayPegadas = () => !!(ui.manual && (ui.manual.mixto || vistaL()) && !ui.cargando && window.RendioRutaJulian && typeof window.RendioRutaJulian.filaLista === 'function');
   const minDelDia = (iso) => (Date.parse(iso) - Date.parse((rt.day || ui.dia) + 'T00:00:00-05:00')) / 60000;
   // Quien va en una vuelta pegada salió de rt.aux (rearmarPublicado): su pedido está en rt.rv2AuxPegadas.
   function auxPegada(rid) {
@@ -1581,6 +1585,7 @@
       if (dia) await cargarDia(dia);
       toast(r && r.unchanged ? `${nm} ya iba en esa vuelta.`
         : `${nm} pasó a la vuelta de las ${r && r.start_at ? hmIso(r.start_at) : ''}${r && r.driver_name ? ' con ' + String(r.driver_name).split(' ')[0] : ''} · ya se avisó${r && r.pax > 4 ? ` · ojo: van ${r.pax}` : ''}.`, true);
+      return !(r && r.unchanged);
     } catch (e) {
       // 5-dic-2026: con el tablero sin cambios pendientes no hay nada que perder: se
       // vuelve a leer el día (casi siempre falla porque la pantalla estaba vieja y esa
@@ -1833,6 +1838,7 @@
   }
 
   function renderList() {
+    const vl = vistaL(); if (vl) return vl.lista();
     const vacio = emptyHTML();
     const buscando = !!(ui.q && ui.q.trim());
     const peg = barraPegadas(buscando);
@@ -1971,6 +1977,7 @@
   }
 
   function renderDetail() {
+    const vl = vistaL(); if (vl) return vl.detalle();
     const r = ui.sel && D.byId[ui.sel];
     if (!r) {
       ui.moving = null;
@@ -2062,13 +2069,11 @@
     $('#rv2-h-ok').addEventListener('click', () => {
       const msg = $('#rv2-h-msg');
       const decir = (t) => { msg.textContent = t; msg.hidden = !t; };
-      const ids = rt.order[laneId] || [];
+      let quiero;
       if (lle) {
         const x = ins()[0], m = x ? deHM(x.value, Number(x.getAttribute('data-orig'))) : null;
         if (m == null) return decir('Pon la hora en que sale el carro.');
-        snapshot('hora');
-        lane.start = aHM(m);
-        rt.horasPub[laneId] = { start: lane.start, sig: ids.join(','), etas: {} };
+        quiero = { start: m };
       } else {
         const etas = {};
         for (const x of ins()) {
@@ -2076,20 +2081,37 @@
           if (m == null) return decir('Cada recogida necesita su hora.');
           etas[x.getAttribute('data-crew')] = m;
         }
-        const enOrden = ids.map((k) => etas[k]);
-        if (enOrden.some((m, i) => i && m < enOrden[i - 1])) return decir('Las horas van en el orden del recorrido: una recogida no puede quedar antes de la anterior. Para cambiar el orden, mueve a la persona.');
-        snapshot('hora');
-        lane.start = aHM(enOrden[0]);
-        rt.horasPub = rt.horasPub || {};
-        rt.horasPub[laneId] = { start: lane.start, sig: ids.join(','), etas };
+        quiero = { etas };
       }
-      closeSheet();
-      // 6-dic-2026: el aviso decía la hora VIEJA («Horas de Carro 1 de las 10:30 cambiadas») y
-      // la tarjeta ya mostraba 10:32: se leía como si no hubiera cambiado. Ahora dice de cuál a cuál.
-      const antesHM = hhmm(inicioDe(r).at), ahoraHM = hhmm(rtToMin(lane.start));
-      commit(antesHM !== ahoraHM ? `Horas de ${r.vehicle} cambiadas: ${antesHM} → ${ahoraHM} · se avisan al publicar`
-        : `Horas de ${r.vehicle} (${antesHM}) cambiadas · se avisan al publicar`);
+      const falla = ponerHoras(laneId, quiero, closeSheet);
+      if (falla) return decir(falla);
     });
+  }
+  // Las horas de una vuelta del tablero, puestas a mano (minutos del día). Llegada:
+  // { start }; salida: { etas: { llave: min } }. Devuelve el motivo si no se puede.
+  function ponerHoras(laneId, quiero, antes) {
+    const lane = rtLaneOf(laneId), r = D && D.byId[laneId];
+    if (!lane || !horaEditable(r)) return 'Esta vuelta ya no se puede cambiar.';
+    const ids = rt.order[laneId] || [];
+    rt.horasPub = rt.horasPub || {};
+    if (r.type === 'llegada') {
+      snapshot('hora');
+      lane.start = aHM(quiero.start);
+      rt.horasPub[laneId] = { start: lane.start, sig: ids.join(','), etas: {} };
+    } else {
+      const enOrden = ids.map((k) => quiero.etas[k]);
+      if (enOrden.some((m, i) => i && m < enOrden[i - 1])) return 'Las horas van en el orden del recorrido: una recogida no puede quedar antes de la anterior. Para cambiar el orden, mueve a la persona.';
+      snapshot('hora');
+      lane.start = aHM(enOrden[0]);
+      rt.horasPub[laneId] = { start: lane.start, sig: ids.join(','), etas: quiero.etas };
+    }
+    if (antes) antes();
+    // 6-dic-2026: el aviso decía la hora VIEJA («Horas de Carro 1 de las 10:30 cambiadas») y
+    // la tarjeta ya mostraba 10:32: se leía como si no hubiera cambiado. Ahora dice de cuál a cuál.
+    const antesHM = hhmm(inicioDe(r).at), ahoraHM = hhmm(rtToMin(lane.start));
+    commit(antesHM !== ahoraHM ? `Horas de ${r.vehicle} cambiadas: ${antesHM} → ${ahoraHM} · se avisan al publicar`
+      : `Horas de ${r.vehicle} (${antesHM}) cambiadas · se avisan al publicar`);
+    return '';
   }
   function abrirDatos(crewId) {
     const a = aux(crewId);
@@ -2140,7 +2162,7 @@
     el.mapNote.textContent = o.note || '';
     el.mapNote.classList.toggle('is-prev', !!o.preview);
     if (typeof L === 'undefined' || !r || typeof rtCoordsOf !== 'function') { el.map.innerHTML = '<div class="rv2-nomap">El mapa no está disponible en este momento.</div>'; mapa.m = null; return; }
-    const coords = r.stops.map((s) => ({ s, p: rtCoordsOf(s.crewId) })).filter((x) => x.p && isFinite(x.p.lat) && isFinite(x.p.lng));
+    const coords = r.stops.map((s) => ({ s, p: s.p || rtCoordsOf(s.crewId) })).filter((x) => x.p && isFinite(x.p.lat) && isFinite(x.p.lng));
     const pts = r.type === 'llegada' ? [RT_AIRPORT, ...coords.map((x) => x.p)] : [...coords.map((x) => x.p), RT_AIRPORT];
     try {
       if (!mapa.m) {
@@ -2157,6 +2179,7 @@
       const pinta = (g) => {
         if (tok !== mapa.tok || !g) return;
         mapa.layer.removeLayer(recta);
+        if (o.borde) L.polyline(g, { color: '#FFF', weight: 9, opacity: 1 }).addTo(mapa.layer);
         L.polyline(g, { color, weight: 5, opacity: o.preview ? 0.65 : 0.9, dashArray: o.preview ? '10 8' : null }).addTo(mapa.layer);
       };
       if (key in mapa.cache) pinta(mapa.cache[key]);
@@ -2173,12 +2196,12 @@
       coords.forEach(({ s, p }) => {
         const k = (+p.lat).toFixed(5) + ',' + (+p.lng).toFixed(5);
         const ya = paradas.find((x) => x.k === k);
-        if (ya) ya.ids.push(s.crewId); else paradas.push({ k, p, t: s.time, ids: [s.crewId] });
+        if (ya) { ya.ids.push(s.crewId); ya.ns.push(s.n || nombre(s.crewId)); } else paradas.push({ k, p, t: s.time, ids: [s.crewId], ns: [s.n || nombre(s.crewId)], s });
       });
       paradas.forEach((x, i) => {
         const nuevo = o.focus && x.ids.includes(o.focus);
         L.marker([x.p.lat, x.p.lng], { icon: pin(`${r.type === 'llegada' ? 'lle' : 'sal'}${nuevo ? ' new' : ''}`, String(i + 1)) })
-          .bindTooltip(`<b>${hhmm(x.t)}</b> · ${x.ids.map((id) => esc(nombre(id))).join(', ')}<br>${esc(lugar(x.ids[0]))}`, { direction: 'top', offset: [0, -12] })
+          .bindTooltip(`<b>${hhmm(x.t)}</b> · ${x.ns.map(esc).join(', ')}<br>${esc(x.s.lugar || lugar(x.ids[0]))}`, { direction: 'top', offset: [0, -12] })
           .addTo(mapa.layer);
       });
       mapa.m.invalidateSize();
@@ -2194,7 +2217,7 @@
   function render() {
     if (!root()) return;
     if (ui.falloCarga) { pintarFallo(); return; }
-    if (soloJulian() && !ui.cargando && window.RendioRutaJulian) { renderManual(); return; }
+    if (soloJulian() && !ui.cargando && window.RendioRutaJulian && !vistaL()) { renderManual(); return; }
     // Lo que dejó un día solo de Julián (el título de los botones apagados).
     [el.publish, el.publishM, el.reopt, el.enrutar, el.espera].forEach((b) => { if (b && b.title === T_JULIAN) b.title = ''; });
     if (!ui.cargando) autoLlenar();
@@ -2202,6 +2225,7 @@
     if (ui.sel && !D.byId[ui.sel]) { ui.sel = null; ui.moving = null; }
     const av = avisosDe();
     renderBar(); renderSay(av); renderAvisos(av); renderDrivers(); pintarEntregas(); renderList(); renderDetail();
+    const vl = vistaL(); if (vl) vl.barra();
   }
   // El día no se pudo cargar o mostrar (26-oct-2026): se pinta el aviso SIN armar
   // el día (armarDia, avisos, conductores), porque pudo ser justo eso lo que falló.
@@ -2215,6 +2239,7 @@
     el.list.innerHTML = emptyHTML();
     [el.publish, el.publishM, el.reopt, el.enrutar, el.espera].forEach((b) => { if (b) b.disabled = true; });
     if (el.dhead) { el.dhead.innerHTML = ''; el.dtop.innerHTML = ''; el.dbot.innerHTML = ''; el.mapwrap.hidden = true; }
+    const vl = vistaL(); if (vl) { vl.lista(); vl.detalle(); vl.barra(); }
   }
   // Para el aviso: qué falló y dónde (en Safari «armarDia@…/admin-rutas-v2.js:812:33»).
   function detalleDe(e) {
@@ -3099,6 +3124,29 @@
   // manual, pero que el sistema no guarde eso». La libreta es «Conductores de
   // confianza»: se le agrega a alguien marcando la casilla, y se le quita con
   // «Quitar». Escrito a mano sin la casilla, NO queda guardado.
+  // Lo escrito a mano: se guarda en la libreta SOLO con la casilla. Delegar ya
+  // publicada (0131, admin_route_delegate) lo anota siempre; si no se pidió, se
+  // quita después (solo si no estaba antes en la lista).
+  async function libretaDelegada(v, { guardar, publicado: ya, enLista }) {
+    if (!window.Api) return;
+    const dig = (x) => String(x || '').replace(/\D/g, '');
+    try {
+      if (guardar && Api.saveDelegateContact) await Api.saveDelegateContact(v.name, v.phone);
+      else if (!guardar && ya && !enLista.has(dig(v.phone)) && Api.listDelegateContacts && Api.removeDelegateContact) {
+        const c = ((await Api.listDelegateContacts()) || []).find((x) => dig(x.phone) === dig(v.phone));
+        if (c) await Api.removeDelegateContact(c.id);
+      }
+    } catch (_) { /* la vuelta ya quedó delegada; la libreta es lo de menos */ }
+  }
+  async function pagoDelegada(cj, v, monto) {
+    if (!cj || !(monto > 0)) return;
+    try {
+      const r = await window.ApiCaja.requestDelegation({ name: v.name, phone: v.phone, amount: monto, day: cj.day, ref: cj.ref, label: cj.label });
+      toast(`Pago ${r && r.created === false ? 'actualizado' : 'pedido'} a finanzas: ${window.ApiCaja.money(monto)} a ${v.name}`);
+    } catch (e) {
+      toast('La vuelta quedó delegada, pero NO se pudo pedir el pago (' + ((e && e.message) || 'error') + '). Pídelo en Caja › Pedir pago.', false, 9000);
+    }
+  }
   async function openDelegar(opts) {
     let lista = null;
     try { lista = window.Api && Api.listDelegateContacts ? await Api.listDelegateContacts() : null; } catch (_) { lista = null; }
@@ -3159,35 +3207,14 @@
     });
     [n, ph].forEach((x) => x.addEventListener('input', sync));
     sync();
-    // Lo escrito a mano: se guarda en la libreta SOLO con la casilla. Delegar ya
-    // publicada (0131, admin_route_delegate) lo anota siempre; si no se pidió, se
-    // quita después (solo si no estaba antes en la lista).
-    const libreta = async (v) => {
-      if (elegido !== 'nuevo' || !window.Api) return;
-      const guardar = !!(gd && gd.checked);
-      try {
-        if (guardar && Api.saveDelegateContact) await Api.saveDelegateContact(v.name, v.phone);
-        else if (!guardar && opts.publicar && !enLista.has(dig(v.phone)) && Api.listDelegateContacts && Api.removeDelegateContact) {
-          const c = ((await Api.listDelegateContacts()) || []).find((x) => dig(x.phone) === dig(v.phone));
-          if (c) await Api.removeDelegateContact(c.id);
-        }
-      } catch (_) { /* la vuelta ya quedó delegada; la libreta es lo de menos */ }
-    };
+    const libreta = async (v) => { if (elegido === 'nuevo') await libretaDelegada(v, { guardar: !!(gd && gd.checked), publicado: !!opts.publicar, enLista }); };
     // Caja (0188): el valor va como un pedido de pago APARTE y DESPUÉS de delegar.
     // No se guarda en la vuelta, porque esa fila se borra y se crea otra cuando se
     // vuelve a publicar. Si pedir el pago falla, la vuelta ya quedó delegada: se
     // avisa y no se deshace nada (y el control de Caja la deja a la vista).
     const vi = cj ? $('#rv2-dlg-v') : null;
     if (vi) vi.addEventListener('input', () => { const d = vi.value.replace(/\D/g, ''); if (d !== vi.value) vi.value = d; });
-    const pedirPago = async (v, monto) => {
-      if (!cj || !(monto > 0)) return;
-      try {
-        const r = await window.ApiCaja.requestDelegation({ name: v.name, phone: v.phone, amount: monto, day: cj.day, ref: cj.ref, label: cj.label });
-        toast(`Pago ${r && r.created === false ? 'actualizado' : 'pedido'} a finanzas: ${window.ApiCaja.money(monto)} a ${v.name}`);
-      } catch (e) {
-        toast('La vuelta quedó delegada, pero NO se pudo pedir el pago (' + ((e && e.message) || 'error') + '). Pídelo en Caja › Pedir pago.', false, 9000);
-      }
-    };
+    const pedirPago = (v, monto) => pagoDelegada(cj, v, monto);
     okb.addEventListener('click', async () => {
       if (!valido()) return;
       const v = valor();
@@ -3513,6 +3540,7 @@
     toastTimer = setTimeout(() => { el.toast.hidden = true; }, ms || (withUndo ? 6000 : 3200));
   }
   function select(id, { open = true, moving = null } = {}) {
+    const vl = vistaL(); if (vl) return vl.abrir(id, { open, crew: moving && moving.crew });
     ui.sel = id; ui.moving = moving; ui.todas = false;
     $$('.rv2-row[data-id]', root()).forEach((row) => { if (row.dataset.id === id) row.setAttribute('aria-current', 'true'); else row.removeAttribute('aria-current'); });
     renderDetail();
@@ -3527,6 +3555,7 @@
     if (!esCajon()) { const row = $$('.rv2-row', root()).find((x) => x.dataset.id === id); if (row && row.scrollIntoView) row.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
   }
   function closeDetail() {
+    const vl = vistaL(); if (vl) return vl.cerrar();
     el.detail.classList.remove('is-open');
     if (el.sheet.hidden) el.scrim.hidden = true;
     const row = ui.sel && $$('.rv2-row', root()).find((r) => r.dataset.id === ui.sel); if (row) row.focus();
@@ -3535,6 +3564,7 @@
   // primera del día): el mapa nunca queda vacío.
   // Ir a una vuelta pegada de la lista (desde Avisos): se busca y se marca un momento.
   function verPegada(id) {
+    const vl = vistaL(); if (vl) return vl.abrir('jl:' + id, { open: true });
     if (ui.q) { ui.q = ''; if (el.q) el.q.value = ''; renderList(); }
     const row = $$('.rv2-row--julian', root()).find((x) => x.dataset.julian === id);
     if (!row) return;
@@ -3543,7 +3573,7 @@
     setTimeout(() => row.classList.remove('is-flash'), 1600);
   }
   function autoSelect() {
-    if (esCajon() || ui.sel || !D) return;
+    if (vistaL() || esCajon() || ui.sel || !D) return;
     // Las terminadas van recogidas al final: se abre la primera que todavía falta
     // (0137: tampoco una que ya bajó por pasar su hora sin marcar).
     const vivas = D.routes.filter((r) => r.fija !== 'completed' && !ocultaFila(r));
@@ -3565,6 +3595,7 @@
   function dragVencido() { if (ui.drag && Date.now() - (ui.dragAt || 0) > 6000) finDrag(); }
   function finDrag() {
     ui.drag = null;
+    const vl = vistaL(); if (vl) vl.soltar();
     const r = root(); if (r) r.classList.remove('is-dragging');
     $$('.rv2-row.is-drop, .rv2-row.is-over', root()).forEach((x) => x.classList.remove('is-drop', 'is-over'));
   }
@@ -3892,6 +3923,7 @@
     const r = root();
     if (!r || r.hidden || (typeof document !== 'undefined' && document.hidden)) return false;
     if (ui.cargando || ui.publicando || ui.optimizando || ui.drag || ui.moving) return false;
+    { const vl = vistaL(); if (vl && vl.ocupado()) return false; }   // un panel abierto en la tarjeta
     if (el.sheet && el.sheet.hidden === false) return false;   // una hoja abierta (mover, asignar, publicar…)
     if (rt.source !== 'live' || !rt.day || !window.Api || typeof Api.getPublishedPlan !== 'function') return false;
     const dia = rt.day;
@@ -4239,6 +4271,7 @@
       if (a === 'ver') return verRuta(act.dataset.id);
       if (a === 'verjulian') return verPegada(act.dataset.ra);
       if (a === 'avtoggle') return abrirAvisos(!ui.avisosAbiertos);
+      if (a === 'avisos' && vistaL()) { e.preventDefault(); return vistaL().irA('avisos'); }
       if (a === 'avisos') { e.preventDefault(); abrirAvisos(true); if (el.avisos.scrollIntoView) el.avisos.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
       if (a === 'sclose') return closeSheet();
       if (a === 'close') return closeDetail();
@@ -4248,6 +4281,7 @@
         closeSheet();
         const k = act.dataset.k;
         if (k === 'risk' || k === 'wait') { const r = D.routes.find((x) => (k === 'risk' ? x.status === 'risk' : x.type === 'llegada' && (x.wait || 0) > LLE_ESPERA_LARGA)); if (r) verRuta(r.id); return; }
+        if (vistaL()) return vistaL().irA(k);
         const box = k === 'nodriver' ? el.drivers : el.avisos;
         if (box === el.avisos) abrirAvisos(true);
         if (box && box.scrollIntoView) box.scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -4290,6 +4324,7 @@
     if (e.key === '/' && !typing) { e.preventDefault(); el.q.focus(); return; }
     const row = ae.closest && ae.closest('.rv2-row[data-id]');
     if (row && ae === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); select(row.dataset.id); return; }
+    if (vistaL()) return;
     if (!typing && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !el.detail.classList.contains('is-open')) {
       const rows = $$('.rv2-row[data-id]', r); if (!rows.length) return;
       e.preventDefault();
@@ -4309,7 +4344,24 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
+  // 26-dic-2026: lo que usa la vista en lista (admin-asignacion-lista.js). Es el MISMO
+  // motor: aquí no hay nada nuevo, solo se le abre la puerta.
+  const motor = {
+    ui, el, hist, IC, BUF, get D() { return D; },
+    esc, hhmm, plural, norm, initials, shortName, telHref, hl, dayLabel, sumarDias,
+    aux, lugar, salidaLle, resTxt, conductor, atendida, auxPegada, cerca, minDelDia, hmIso, aHM, deHM,
+    vistaFila, minVivo, estadoVueloTxt, horaLeida, finFila, ocultaFila, horaEditable, enDespacho, apoyoDe, horaDeISO,
+    matchesQ, solasLista, pegadasLista, sinVueltaLista, fijosHTML, madSigHTML, emptyHTML, avisosDe, arrancoV, ultima,
+    hayVueltas, publicado, conCambios, diaPublicado, cambiosPropios, turnoTxt,
+    poolTurno, horarioDe, alcanceDe, inicioDe, finDe, TOL_CHOQUE, LLE_ESPERA_LARGA,
+    setVueltaDriver, publicarVuelta, delegarVuelta, cajaDeLaVuelta, libretaDelegada, pagoDelegada, openAssignVuelta,
+    ponerHoras, simular, pillDe, puedeRecibir, candidatas, moveCrew, openMove, sugerencia, pasoDirecto,
+    pasable, raDeFila, destinosPasar, doPasar, optCambiarPedido, abrirDatos, sacarDeRuta, pasarASola,
+    dibujarMapa, refrescarMapa, abrirAvisos, openPublish, cargarDia, toast, undo,
+  };
+
   window.RendioRutasV2 = {
+    _motor: motor,
     activa, entrar, ocultar, mostrar, aVista, cambiarDia, cargarDia, rotularVieja, render,
     // Para las pruebas y para depurar desde la consola (no lo usa la app).
     // 0125: la ruta de Julián (admin-ruta-julian.js) usa la hoja, el aviso y el día.
