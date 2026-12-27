@@ -6,7 +6,7 @@
 //   - Llamadas a Supabase: NUNCA cachear (datos sensibles + necesitan estar
 //     frescos siempre). Pasan directo a la red.
 
-const CACHE_VERSION = 'rendio-turnos-v323';
+const CACHE_VERSION = 'rendio-turnos-v325';
 const OFFLINE_URL = '/offline.html';
 const APP_SHELL = [
   '/',
@@ -54,6 +54,7 @@ const APP_SHELL = [
   // Cámara dentro de la app para Android (24-oct-2026), antes de shift-flow.
   '/camara-app.js',
   '/shift-flow.js',
+  '/aparatos.js',
   '/core.js',
   '/usuarios.js',
   '/admin-turnos-activos.js',
@@ -164,6 +165,7 @@ const APP_SHELL = [
   '/rt-conductor-app.css',
   '/login-rx.css',
   '/aux-pausa.css',
+  '/aparatos.css',
   '/admin-coordinacion.css',
   '/chat-turno.css',
   '/driver-op.css',

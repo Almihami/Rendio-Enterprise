@@ -13,6 +13,7 @@
 //
 // Necesita: PGLITE_PATH (o @electric-sql/pglite), PLAYWRIGHT_PATH (o playwright) y Google Chrome.
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -80,7 +81,7 @@ function puente(db) {
     return `${c} ${OP[op]} ${lit(v)}`;
   }
   async function corre1(tx, u, s) {
-    await tx.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: u, role: 'authenticated' })]);
+    await tx.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: u, role: 'authenticated', ...(s.ses ? { session_id: s.ses } : {}) })]);
     await relaciones(tx);
     if (s.rpc) {
       const f = (await tx.query(`SELECT p.oid, p.proretset AS set, t.typname AS tipo, p.proargnames AS n, format_type(p.prorettype,NULL) AS ret, (SELECT array_agg(format_type(x,NULL) ORDER BY o) FROM unnest(p.proargtypes) WITH ORDINALITY y(x,o)) AS tipos FROM pg_proc p JOIN pg_type t ON t.oid=p.prorettype JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname=$1`, [s.rpc])).rows;
@@ -117,7 +118,7 @@ function puente(db) {
 
 // El supabase-js de mentiras: arma el pedido y se lo da al puente.
 const CLIENTE = `(function () {
-  const pide = async (s) => { if (!navigator.onLine) return { data: null, error: { message: 'TypeError: Failed to fetch', details: '', code: '' } }; (window.__pedidos = window.__pedidos || []).push(s.rpc || s.op + ' ' + s.t); return JSON.parse(await window.__base(JSON.stringify(s))); };
+  const pide = async (s) => { if (!navigator.onLine) return { data: null, error: { message: 'TypeError: Failed to fetch', details: '', code: '' } }; (window.__pedidos = window.__pedidos || []).push(s.rpc || s.op + ' ' + s.t); return JSON.parse(await window.__base(JSON.stringify(Object.assign({ ses: window.__SES, yo: window.__YO }, s)))); };
   class Q { constructor(s) { this.s = s; this.uno = 0; }
     select(c, o) { if (this.s.op === 'select' || !this.s.op) { this.s.op = 'select'; this.s.sel = c || '*'; if (o) { this.s.count = !!o.count; this.s.head = !!o.head; } } else { this.s.dev = true; this.s.sel = c || '*'; } return this; }
     insert(v) { this.s.op = 'insert'; this.s.v = v; return this; } update(v) { this.s.op = 'update'; this.s.v = v; return this; }
@@ -132,7 +133,7 @@ const CLIENTE = `(function () {
   const ses = () => ({ access_token: 'local', user: { id: window.__YO, email: 'prueba@prueba.local', user_metadata: {} } });
   const canal = { on() { return canal; }, subscribe() { return canal; }, unsubscribe() {} };
   window.sb = { from: (t) => new Q({ t }), rpc: (f, a) => new Q({ rpc: f, args: a || {}, op: 'rpc' }), channel: () => canal, removeChannel() {},
-    auth: { getSession: async () => ({ data: { session: window.__YO ? ses() : null }, error: null }), getUser: async () => ({ data: { user: ses().user }, error: null }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), signOut: async () => ({ error: null }), refreshSession: async () => ({ data: { session: ses() }, error: null }) },
+    auth: { getSession: async () => ({ data: { session: window.__YO ? ses() : null }, error: null }), getUser: async () => ({ data: { user: ses().user }, error: null }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }), signOut: async () => { window.__YO = null; try { sessionStorage.setItem('__yo', '-'); } catch (e) {} return { error: null }; }, signInWithPassword: async ({ email }) => { const r = JSON.parse(await window.__entra(email)); if (!r.u) return { data: null, error: { message: 'Invalid login credentials' } }; window.__YO = r.u; window.__SES = r.ses; try { sessionStorage.setItem('__yo', r.u); sessionStorage.setItem('__ses', r.ses); } catch (e) {} return { data: { session: ses(), user: ses().user }, error: null }; }, refreshSession: async () => ({ data: { session: ses() }, error: null }) },
     storage: { from: () => ({ upload: async (p) => (navigator.onLine ? { data: { path: p }, error: null } : { data: null, error: { message: 'Failed to fetch' } }), createSignedUrls: async (l) => ({ data: l.map((p) => ({ path: p, signedUrl: '' })), error: null }), createSignedUrl: async () => ({ data: { signedUrl: '' }, error: null }), getPublicUrl: () => ({ data: { publicUrl: '' } }), remove: async () => ({ data: [], error: null }) }) },
     functions: { invoke: async (n, o) => { (window.__empujes = window.__empujes || []).push({ n, b: o && o.body }); return { data: { sent: 1 }, error: null }; } } };
 })();`;
@@ -194,7 +195,7 @@ export async function abrirMundo(o = {}) {
   }
   const GRIS = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/PXHfwAJygPrcRkZ+QAAAABJRU5ErkJggg==', 'base64');
   async function pagina(c, x = {}) {
-    const b = await navegador(), ctx = await b.newContext({ viewport: { width: x.ancho || 390, height: x.alto || 844 }, deviceScaleFactor: x.escala || 2, isMobile: (x.ancho || 390) < 800, hasTouch: (x.ancho || 390) < 800, locale: 'es-CO', timezoneId: 'America/Bogota', serviceWorkers: 'block', colorScheme: 'light', reducedMotion: x.quieto === false ? 'no-preference' : 'reduce',
+    const b = await navegador(), ctx = await b.newContext({ viewport: { width: x.ancho || 390, height: x.alto || 844 }, deviceScaleFactor: x.escala || 2, isMobile: (x.ancho || 390) < 800, hasTouch: (x.ancho || 390) < 800, ...(x.ua ? { userAgent: x.ua } : {}), locale: 'es-CO', timezoneId: 'America/Bogota', serviceWorkers: 'block', colorScheme: 'light', reducedMotion: x.quieto === false ? 'no-preference' : 'reduce',
       geolocation: x.gps === false ? undefined : { latitude: (x.gps || [6.155, -75.38])[0], longitude: (x.gps || [6.155, -75.38])[1], accuracy: 12 }, permissions: x.gps === false ? ['camera'] : ['geolocation', 'camera'] });
     await ctx.route('**/*', (r) => {
       const u = new URL(r.request().url());
@@ -210,8 +211,12 @@ export async function abrirMundo(o = {}) {
     const p = await ctx.newPage(), nom = c.nombre.split(' ')[0]; p.nom = nom; p.errores = [];
     p.on('pageerror', (e) => { const t = `${nom}: ${e.message}`; p.errores.push(t); errores.push(t + ' ' + String(e.stack || '').split('\n')[1]); });
     p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|net::ERR/.test(m.text())) { const t = `${nom} (consola): ${m.text().slice(0, 300)}`; p.errores.push(t); errores.push(t); } });
-    await p.exposeFunction('__base', async (s) => JSON.stringify(await manda(c.u, JSON.parse(s))));
-    await p.addInitScript(({ d, yo, ls }) => { window.__corre = d; const R = Date; class D extends R { constructor(...a) { if (a.length) super(...a); else super(R.now() + window.__corre); } static now() { return R.now() + window.__corre; } } window.Date = D; window.__YO = yo; Object.keys(ls).forEach((k) => { if (localStorage.getItem(k) == null) localStorage.setItem(k, ls[k]); }); }, { d: corre, yo: c.u, ls: x.guardado || {} });
+    // Cada página es un aparato con su propia sesión (session_id, como el que firma Supabase). x.fuera: abre sin haber
+    // entrado y se entra por el formulario (la clave no se mira). x.ses: otra página del mismo aparato y sesión.
+    const ses = p.ses = x.ses || randomUUID(); if (!x.fuera) await q(`INSERT INTO auth.sessions (id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [ses, c.u]).catch(() => {});
+    await p.exposeFunction('__base', async (s) => { const o = JSON.parse(s); return JSON.stringify(await manda(o.yo || c.u, o)); });
+    await p.exposeFunction('__entra', async (correo) => { const r = await one(`SELECT id FROM public.profiles WHERE lower(email)=lower($1)`, [correo]); if (!r) return '{}'; const n = randomUUID(); await q(`INSERT INTO auth.sessions (id, user_id) VALUES ($1,$2)`, [n, r.id]); p.ses = n; return JSON.stringify({ u: r.id, ses: n }); });
+    await p.addInitScript(({ d, yo, ls, ses }) => { window.__corre = d; const R = Date; class D extends R { constructor(...a) { if (a.length) super(...a); else super(R.now() + window.__corre); } static now() { return R.now() + window.__corre; } } window.Date = D; let y = null, z = null; try { y = sessionStorage.getItem('__yo'); z = sessionStorage.getItem('__ses'); } catch (e) {} window.__YO = y === '-' ? null : y || yo; window.__SES = z || ses; Object.keys(ls).forEach((k) => { if (localStorage.getItem(k) == null) localStorage.setItem(k, ls[k]); }); }, { d: corre, yo: x.fuera ? null : c.u, ls: x.guardado || {}, ses });
     p.quien = c; paginas.add(p);
     await p.goto(ORIGEN + '/' + (x.ir || ''), { waitUntil: 'load' });
     await p.evaluate(() => document.getElementById('screen-splash')?.remove());
