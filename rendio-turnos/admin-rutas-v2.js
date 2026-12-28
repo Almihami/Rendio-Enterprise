@@ -2093,24 +2093,31 @@
     const lane = rtLaneOf(laneId), r = D && D.byId[laneId];
     if (!lane || !horaEditable(r)) return 'Esta vuelta ya no se puede cambiar.';
     const ids = rt.order[laneId] || [];
+    let primero = null;   // quien pasó a ir de primero, si cambió el orden
     rt.horasPub = rt.horasPub || {};
     if (r.type === 'llegada') {
       snapshot('hora');
       lane.start = aHM(quiero.start);
       rt.horasPub[laneId] = { start: lane.start, sig: ids.join(','), etas: {} };
     } else {
-      const enOrden = ids.map((k) => quiero.etas[k]);
-      if (enOrden.some((m, i) => i && m < enOrden[i - 1])) return 'Las horas van en el orden del recorrido: una recogida no puede quedar antes de la anterior. Para cambiar el orden, mueve a la persona.';
+      // 28-dic-2026: la hora MANDA y el orden la sigue. Antes se rechazaba («una recogida no
+      // puede quedar antes de la anterior») y quien administra no podía poner primero a nadie:
+      // Julián, 9:58 a. m., con Gersey 11:20 y Santiago 11:30. Es la misma regla que ya tenían
+      // las vueltas sueltas en la base (0200): empate = como venían.
+      if (ids.some((k) => !Number.isFinite(quiero.etas[k]))) return 'Cada recogida necesita su hora.';
+      const nuevo = ids.map((k, i) => ({ k, i, m: quiero.etas[k] })).sort((x, y) => x.m - y.m || x.i - y.i).map((x) => x.k);
       snapshot('hora');
-      lane.start = aHM(enOrden[0]);
-      rt.horasPub[laneId] = { start: lane.start, sig: ids.join(','), etas: quiero.etas };
+      if (nuevo.join(',') !== ids.join(',')) { rt.order[laneId] = nuevo; if (nuevo[0] !== ids[0]) primero = nuevo[0]; }
+      lane.start = aHM(quiero.etas[nuevo[0]]);
+      rt.horasPub[laneId] = { start: lane.start, sig: nuevo.join(','), etas: quiero.etas };
     }
     if (antes) antes();
     // 6-dic-2026: el aviso decía la hora VIEJA («Horas de Carro 1 de las 10:30 cambiadas») y
     // la tarjeta ya mostraba 10:32: se leía como si no hubiera cambiado. Ahora dice de cuál a cuál.
     const antesHM = hhmm(inicioDe(r).at), ahoraHM = hhmm(rtToMin(lane.start));
-    commit(antesHM !== ahoraHM ? `Horas de ${r.vehicle} cambiadas: ${antesHM} → ${ahoraHM} · se avisan al publicar`
-      : `Horas de ${r.vehicle} (${antesHM}) cambiadas · se avisan al publicar`);
+    const va = primero ? ` · primero ${String(nombre(primero)).split(' ')[0]}` : '';
+    commit(antesHM !== ahoraHM ? `Horas de ${r.vehicle} cambiadas: ${antesHM} → ${ahoraHM}${va} · se avisan al publicar`
+      : `Horas de ${r.vehicle} (${antesHM}) cambiadas${va} · se avisan al publicar`);
     return '';
   }
   function abrirDatos(crewId) {
