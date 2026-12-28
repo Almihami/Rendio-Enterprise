@@ -272,15 +272,17 @@ console.log('\n── 27-oct · «Cambiar hora» en cualquier vuelta del tablero
   const sv = b.log.saved[b.log.saved.length - 1];
   const ln = sv && sv.lanes.find((l) => l.stops.join() === r1.stops.map((s) => 'res-' + s.crewId.slice(1)).join());
   t('«Publicar» guarda las horas nuevas de cada parada', !!ln && r1.stops.every((s) => ln.etas['res-' + s.crewId.slice(1)] === s.time), ln && JSON.stringify(ln.etas));
-  // Una hora fuera de orden no se acepta.
+  // 28-dic-2026: la hora manda; una recogida antes que la anterior se guarda y pasa a su puesto.
   click(q(`#rv2-list .rv2-row [data-act="hora"][data-id="${id}"]`)); await wait(5);
   const ins2 = qa('#rv2-sheet .rj-h-in');
   if (ins2.length > 1) {
     ins2[1].setAttribute('data-tocado', '1'); ins2[1].value = hm(r1.stops[0].time - 30);
     click(q('#rv2-h-ok')); await wait(5);
-    t('una recogida antes de la anterior: lo dice y no guarda', !sheet().hidden && /van en el orden del recorrido/.test(txt(q('#rv2-h-msg'))));
-  }
-  click(q('#rv2-sheet [data-act="sclose"]'));
+    const r2 = b.rutaDe(id);
+    t('una recogida antes de la anterior: se guarda y esa persona pasa a ir primero', sheet().hidden && r2.stops[0].crewId === r1.stops[1].crewId && r2.stops[0].time === r1.stops[0].time - 30 && r2.stops[1].time === r1.stops[0].time, JSON.stringify(r2.stops.map((x) => [x.crewId, x.time])));
+    click(q('#rv2-toast [data-act="undo"]')); await wait(5);
+    t('…y «Deshacer» devuelve el orden', b.rutaDe(id).stops[0].crewId === r1.stops[0].crewId);
+  } else click(q('#rv2-sheet [data-act="sclose"]'));
   // Una llegada: la hora a la que sale el carro.
   const lle = rt.lanes.find((l) => l.type === 'lle' && !fijas.includes(l.id) && (rt.order[l.id] || []).length);
   const k0 = b.rutaDe(lle.id);

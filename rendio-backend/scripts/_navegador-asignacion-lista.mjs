@@ -73,12 +73,12 @@ seccion('2 · Ver la lista (computador)', async () => {
 seccion('3 · Arrastrar (mouse)', async () => {
   const p = await nueva({});
   let r = await arrastra(p, 'Camila Ortiz', 'Daniela Cano', false, '2-arrastrando');
-  t('mientras se arrastra dice cuánto llegaría tarde', /^Camila llegaría .+ tarde$/.test(r.et || ''), r);
+  t('mientras se arrastra dice cuánto llegaría tarde', /^(Puesto \d · )?Camila llegaría .+ tarde$/.test(r.et || ''), r);
   t('las que no la pueden recibir se apagan', await v(p, 'Natalia Duque').evaluate((x) => x.classList.contains('al-nop')));
   await p.keyboard.press('Escape'); await p.mouse.up(); await p.waitForTimeout(200);
   t('Escape la suelta donde estaba', J(await deQuien(p, 'Camila Ortiz')) === J(['Camila Ortiz', 'José Ñáñez']) && await p.locator('.al-gho').count() === 0);
   r = await arrastra(p, 'Camila Ortiz', 'Valentina Ríos');
-  t('donde sí alcanza lo dice en verde', /^Camila alcanza · recogida \d\d:\d\d$/.test(r.et || ''), r);
+  t('donde sí alcanza lo dice en verde', /^(Puesto \d · )?Camila alcanza · recogida \d\d:\d\d$/.test(r.et || ''), r);
   t('al soltar queda en la otra vuelta', (await deQuien(p, 'Valentina Ríos')).includes('Camila Ortiz'), await deQuien(p, 'Valentina Ríos'));
   t('no se guarda nada en la base (sale al publicar)', (await c(p)).length === 0, await c(p));
   t('con «Deshacer»', /Deshacer/.test(await aviso(p)), await aviso(p));

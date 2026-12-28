@@ -196,7 +196,7 @@
       : t.lle ? (p.vtxt ? `<span class="${p.vmal ? 'al-mal' : 'al-bi'}">${esc(p.vtxt)}</span>` : '')
         : p.tarde ? `<span class="al-mal">Tarde ${dur(p.tarde)}</span>` : p.pres != null ? `Pres. <b>${hhmm(p.pres)}</b>` : p.guest ? 'sin cuenta' : '';
     const c = t.hecha ? null : cambio(p);
-    return `<div class="al-pe${c ? ' al-cam' : ''}${p.tarde || (p.vmal && /cancelado|desviado/.test(p.vtxt)) ? ' al-ro' : ''}${p.mueve ? '' : ' al-fijo'}" data-v="${esc(t.id)}" data-i="${i}"${p.mueve ? ' title="Arrástrala a otra vuelta"' : ''}>`
+    return `<div class="al-pe${c ? ' al-cam' : ''}${p.tarde || (p.vmal && /cancelado|desviado/.test(p.vtxt)) ? ' al-ro' : ''}${p.mueve ? '' : ' al-fijo'}" data-v="${esc(t.id)}" data-i="${i}"${p.mueve ? ' title="Arrástrala a otra vuelta o a otro puesto"' : ''}>`
       + `${p.mueve ? I.grip : '<span></span>'}<time>${p.hora == null ? '' : hhmm(p.hora)}</time><span class="al-nl"><b>${M.hl(p.n)}</b> <span class="al-g">${M.hl(de)}</span></span><span class="al-de">${der}</span>${c ? `<span class="al-cam1">${cambioTxt(c)}</span>` : ''}</div>`;
   }
   const attrFila = (t) => (t.k === 'tab' ? `data-id="${esc(t.id)}"` : t.k === 'peg' ? `data-julian="${esc(t.ra)}"` : t.k === 'sola' ? `data-sola="${esc(t.ra)}"` : `data-sinv="${esc(t.crewId)}"`);
@@ -644,12 +644,12 @@
   }
   // Qué pasaría, dicho ANTES de soltar. Dentro del tablero lo simula el motor; hacia
   // o desde una suelta (no tiene recorrido simulado) se compara con lo que se sabe.
-  function efecto(o, t) {
+  function efecto(o, t, pos) {
     const { de, per } = o, n = primero(per.n), from = de.k === 'tab' ? de.id : null;
     const di = (mal, corto) => ({ mal, corto, tx: `${n} ${corto}` });
     try {
       if (t.k === 'tab' && (de.k === 'tab' || de.k === 'sinv')) {
-        const s = M.simular(per.crewId, from, t.id), p = M.pillDe(s);
+        const s = M.simular(per.crewId, from, t.id, pos), p = M.pillDe(s);
         if (p.s === 'ok') return di(false, `alcanza · ${t.lle ? 'en casa' : 'recogida'} ${hhmm(s.pickup)}`);
         if (s.dst && !s.choque && s.dst.margin != null && s.dst.margin < 0) {
           const suya = per.pres == null ? 0 : Math.round(s.dst.arrival + M.BUF() - M.cerca(per.pres, s.dst.arrival));
@@ -666,11 +666,11 @@
       return e < 0 ? di(true, `aterriza ${dur(-e)} después de que sale el carro`) : e > 45 ? di(true, `esperaría ${dur(e)}`) : di(false, 'alcanza');
     } catch (_) { return { corto: '', tx: `Pasar a ${n} aquí` }; }
   }
-  async function pasar(o, t, e) {
+  async function pasar(o, t, e, pos) {
     const { de, per } = o, deRa = de.ra || null, quedan = de.gente.length > 1;
     st.pan = null; st.mover = null; st.todas = false; st.sel = t.id;
     let r;
-    if (t.k === 'tab' && (de.k === 'tab' || de.k === 'sinv')) r = M.moveCrew(per.crewId, de.k === 'tab' ? de.id : null, t.id, e && e.corto);
+    if (t.k === 'tab' && (de.k === 'tab' || de.k === 'sinv')) r = M.moveCrew(per.crewId, de.k === 'tab' ? de.id : null, t.id, e && e.corto, pos);
     else { const d = raDe(t); if (d && per.rid) r = M.doPasar(per.rid, d.ra, per.n); }
     const ok = r && typeof r.then === 'function' ? await r : undefined;
     // Lo que se guardó ya se deshace por el mismo camino: pasándola de vuelta (si su vuelta sigue).
@@ -687,6 +687,19 @@
   // Con el mouse, al mover. Con el dedo, del agarre al instante, o dejando el dedo
   // quieto un momento en la tarjetica (si lo mueve antes, está desplazando la lista).
   let D = null;
+  // 28-dic-2026: en una salida queda en el puesto donde se suelta (una raya lo muestra), y
+  // también se cambia de puesto dentro de su misma vuelta. Soltarla sobre la hora o los
+  // botones de otra vuelta, sin apuntar a un puesto, es como antes: lo escoge el recorrido.
+  const conPuesto = (t) => t.k === 'tab' && !t.lle && t.horaOk;
+  function puestoEn(c) {
+    const t = st.ts.get(c.dataset.k), pp = $('.al-pp', c);
+    if (!t || !pp || !conPuesto(t) || !['tab', 'sinv'].includes(D.o.de.k)) return null;
+    const r = pp.getBoundingClientRect(); if (D.py < r.top - 8 || D.py > r.bottom + 8) return null;
+    const l = $$('.al-pe', pp).filter((z) => z !== D.el);
+    let i = l.findIndex((z) => { const q = z.getBoundingClientRect(); return D.py < q.top + q.height / 2; });
+    if (i < 0) i = l.length;
+    return { i, en: l[i] || l[l.length - 1], fin: i === l.length };
+  }
   const scroller = () => (celu() ? (document.getElementById('app-main') || document.scrollingElement) : li);
   function arranca() {
     const e = D.el, t = st.ts.get(e.dataset.v), per = t && t.gente[+e.dataset.i];
@@ -698,7 +711,7 @@
     D.et = document.createElement('span'); D.et.className = 'al-eti'; D.gh.append(D.et);
     caja.append(D.gh); e.classList.add('al-sale'); caja.classList.add('al-arr');
     const si = new Set(destinos(D.o).map((x) => x.id));
-    $$('.al-v', li).forEach((c) => { const k = c.dataset.k; if (k !== t.id) c.classList.add(si.has(k) ? 'al-si' : 'al-nop'); });
+    $$('.al-v', li).forEach((c) => { const k = c.dataset.k; if (k !== t.id) c.classList.add(si.has(k) ? 'al-si' : 'al-nop'); else if (conPuesto(t) && t.gente.length > 1) c.classList.add('al-si'); });
     mueve(D.x, D.y);
   }
   // Qué tarjeta hay debajo AHORA. Se mira al mover, mientras la lista se desplaza sola
@@ -706,18 +719,24 @@
   // de hace un momento ya no es la que se ve.
   function apunta() {
     ui.dragAt = D.vi = Date.now();
-    const bajo = document.elementFromPoint(D.px, D.py), c = bajo && bajo.closest('.al-v.al-si');
-    if (c === D.c) return;
+    const bajo = document.elementFromPoint(D.px, D.py); let c = bajo && bajo.closest('.al-v.al-si');
+    const q = c ? puestoEn(c) : null;
+    if (c && c.dataset.k === D.o.de.id && (!q || q.i === D.o.de.gente.indexOf(D.o.per))) c = null;   // su propio puesto: no cambia nada
+    const pos = c && q ? q.i : null;
+    if (c === D.c && pos === D.pos) return;
     if (D.c) D.c.classList.remove('al-en');
-    D.c = c;
+    $$('.al-ins,.al-insf', li).forEach((z) => z.classList.remove('al-ins', 'al-insf'));
+    D.c = c; D.pos = pos;
     if (c) {
       c.classList.add('al-en');
-      const k = c.dataset.k; if (!D.ef.has(k)) D.ef.set(k, efecto(D.o, st.ts.get(k)));
-      D.et.textContent = D.ef.get(k).tx; D.et.classList.toggle('al-mal', !!D.ef.get(k).mal);
+      if (q && q.en) q.en.classList.add(q.fin ? 'al-insf' : 'al-ins');
+      const t = st.ts.get(c.dataset.k), k = c.dataset.k + '#' + pos; if (!D.ef.has(k)) D.ef.set(k, efecto(D.o, t, pos));
+      D.gsig = t.gente.map((p) => p.crewId).join(',');
+      D.et.textContent = (pos == null ? '' : `Puesto ${pos + 1} · `) + D.ef.get(k).tx; D.et.classList.toggle('al-mal', !!D.ef.get(k).mal);
     } else D.et.textContent = '';
     // Que la etiqueta no se salga por la derecha en el celular.
     D.et.style.left = '10px';
-    const q = D.et.getBoundingClientRect(); if (q.right > window.innerWidth - 8) D.et.style.left = (10 - (q.right - window.innerWidth + 8)) + 'px';
+    const w = D.et.getBoundingClientRect(); if (w.right > window.innerWidth - 8) D.et.style.left = (10 - (w.right - window.innerWidth + 8)) + 'px';
   }
   function mueve(x, y) {
     D.px = x; D.py = y;
@@ -736,18 +755,20 @@
     st.nada = Date.now() + 250;   // soltar no es tocar: que no se abra la tarjeta
     if (x.ra) cancelAnimationFrame(x.ra);
     x.gh.remove(); caja.classList.remove('al-arr'); ui.drag = null;
-    $$('.al-si,.al-nop,.al-en', li).forEach((z) => z.classList.remove('al-si', 'al-nop', 'al-en'));
+    $$('.al-si,.al-nop,.al-en,.al-ins,.al-insf', li).forEach((z) => z.classList.remove('al-si', 'al-nop', 'al-en', 'al-ins', 'al-insf'));
     $$('.al-sale', li).forEach((z) => z.classList.remove('al-sale'));
     const k = ok && x.c ? x.c.dataset.k : null;
     if (st.pend) {
       alDia(); if (!k) return;
       // Cambió algo mientras la llevaba: solo se pasa si las dos vueltas siguen igual de disponibles.
       const de = st.ts.get(x.o.de.id), q = x.o.per, per = de && de.gente.find((p) => p.mueve && p.crewId === q.crewId && p.rid === q.rid);
-      const o = per && { de, per }, t = o && destinos(o).find((z) => z.id === k);
-      if (t) pasar(o, t, efecto(o, t)); else M.toast('La lista cambió mientras la movías. Mírala y vuelve a intentarlo.');
+      const o = per && { de, per }, t = o && (k === de.id ? (conPuesto(de) ? de : null) : destinos(o).find((z) => z.id === k));
+      // El puesto solo vale si en esa vuelta sigue la misma gente.
+      const igual = t && t.gente.map((p) => p.crewId).join(',') === x.gsig, pos = igual ? x.pos : null;
+      if (t && (igual || k !== de.id)) pasar(o, t, efecto(o, t, pos), pos); else M.toast('La lista cambió mientras la movías. Mírala y vuelve a intentarlo.');
       return;
     }
-    if (k) pasar(x.o, st.ts.get(k), x.ef.get(k));
+    if (k) pasar(x.o, st.ts.get(k), x.ef.get(k + '#' + x.pos), x.pos);
   }
   function alDia() { if (st.pend && !D && st.montada) { st.pend = false; lista(); detalle(); barra(); } }
   function atarArrastre() {
