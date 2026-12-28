@@ -2155,8 +2155,10 @@
     // la tarjeta ya mostraba 10:32: se leía como si no hubiera cambiado. Ahora dice de cuál a cuál.
     const antesHM = hhmm(inicioDe(r).at), ahoraHM = hhmm(rtToMin(lane.start));
     const va = primero ? ` · primero ${String(nombre(primero)).split(' ')[0]}` : '';
-    commit(antesHM !== ahoraHM ? `Horas de ${r.vehicle} cambiadas: ${antesHM} → ${ahoraHM}${va} · se avisan al publicar`
-      : `Horas de ${r.vehicle} (${antesHM}) cambiadas${va} · se avisan al publicar`);
+    // 28-dic-2026: en una llegada esa hora es del jefe y del conductor; al tripulante no se le dice.
+    const luego = lane.type === 'lle' ? 'queda al publicar' : 'se avisan al publicar';
+    commit(antesHM !== ahoraHM ? `Horas de ${r.vehicle} cambiadas: ${antesHM} → ${ahoraHM}${va} · ${luego}`
+      : `Horas de ${r.vehicle} (${antesHM}) cambiadas${va} · ${luego}`);
     return '';
   }
   function abrirDatos(crewId) {

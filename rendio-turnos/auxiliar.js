@@ -3349,15 +3349,18 @@
       return secs > 0 ? auxHMBog(new Date(Date.now() + secs * 1000)) : '';
     };
     if (t.status === 'assigned') {
-      const pub = t.pickupAt ? new Date(t.pickupAt) : null;
+      // 28-dic-2026: en una llegada no se comparte la hora de salida del carro (es un
+      // cálculo): se dice la hora que dio el tripulante.
+      const pub = t.pickupAt && !lle ? new Date(t.pickupAt) : null;
       if (pub && !isNaN(pub.getTime())) {
         const dia = auxDiaTexto(pub.toLocaleDateString('en-CA', { timeZone: 'America/Bogota' }));
-        return `Me recogen${lle ? ' en JMC' : ''} ${dia} a las ${auxHMBog(pub)}${placa ? `, carro ${placa}` : ''}.`;
+        return `Me recogen ${dia} a las ${auxHMBog(pub)}${placa ? `, carro ${placa}` : ''}.`;
       }
       if (!t.date || !t.time) return null;
       const dia = auxDiaTexto(t.date);
+      const L = lle ? auxLugarDeTrip(t) : null;
       return lle
-        ? `Tengo traslado del aeropuerto a casa ${dia}; aterrizo a las ${t.time}.`
+        ? `Tengo traslado del ${L && L.hotel ? L.name : 'aeropuerto'} a casa ${dia}; ${t.groundOps === true ? 'salgo' : L ? 'termino' : 'aterrizo'} a las ${t.time}${placa ? `, carro ${placa}` : ''}.`
         : `Tengo traslado a JMC ${dia}; debo estar allá a las ${t.time}.`;
     }
     if (t.status === 'onway') {
@@ -3930,7 +3933,7 @@
     if (c.kind === 'status') {
       if (t.status === 'assigned') {
         const pub = t.pickupAt ? new Date(t.pickupAt) : null;
-        const cuando = pub && !isNaN(pub.getTime())
+        const cuando = t.type === 'lle' ? 'Ábrelo para ver los datos.' : pub && !isNaN(pub.getTime())
           ? `Te recogemos ${auxDiaTexto(pub.toLocaleDateString('en-CA', { timeZone: 'America/Bogota' }))} a las ${auxHMBog(pub)}.`
           : 'Te avisamos la hora de recogida cuando armemos tu ruta.';
         return { icon: 'Car', title: 'Ya tienes conductor', body: [first && placa ? `${first} · ${placa}.` : '', cuando].filter(Boolean).join(' '), go: abrir() };
@@ -3951,6 +3954,9 @@
       return null;
     }
     if (c.kind === 'pickup') {
+      // 28-dic-2026 (Julián): en una llegada la hora de salida del carro es un cálculo y
+      // se corre sola al juntar gente: no se le avisa al tripulante.
+      if (t.type === 'lle') return null;
       // Si en el MISMO refresco quedó asignado, la hora ya va en ese aviso.
       if (c.from == null && (lote || []).some(x => x.t === t && x.kind === 'status' && t.status === 'assigned')) return null;
       const pub = new Date(t.pickupAt);
