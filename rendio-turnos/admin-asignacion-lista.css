@@ -169,6 +169,10 @@
 #routes-v2 .al-v.al-nop { opacity: .42; }
 #routes-v2 .al-v.al-si { border-style: dashed; border-color: #F2A582; }
 #routes-v2 .al-v.al-en { border-style: solid; border-color: var(--al-nar); background: #FFF8F4; box-shadow: 0 0 0 1px var(--al-nar); }
+/* 28-dic: la raya que dice en qué puesto queda al soltarla. */
+#routes-v2 .al-pe.al-ins::before, #routes-v2 .al-pe.al-insf::after { content: ""; position: absolute; left: 0; right: 0; height: 4px; border-radius: 4px; background: var(--al-nar); pointer-events: none; }
+#routes-v2 .al-pe.al-ins::before { top: -7px; }
+#routes-v2 .al-pe.al-insf::after { bottom: -7px; }
 
 /* ---------- Vacío, plegados ---------- */
 #routes-v2 .al-va { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 9vh; padding: 24px; text-align: center; font-size: 15px; color: var(--al-gris); }

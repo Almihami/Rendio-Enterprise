@@ -390,8 +390,47 @@
     if (f.sinCuenta) Object.keys(f.sinCuenta).forEach((k) => { rt.aux[k] = clone(f.sinCuenta[k]); });
     rt.cars.forEach((c, i) => { const d = f.drv[i] || [null, null, null]; c.driverAM = d[0]; c.driverPM = d[1]; c.driverMad = d[2] || null; });
   }
-  function aplicarMovida(crewId, fromId, toId) {
+  // 28-dic-2026 · DONDE LA SUELTA, AHÍ QUEDA. Julián: «yo lo muevo, pero nos acomoda a su
+  // manera, y yo trato de acomodarlo de mi manera y no me deja». Con `pos` (0 = de primera)
+  // el puesto lo pone quien administra: en otra salida o dentro de la misma (from = to).
+  // Con horas puestas nadie más cambia la suya: la que se movió conserva la que traía si
+  // cabe en ese puesto; si no, la que da el recorrido desde la de antes (o hasta la de después).
+  function ponerEnPuesto(lane, crewId, pos, traia) {
+    const l = (rt.order[lane.id] || []).filter((x) => x !== crewId);
+    pos = Math.max(0, Math.min(l.length, pos)); l.splice(pos, 0, crewId);
+    rt.order[lane.id] = l;
+    const hp = rt.horasPub && rt.horasPub[lane.id], e = Object.assign({}, hp && hp.etas);
+    delete e[crewId];
+    if (!l.some((k) => k !== crewId) || l.some((k) => k !== crewId && e[k] == null)) return false;   // sin horas puestas: la vuelta va con el modelo
+    const a = l[pos - 1], d = l[pos + 1];
+    const tramo = (x, y) => (rtStopKey(x) === rtStopKey(y) ? 0 : rt.SERVICE_MIN + rtLegMin(x, y));
+    let h = traia != null && (a == null || traia >= e[a]) && (d == null || traia <= e[d]) ? traia : null;
+    if (h == null) {
+      const m = a == null ? e[d] - tramo(crewId, d) : e[a] + tramo(a, crewId);
+      h = a != null && rtStopKey(a) === rtStopKey(crewId) ? e[a] : rtCita(Math.round(m));
+      if (a != null) h = Math.max(h, e[a]);
+      if (d != null) h = Math.min(h, e[d]);
+    }
+    e[crewId] = Math.max(0, h);
+    lane.start = rtToHM(e[l[0]]);
+    rt.horasPub[lane.id] = { start: lane.start, sig: l.join(','), etas: e };
+    return true;
+  }
+  function aplicarMovida(crewId, fromId, toId, pos) {
     const to = rtLaneOf(toId);
+    if (to.type === 'lle') pos = null;   // en una llegada el orden de entrega lo pone el conductor
+    if (pos != null) {
+      const misma = fromId === toId, de = fromId && !misma ? rtLaneOf(fromId) : null;
+      const hd = de && rt.horasPub && rt.horasPub[fromId], traia = hd && hd.etas ? hd.etas[crewId] : null;
+      if (de) rt.order[fromId] = (rt.order[fromId] || []).filter((x) => x !== crewId);
+      else if (!misma) rt.pool = rt.pool.filter((x) => x !== crewId);
+      const conH = ponerEnPuesto(to, crewId, pos, traia);
+      encadenar(to.car);
+      if (de && de.car !== to.car) encadenar(de.car);
+      if (de) reprogramar(de);
+      if (!conH) reprogramar(to);
+      return;
+    }
     const from = fromId ? rtLaneOf(fromId) : null;
     if (from) rt.order[fromId] = (rt.order[fromId] || []).filter((x) => x !== crewId);
     else rt.pool = rt.pool.filter((x) => x !== crewId);
@@ -419,13 +458,13 @@
   }
   // Prueba una movida sin quedarse con ella: devuelve cómo quedarían la ruta
   // de origen, la de destino y la vuelta siguiente del carro de destino.
-  function simular(crewId, fromId, toId) {
+  function simular(crewId, fromId, toId, pos) {
     const f = foto();
     try {
       const antes = toId ? ruta(rtLaneOf(toId)) : null;
       const sig0 = toId ? siguienteDe(toId) : null;
       const rs0 = sig0 ? ruta(sig0) : null;
-      if (toId) aplicarMovida(crewId, fromId, toId);
+      if (toId) aplicarMovida(crewId, fromId, toId, pos);
       else if (fromId) { rt.order[fromId] = rt.order[fromId].filter((x) => x !== crewId); encadenar(rtLaneOf(fromId).car); reprogramar(rtLaneOf(fromId)); }
       const dst = toId ? ruta(rtLaneOf(toId)) : null;
       const src = fromId ? ruta(rtLaneOf(fromId)) : null;
@@ -2297,17 +2336,18 @@
   }
   function commit(msg) { render(); toast(msg, true); }
 
-  function moveCrew(crewId, fromId, toId, efecto) {
+  function moveCrew(crewId, fromId, toId, efecto, pos) {
     const to = rtLaneOf(toId); if (!to) return;
     // 5-dic-2026: llegada publicada → otra llegada publicada, con el tablero limpio:
     // se guarda ya, con una sola confirmación (ver pasoDirecto).
     const directo = pasoDirecto(crewId, fromId || null, toId);
     if (directo) return pasarYa(directo, efecto);
     snapshot('mover');
-    aplicarMovida(crewId, fromId, toId);
+    aplicarMovida(crewId, fromId, toId, pos);
     ui.moving = null;
     if (fromId && ui.sel === fromId && !(rt.order[fromId] || []).length) ui.sel = toId;
-    commit(`${nombre(crewId)} quedó en ${to.car}${efecto ? ' · ' + efecto : ''}`);
+    const puesto = pos != null && to.type !== 'lle' ? (rt.order[toId] || []).indexOf(crewId) + 1 : 0;
+    commit(`${nombre(crewId)} quedó en ${to.car}${puesto ? `, puesto ${puesto}` : ''}${efecto ? ' · ' + efecto : ''}`);
   }
   // «Dejar sin carro»: vuelve a los sin carro (y a Avisos) y la vuelta de origen
   // se reprograma sin esa persona.
