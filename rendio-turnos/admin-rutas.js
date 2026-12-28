@@ -2208,14 +2208,14 @@
   }
 
   // «Te recogemos mañana a las 4:30.» para el aviso de «Conductor asignado»: la hora
-  // que se acaba de publicar (la cita de su parada en una salida; la salida de JMC en
-  // una llegada), con el mismo lugar que los avisos de «Cambiar hora».
+  // que se acaba de publicar (la cita de su parada). En una llegada, solo dónde lo
+  // esperan: la hora de salida del carro es un cálculo y no se le dice.
   function rtTextoRecogida(rid, lanes) {
     const l = (lanes || []).find(x => (x.stops || []).includes(rid));
     if (!l || !rt.day) return null;
     const lle = l.type === 'lle';
     const ini = rtToMin(String(l.startAt || '').slice(11, 16));
-    const m = lle ? ini : (l.etas && l.etas[rid] != null ? l.etas[rid] : ini);
+    const m = !lle && l.etas && l.etas[rid] != null ? l.etas[rid] : ini;
     if (m == null || !isFinite(m)) return null;
     const h = `${Math.floor(((m % 1440) + 1440) % 1440 / 60)}:${String(((Math.round(m) % 60) + 60) % 60).padStart(2, '0')}`;
     const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
@@ -2225,11 +2225,12 @@
     if (!lle) return `Te recogemos ${dia} a las ${h}. Ábrelo para seguirlo en vivo.`;
     const a = Object.values(rt.aux || {}).find(x => x.reservationId === rid) || {};
     const P = a.reserva && Api.reservePlace ? Api.reservePlace(a.reserva) : null;
-    if (P) return `Te recogemos ${dia} ${P.hotel ? 'en el ' + P.name : 'en JMC'} hacia las ${h}. Ábrelo para seguirlo en vivo.`;
-    if (a.tierra) return `Te recogemos ${dia} en JMC hacia las ${h}. Ábrelo para seguirlo en vivo.`;
+    // 28-dic-2026 (Julián: «quitarles el estimado a los tripulantes»): tierra y reserva, igual.
+    if (P) return `Te esperamos ${dia} ${P.hotel ? 'en el ' + P.name : 'en JMC'} cuando termines. Ábrelo para seguirlo en vivo.`;
+    if (a.tierra) return `Te esperamos ${dia} en JMC cuando salgas. Ábrelo para seguirlo en vivo.`;
     // 17-nov-2026 (Julián: «quitar esa hora aproximada a la que van a salir del
     // aeropuerto»): a quien llega en un vuelo no se le promete una hora de salida de
-    // JMC (es un cálculo: sale antes o después). Tierra y reserva conservan la suya.
+    // JMC (es un cálculo: sale antes o después).
     return `Cuando aterrices ${dia} te esperamos en JMC. Ábrelo para seguirlo en vivo.`;
   }
 
@@ -2482,24 +2483,19 @@
         // Un push por hora y lugar (los de la misma vuelta van juntos).
         const porHora = {};
         (r.notify || []).filter(n => n.hora).forEach(n => {
-          const h = new Date(n.hora).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: 'numeric', minute: '2-digit', hour12: false });
-          const a = Object.values(rt.aux || {}).find(x => x.reservationId === n.reservationId) || {};
-          const P = a.reserva && Api.reservePlace ? Api.reservePlace(a.reserva) : null;
           // 17-nov-2026: a quien llega en un vuelo ya no se le dice la hora de salida de
           // JMC, así que correrla por dentro no es noticia para él: no se le avisa.
-          if (n.lle && !P && !a.tierra) return;
-          const body = !n.lle ? `Ahora te recogemos a las ${h}.`
-            : P ? `Te recogemos ${P.hotel ? 'en el ' + P.name : 'en JMC'} hacia las ${h}.`
-              : a.tierra ? `Te recogemos en JMC hacia las ${h}.`
-                : `Cuando aterrices te esperamos en JMC (sale hacia las ${h}).`;
-          const k = (n.lle ? 'l' : 's') + '|' + body;
-          (porHora[k] = porHora[k] || { lle: n.lle, body, rids: [] }).rids.push(n.reservationId);
+          // 28-dic-2026 (Julián): tampoco a quien va de tierra o de reserva.
+          if (n.lle) return;
+          const h = new Date(n.hora).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: 'numeric', minute: '2-digit', hour12: false });
+          const body = `Ahora te recogemos a las ${h}.`;
+          (porHora[body] = porHora[body] || { body, rids: [] }).rids.push(n.reservationId);
         });
         for (const g of Object.values(porHora)) {
           if (!Api.auxiliarUserIdsForReservations || !Api.sendPush) break;
           const ids = await Api.auxiliarUserIdsForReservations(g.rids);
           if (ids.length) await Api.sendPush({ profileIds: ids,
-            title: g.lle ? 'Cambió la hora de tu regreso 🕒' : 'Cambió tu hora de recogida 🕒', body: g.body, url: '/#/viajes' });
+            title: 'Cambió tu hora de recogida 🕒', body: g.body, url: '/#/viajes' });
         }
         // 0179 (24-nov, Harold: «tenga o no conductor, debería mostrar la hora»): la salida
         // en una vuelta SIN conductor ya ve su hora en la app (día publicado): se le avisa.

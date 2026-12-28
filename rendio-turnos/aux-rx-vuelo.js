@@ -283,7 +283,7 @@
     const mode = ch.flightChanged && !ch.timeChanged && !ch.placeChanged ? 'updated' : predict(t);
     let txt;
     if (mode === 'needs_ops' && isPrivate(t)) {
-      const pk = isPublished(t) ? pickupHM(t.pickupAt) : '';
+      const pk = isPublished(t) && !isLle(t) ? pickupHM(t.pickupAt) : '';   // 28-dic-2026: en una llegada no se dice la hora de salida
       txt = pk ? `Tu recogida está a las <b>&nbsp;${esc(pk)}</b>. Coordinación la ajusta y te confirma.`
         : 'Coordinación ajusta tu recogida y te confirma.';
     } else if (mode === 'needs_ops') {
@@ -348,9 +348,12 @@
   function reassignToast(t, ra) {
     const hm = ra && pickupHM(ra.pickupAt);
     if (!ra || ra.kind === 'unplanned' || !hm) return 'Actualizamos tu traslado';
-    // 17-nov-2026 (Julián: «quitar esa hora aproximada a la que van a salir del aeropuerto»): a quien llega en un vuelo no se le promete una hora de salida de JMC; lo esperan cuando aterrice. Tierra y reserva conservan su hora.
-    if (isLle(t) && !isGround(t) && !t.reservePlace) return 'Listo: te esperamos en JMC cuando aterrices';
-    return isLle(t) ? `Listo: te esperamos en JMC a las ${hm}` : `Listo: te recogemos a las ${hm}`;
+    return isLle(t) ? listoLle(isGround(t), isGround(t) ? null : lugar(t.reservePlace)) : `Listo: te recogemos a las ${hm}`;
+  }
+  // 17-nov-2026 (Julián: «quitar esa hora aproximada a la que van a salir del aeropuerto»): a quien llega en un vuelo no se le promete una hora de salida de JMC; lo esperan cuando aterrice.
+  // 28-dic-2026 (Julián: «quitarles el estimado a los tripulantes… a los conductores dejárselo»): igual para tierra y reserva.
+  function listoLle(ground, L) {
+    return 'Listo: te esperamos ' + (L && L.hotel ? 'en el ' + L.name : 'en JMC') + ' cuando ' + (ground ? 'salgas' : L ? 'termines' : 'aterrices');
   }
   function doneHTML() {
     const r = fv.result || {};
@@ -383,23 +386,22 @@
     const chk = u && u.check ? u.check('ok') : '';
     const hm = pickupHM(ra.pickupAt);
     const lle = r.type === 'lle';
-    // 17-nov-2026 (Julián): a quien llega en un vuelo no se le promete una hora de salida de JMC.
-    const lleVuelo = lle && !r.ground && !r.place;
+    const titulo = lle ? listoLle(r.ground, r.place ? lugar(r.place) : null) : `Listo: te recogemos a las ${hm}`;
     const quien = ra.driver ? String(ra.driver).trim().split(/\s+/)[0] : '';
     let h2, p;
     if (ra.kind === 'joined' && hm) {
-      h2 = lleVuelo ? 'Listo: te esperamos en JMC cuando aterrices' : lle ? `Listo: te esperamos en JMC a las ${hm}` : `Listo: te recogemos a las ${hm}`;
+      h2 = titulo;
       p = quien ? `Con tu hora nueva te pasamos a la vuelta de ${quien}.` : 'Con tu hora nueva te pasamos a otra vuelta. Te avisamos quién te recoge.';
     } else if (ra.kind === 'same') {
       // 0202 (26-dic-2026): con la hora nueva sigue cabiendo donde iba: no se movió a nadie.
       h2 = 'Listo: sigues en tu misma vuelta';
-      p = lleVuelo || !hm ? (quien ? `Te sigue llevando ${quien}.` : 'Tu traslado sigue como estaba.') : `${lle ? 'Te esperamos en JMC' : 'Te recogemos'} igual, a las ${hm}${quien ? ', con ' + quien : ''}.`;
+      p = lle || !hm ? (quien ? `Te sigue llevando ${quien}.` : 'Tu traslado sigue como estaba.') : `Te recogemos igual, a las ${hm}${quien ? ', con ' + quien : ''}.`;
     } else if (ra.kind === 'retimed' && hm) {
       // 0135: iba sola y su conductor alcanza: su misma vuelta se corrió de hora.
-      h2 = lleVuelo ? 'Listo: te esperamos en JMC cuando aterrices' : lle ? `Listo: te esperamos en JMC a las ${hm}` : `Listo: te recogemos a las ${hm}`;
+      h2 = titulo;
       p = quien ? `Corrimos tu vuelta a tu hora nueva: te sigue llevando ${quien}.` : 'Corrimos tu vuelta a tu hora nueva. Te avisamos quién te recoge.';
     } else if (ra.kind === 'new' && hm) {
-      h2 = lleVuelo ? 'Listo: te esperamos en JMC cuando aterrices' : lle ? `Listo: te esperamos en JMC a las ${hm}` : `Listo: te recogemos a las ${hm}`;
+      h2 = titulo;
       p = 'Con tu hora nueva te armamos una vuelta. Te avisamos quién te recoge.';
     } else {
       h2 = 'Actualizamos tu traslado';

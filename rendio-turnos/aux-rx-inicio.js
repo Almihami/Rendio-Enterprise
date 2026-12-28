@@ -182,15 +182,18 @@
     // 17-nov-2026 (Julián: «quitar esa hora aproximada a la que van a salir del
     // aeropuerto… solamente la hora en la que aterriza el vuelo»): a quien llega en
     // un vuelo no se le promete una hora de salida de JMC (es un cálculo: sale antes
-    // o después); su hora es la del vuelo y lo esperan cuando aterrice. Quien no
-    // tiene vuelo (tierra, reserva) sí conserva su hora de recogida.
+    // o después); su hora es la del vuelo y lo esperan cuando aterrice.
+    // 28-dic-2026 (Julián: «quitarles el estimado a los tripulantes… a los conductores dejárselo»):
+    // tampoco a quien va de tierra o de reserva. Al juntar a varias personas la
+    // vuelta toma la hora de la ÚLTIMA y a quien terminaba a las 14:00 le salía
+    // «Te esperamos 14:40». Su hora es la que dio: cuando sale o cuando termina.
     const conVuelo = lle && !ground && !RL;
-    const grande = !!pk && !conVuelo;
+    const grande = !!pk && !lle;
     let bigL, bigV;
-    if (grande) { bigL = lle ? 'Te esperamos ' + enJMC : 'Te recogemos'; bigV = hm(pk); }
+    if (grande) { bigL = 'Te recogemos'; bigV = hm(pk); }
     else { bigL = lle ? (ground ? 'Sales del aeropuerto' : (RL ? 'Finaliza tu asignación' : 'Aterrizas')) : 'Estar ' + enJMC; bigV = t.time || '--:--'; }
-    const note = !pub ? 'Hora de recogida: te avisamos cuando armemos tu ruta'
-      : conVuelo ? 'Te esperamos ' + enJMC + ' cuando aterrices'
+    const note = !pub ? (lle ? 'Te avisamos quién te recoge cuando armemos tu ruta' : 'Hora de recogida: te avisamos cuando armemos tu ruta')
+      : lle ? 'Te esperamos ' + enJMC + (conVuelo ? ' cuando aterrices' : ground ? ' cuando salgas' : ' cuando termines')
         : (!pk ? 'Conductor asignado · hora por confirmar' : '');
     // Grilla: nunca «Trayecto» ni «Presentación». La hora del vuelo solo si la
     // grande es la recogida (si no, ya es la grande). En tierra no hay vuelo.
@@ -200,7 +203,6 @@
       if (t.flight && !ground && !RL) cells.push(['Vuelo', t.flight]);
     } else {
       if (t.flight && !ground && !RL) cells.push(['Vuelo', t.flight]);
-      if (grande && t.time) cells.push([ground ? 'Sales' : (RL ? 'Finaliza' : 'Aterriza'), t.time]);
     }
     if (RL) cells.push(['Reserva', RL.hotel ? RL.short : 'Aeropuerto']);
     if (t.bags != null && t.bags !== '') cells.push(['Maletas', String(t.bags)]);

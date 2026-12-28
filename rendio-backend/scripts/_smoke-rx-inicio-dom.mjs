@@ -320,7 +320,11 @@ t('tierra: sin celda «Vuelo»', !/Vuelo/.test((h.querySelector('.rx-pass-grid')
 await montar('llegada-parada');
 Object.assign(A.state.trips[0], { groundOps: true }); A.rerender(); await wait(20);
 h = homeEl();
-t('tierra, llegada publicada: sin «Vuelo» aunque viniera y la celda dice «Sales», no «Aterriza»', celdas(h).join('|') === 'Sales 21:40|Parada 3/3' && /Te esperamos en JMC/.test(h.querySelector('.rx-pass-time').textContent), celdas(h).join('|'));
+// 28-dic-2026 (Julián): tampoco a quien sale de tierra o de reserva se le dice la hora del carro: la grande es la que dio.
+t('tierra, llegada publicada: sin «Vuelo» y sin repetir abajo la hora que dio', celdas(h).join('|') === 'Parada 3/3', celdas(h).join('|'));
+t('tierra, llegada publicada: la hora grande es la que dio («Sales del aeropuerto 21:40»), no la del carro', /Sales del aeropuerto\s*21:40/.test(h.querySelector('.rx-pass-time').textContent) && /Te esperamos en JMC cuando salgas/.test(h.querySelector('.rx-pass').textContent), h.querySelector('.rx-pass-time').textContent);
+Object.assign(A.state.trips[0], { groundOps: false, flight: '', reservePlace: 'aero' }); A.rerender(); await wait(20); h = homeEl();
+t('reserva en el aeropuerto, publicada: «Finaliza tu asignación 21:40», no la del carro', /Finaliza tu asignación\s*21:40/.test(h.querySelector('.rx-pass-time').textContent) && /Te esperamos en JMC cuando termines/.test(h.querySelector('.rx-pass').textContent), h.querySelector('.rx-pass-time').textContent);
 await montar('asignado-publicado');
 Object.assign(A.state.trips[0], { groundOps: true }); A.rerender(); await wait(20);
 t('tierra, salida: sin «Vuelo»; «Estar en JMC» no cambia', !/Vuelo/.test(homeEl().querySelector('.rx-pass-grid').textContent) && /En JMC\s*05:10/.test(homeEl().querySelector('.rx-pass-grid').textContent));
