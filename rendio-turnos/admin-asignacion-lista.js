@@ -960,7 +960,27 @@
     if (!primera) { if (a !== 'celu') ta.classList.remove('al-ab'); st.mapa = ''; pinta(); }
   }
   const soltar = () => { if (D) fin(false); };
-  const ocupado = () => !!(st.montada && (st.pan || st.pick || st.mover || st.guardando || (D && D.on)));
+  // `rato` = lleva más de un minuto sin tocar la pantalla: un panel que solo se dejó abierto ya no frena;
+  // donde se escribe (la hora, a quién se delega) sí, para no borrar lo escrito.
+  const ocupado = (rato) => !!(st.montada && (st.guardando || (D && D.on) || (st.pan && (!rato || st.pan.k !== 'cond')) || (!rato && (st.pick || st.mover))));
+  // 30-dic-2026 · El día se releyó solo (ponerAlDia, admin-rutas-v2.js): la tarjeta abierta sigue siendo la MISMA
+  // vuelta aunque su lugar en el carro haya cambiado, y la lista no salta: lo primero que se veía queda donde estaba.
+  function ancla() {
+    if (!st.montada || !li) return null;
+    const t = st.sel && st.ts.get(st.sel), borde = celu() ? 0 : li.getBoundingClientRect().top;
+    const f = $$('.al-v', li).find((x) => x.getBoundingClientRect().bottom > borde + 4), tf = f && st.ts.get(f.dataset.k);
+    return { sel: st.sel, ra: (t && t.ra) || null, f: tf ? { id: tf.id, ra: tf.ra || null, y: f.getBoundingClientRect().top } : null };
+  }
+  function volverA(a, deRa) {
+    if (!a || !st.montada) return () => {};
+    const id = (x) => (x.ra && deRa(x.ra)) || x.id;
+    if (a.sel) st.sel = id({ id: a.sel, ra: a.ra });
+    st.pan = null; st.pick = null; st.mover = null;
+    return () => {
+      const f = a.f && $$('.al-v', li).find((x) => x.dataset.k === id(a.f)), d = f ? f.getBoundingClientRect().top - a.f.y : 0;
+      if (Math.abs(d) > 1) scroller().scrollTop += d;
+    };
+  }
 
   function tocar(f) {
     const t = st.ts.get(f.dataset.k); if (!t) return;
@@ -1039,5 +1059,5 @@
   // Con la app nueva del conductor, las que nadie ha tomado se ven en «Todas».
   const opNueva = () => { try { return !!(state.settings && state.settings.operacion_nueva === true); } catch (e) { return false; } };
   const texto = (s) => (opNueva() ? String(s == null ? '' : s).replace(/«Vueltas para tomar»/g, '«Todas»').replace('queda en borrador, nadie la ve', 'los conductores la ven en «Todas»').replace('quedan en borrador, nadie las ve', 'los conductores las ven en «Todas»').replace('nadie la ve hasta que le pongas uno', 'los conductores la ven en «Todas»') : String(s == null ? '' : s)).replace(/\bdel tablero\b/g, 'de la lista').replace(/\bal tablero\b/g, 'a la lista').replace(/\bel tablero\b/g, 'la lista').replace(/\bEl tablero\b/g, 'La lista').replace(/\bPublicar plan\b/g, 'Publicar');
-  window.RendioAsignacionLista = { activa, texto, lista, detalle, barra, abrir, cerrar, soltar, ocupado, irA, medir, _st: st };
+  window.RendioAsignacionLista = { activa, texto, lista, detalle, barra, abrir, cerrar, soltar, ocupado, ancla, volverA, irA, medir, _st: st };
 })();
