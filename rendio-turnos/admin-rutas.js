@@ -204,18 +204,23 @@
       turnoAyer: dia && Api.listDriversOnShift ? lanza(() => Api.listDriversOnShift(ayerDe(dia), { corta: true })) : null,
       activos: dia && dia === hoyBog && Api.listActiveShifts ? lanza(() => Api.listActiveShifts()) : null,
     });
-    const pPlanning = Api.listRoutePlanning ? lanza(() => Api.listRoutePlanning('all', day || undefined)) : null;
+    // opts.callado (30-dic-2026, ponerAlDia): relee el día SIN que se note. Si algo no se pudo leer no toca nada
+    // (devuelve false y se vuelve a intentar), y espera a `opts.antes` para cambiarlo todo de un solo golpe.
+    const pPlanning = Api.listRoutePlanning ? lanza(() => Api.listRoutePlanning('all', day || undefined, opts.callado ? { estricto: true } : undefined)) : null;
     const pCorte = Api.getRouteNightCutoff ? lanza(() => Api.getRouteNightCutoff({ corta: true })) : null;
     // 26-dic-2026: sin día pedido casi siempre es hoy: se pide ya, y si salió otro se vuelve a pedir.
     let porDia = delDia(day || hoyBog);
     let loaded = null;
     try { loaded = pPlanning ? await pPlanning : null; }
-    catch (e) { loaded = null; }
+    catch (e) { if (opts.callado) return false; loaded = null; }
+    if (opts.callado && loaded && loaded.noVehicles) return false;   // sin la flota no se arma: no se borra lo que hay
     const live = !!(loaded && loaded.aux && Object.keys(loaded.aux).length);
     const dia = live ? (loaded.day || day || null) : (day || null);
     // Sin día pedido (o si el día salió otro), lo del día va ahora, ya sabiendo cuál es.
     if (!porDia || porDia.dia !== dia) porDia = delDia(dia);
     const [corte, tablas, turno, turnoAyer, activosR] = await Promise.all([pCorte, porDia.tablas, porDia.turno, porDia.turnoAyer, porDia.activos].map(leer));
+    if (opts.callado && [corte, tablas, turno, turnoAyer, activosR].some((r) => r.e)) return false;
+    if (opts.antes) await opts.antes;
     if (!vigente()) return false;
 
     if (live) {

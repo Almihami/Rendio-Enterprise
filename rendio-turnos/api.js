@@ -2699,7 +2699,8 @@
   // siempre, el próximo día con reservas desde hoy. Con él se piden SOLO las
   // reservas de ese día de Colombia (00:00 a 24:00 -05:00) — pasado, hoy o
   // mañana, aunque hoy todavía tenga traslados pendientes.
-  async function listRoutePlanning(tripType, day) {
+  // opts.estricto (30-dic-2026, ponerAlDia): si no se pudo leer, el error sube; null queda solo para «no hay pedidos».
+  async function listRoutePlanning(tripType, day, opts) {
     // Día en hora de COLOMBIA (no UTC): un viaje de las 21:10 Col NO debe rodar
     // al día siguiente (21:10 Col = 02:10 UTC). Agrupamos por America/Bogota.
     const bogDay = (iso) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
@@ -2755,7 +2756,7 @@
       if (res.error) res = await q(COLS);
       if (res.error) throw res.error;
       rows = res.data;
-    } catch (e) { return null; } // RLS / tabla ausente → demo
+    } catch (e) { if (opts && opts.estricto) throw e; return null; } // RLS / tabla ausente → demo
     if (!rows || !rows.length) return null;
 
     let day0;
@@ -5020,8 +5021,9 @@
       // se ve aquí, con el resto de su ruta.
       try {
         const mad = await ((cols === C0134 || cols === C0151) ? pMad : madDe(cols));
+        if (mad.error && opts && opts.estricto) throw mad.error;
         if (!mad.error && mad.data && mad.data.length) data = (data || []).concat(mad.data.filter((r) => !(data || []).some((x) => x.id === r.id)));
-      } catch (_) { /* sin la madrugada: el resto del día igual se ve */ }
+      } catch (e) { if (opts && opts.estricto) throw e; /* sin la madrugada: el resto del día igual se ve */ }
     }
     // Pasada la medianoche (ver arriba): solo con la base al día, solo publicadas, y
     // solo las que llevan a alguien de ESTE día. Si falla, el día se ve como antes.
@@ -5029,12 +5031,13 @@
     if (!error && pSig && cols === C0151) {
       try {
         const sig = await pSig;
+        if (sig && sig.error && opts && opts.estricto) throw sig.error;
         const deEsteDia = (ra) => (ra.route_stops || []).some((s) => s.reservations && !s.reservations.cancelled_at
           && s.reservations.required_arrival_at && _bogDay(s.reservations.required_arrival_at) === day);
         if (sig && !sig.error && sig.data) {
           sigRaws = sig.data.filter((ra) => ra.status !== 'draft' && deEsteDia(ra) && !(data || []).some((x) => x.id === ra.id));
         }
-      } catch (_) { sigRaws = []; }
+      } catch (e) { if (opts && opts.estricto) throw e; sigRaws = []; }
     }
     if (error && (error.code === '42703' || /pool|deadline_at|manual_note|manual_day/.test(error.message || ''))) ({ data, error } = await sel('plan_car, '));
     if (error && (error.code === '42703' || /plan_car/.test(error.message || ''))) ({ data, error } = await sel(''));
@@ -5260,6 +5263,12 @@
     if (error) { if (_falta(error, 'admin_cambios_tripulantes')) return null; throw error; }
     return Array.isArray(data) ? data : [];
   }
+  // 0210 · «¿Cambió algo de este día?»: dos huellas cortas, { plan, marcas }. null = la base no tiene 0210.
+  async function diaHuella(day) {
+    const { data, error } = await sb.rpc('admin_dia_huella', { p_day: day });
+    if (error) { if (_falta(error, 'admin_dia_huella')) return null; throw error; }
+    return data && data.plan ? { plan: data.plan, marcas: data.marcas || '' } : null;
+  }
   // Quiénes son externos sin app: { aux: Set(auxiliar_profiles.id), profiles: Set(profiles.id) }.
   // Sin 0139: ninguno.
   let _auxExternosCache = null, _auxExternosAt = 0;
@@ -5452,6 +5461,7 @@
     cadenaVer, cadenaAplicar, cadenaDescartar, cadenaEncender,   // 0152
     createExternal, adminCreateReservation, listExternalAuxIds,   // 0139
     listCrewChanges,   // 0153
+    diaHuella,   // 0210
     listHandovers, setHandover, driverMyHandovers, driverHandoverDelivered,   // 0140
     adminManualRoutePublish, adminManualRouteClear, adminManualRouteSetTimes, pasarReserva, listCrewAliases, saveCrewAliases, driverOpenRoutes, driverTakeRoute, driverDayBoard, driverReleaseRoute, setRouteDelegated, setVueltaDriver, delegateRoute, listDelegateContacts, removeDelegateContact, saveDelegateContact, driverLlegadaCandidatos, driverLlegadaAgregar, driverLlegadaSoltar, offerRoutes, setPlanCarVehicle, myPlanVehicleToday, driverSetGuestStopStatus,
     signIn, signOut, getSession, getCurrentProfile, markWelcomeSeen, markAnnouncementSeen,

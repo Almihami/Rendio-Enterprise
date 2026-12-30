@@ -3934,7 +3934,7 @@
       if (tocoJefe) return;   // lo del jefe manda (y el acomodo lo vuelve a mirar)
       // 17-nov: si el jefe le cambió OTRA cosa (la gente), sigue contando como cambio suyo.
       const limpia = typeof rtBaseLimpia === 'function' && rtBaseLimpia(l);
-      const antes = l.start;
+      const antes = l.start, drvAntes = l.raDbDrv;
       l.start = hmIso(v.startAt);
       const ids = rt.order[l.id] || [];
       rt.horasPub = rt.horasPub || {};
@@ -3950,16 +3950,25 @@
       else if (v.paraTomar) { l.tomar = true; l.drv = drvBase || false; }   // 0151: la tomó un conductor (sigue para tomar)
       else if (drvBase !== (rtDriverOf(l) || null)) { delete l.tomar; if (drvBase && drvBase === delCarro) delete l.drv; else l.drv = drvBase || false; }
       l.raStart = v.startAt; l.raDbDrv = drvBase; l.raStatus = v.status;
-      cambiadas.push({ lane: l, antes, sola, drv: drvBase, limpia });
+      cambiadas.push({ lane: l, antes, sola, drv: drvBase, drvAntes, limpia });
     });
     if (cambiadas.length) marcarComoEnLaBase(cambiadas.map((x) => x.lane));
     if (cambiadas.length && typeof rtBaseMarcar === 'function') rtBaseMarcar(cambiadas.filter((x) => x.limpia).map((x) => x.lane));
     return cambiadas;
   }
   // El aviso, en palabras: «El sistema corrió 1 vuelta (vuelo tarde): V-01 11:37 → 12:05 con Juan».
-  function avisoSincronia(cambiadas) {
+  // `alInstante` (30-dic-2026): lo pudo cambiar el sistema, un tripulante u otro jefe: se dice qué cambió, no quién.
+  function avisoSincronia(cambiadas, alInstante) {
     if (!cambiadas.length) return '';
     const una = (x) => `${x.lane.car} ${x.antes} → ${x.lane.start}${x.sola ? ' (para tomar)' : x.drv ? ` con ${conductor(x.drv).name.split(' ')[0]}` : ''}`;
+    if (alInstante) {
+      // En las llegadas la lista muestra la hora del vuelo: aquí se dice que es la del carro.
+      const dice = (x) => { const h = x.antes !== x.lane.start, q = x.sola || x.drv !== x.drvAntes, lle = x.lane.type === 'lle';
+        const cual = lle ? `la llegada que ${h ? 'salía' : 'sale'} de JMC a las ${x.antes}` : `la salida de las ${x.antes}`;
+        return cual + (h ? `${lle ? ' ahora sale' : ' pasó'} a las ${x.lane.start}` : '') + (h && q ? ' y' : '')
+          + (q || !h ? (x.sola || !x.drv ? ' quedó sin conductor' : ` quedó con ${conductor(x.drv).name.split(' ')[0]}`) : ''); };
+      return `Cambió: ${cambiadas.slice(0, 3).map(dice).join(' · ')}${cambiadas.length > 3 ? ` y ${cambiadas.length - 3} más` : ''}.`;
+    }
     return `El sistema ${cambiadas.length === 1 ? 'cambió 1 vuelta' : `cambió ${cambiadas.length} vueltas`} (vuelo que viene tarde): ${cambiadas.slice(0, 3).map(una).join(' · ')}${cambiadas.length > 3 ? '…' : ''}. El tablero ya lo tiene.`;
   }
   // Antes de publicar: se lee la base otra vez (lo del último minuto) y se toma.
@@ -4007,10 +4016,13 @@
     { const vl = vistaL(); if (vl && vl.ocupado()) return false; }   // un panel abierto en la tarjeta
     if (el.sheet && el.sheet.hidden === false) return false;   // una hoja abierta (mover, asignar, publicar…)
     if (rt.source !== 'live' || !rt.day || !window.Api || typeof Api.getPublishedPlan !== 'function') return false;
-    const dia = rt.day;
+    const dia = rt.day, vez = alDia.n, carga = cargaN;
     let plan = null;
     try { plan = await Api.getPublishedPlan(dia, { estados: ESTADOS_PLAN }); } catch (_) { return false; }
     if (rt.day !== dia || ui.cargando || ui.moving || ui.drag) return false;   // cambió algo mientras se leía
+    if (vez !== alDia.n || carga !== cargaN) return false;   // el día ya se releyó: esta lectura es más vieja
+    // 30-dic-2026: con una base sin 0210 no hay cómo preguntar cada 4 s; por lo menos cada minuto se mira la gente.
+    if (alDia.sin) { const f = firmaLeida(plan); if (!alDia.leida || alDia.leida.dia !== dia) alDia.leida = { dia, f }; else if (alDia.leida.f !== f && await ponerAlDia(dia, null)) return true; }
     const porId = new Map(((plan && plan.vueltas) || []).map((v) => [v.id, v]));
     if (ui.manual && Array.isArray(ui.manual.vueltas)) ui.manual.vueltas = ui.manual.vueltas.map((v) => porId.get(v.id) || v);
     const porReserva = {};
@@ -4025,6 +4037,7 @@
     });
     await cargarApoyo().catch(() => false);   // 0158: por cuáles llegadas se pidió apoyo
     await refrescarHorario().catch(() => false);
+    if (vez !== alDia.n || carga !== cargaN) return false;
     // 0154: lo que el sistema le cambió a una vuelta que el jefe no ha tocado.
     const limpio = publicado() && firmaActual() === rt.firmaPublicada;
     const cambiadas = sincronizarConBase(porId);
@@ -4040,6 +4053,113 @@
   function arrancarRefresco() {
     if (finTimer || typeof setInterval !== 'function') return;
     finTimer = setInterval(() => { refrescarFines().catch(() => {}); }, 60000);
+    // 30-dic-2026: y cada 4 s se pregunta si algo cambió; al volver a la app, de una.
+    setInterval(() => { latido().catch(() => {}); }, LATIDO_MS);
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    const ya = () => { alDia.espera = 0; latido().catch(() => {}); };
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) ya(); });
+    window.addEventListener('focus', ya); window.addEventListener('online', ya);
+    ['pointerdown', 'pointermove', 'touchmove', 'wheel', 'keydown', 'input'].forEach((k) => document.addEventListener(k, (e) => {
+      if (k === 'pointermove' && !e.buttons) return;   // pasar el cursor por encima no es estar usándola
+      alDia.toque = Date.now();
+    }, { passive: true, capture: true }));
+  }
+
+  // ── 30-dic-2026 · SE PONE AL DÍA APENAS ALGO CAMBIA ──────────────────────────
+  // El jefe: «¿por qué esta persona no ha salido de esa vuelta si ya cambió la hora?» … «la idea es que se actualice apenas
+  // hagamos cualquier cambio». La base lo había movido en el acto; esta pantalla releía sola la hora y el conductor de
+  // cada vuelta, pero la GENTE solo al abrir el día. Ahora, con Asignación a la vista, cada 4 s le pregunta a la base la
+  // huella del día (0210, dos códigos cortos: no se trae nada más). Si cambió la ruta —un tripulante, el otro jefe, el
+  // sistema— relee el día entero POR DEBAJO y lo cambia de un golpe: sin «Cargando», con la misma tarjeta abierta y la
+  // lista en el mismo sitio. Si solo cambió lo que marcan los conductores, relee cómo va cada vuelta.
+  // Nunca encima de quien está trabajando: espera a que suelte, guarde o cierre lo que tiene abierto, y con cambios sin
+  // publicar no toca nada (se perderían): lo dice una vez y se pone al día al publicar.
+  const LATIDO_MS = 4000, QUIETO_MS = 1500, RATO_MS = 60000;
+  const alDia = { h: null, en: false, n: 0, sin: false, espera: 0, fallas: 0, dicho: false, toque: 0, leida: null };
+  const firmaLeida = (plan) => JSON.stringify(((plan && plan.vueltas) || []).concat((plan && plan.sigue) || [])
+    .map((v) => [v.id, v.startAt, v.driverProfileId || null, [...(v.atendidas || []), ...(v.pendientes || [])].map((s) => s.rid || s.stopId).sort()]).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
+  const aLaVista = () => { const r = root(); return !!(r && !r.hidden && !(typeof document !== 'undefined' && document.hidden)); };
+  function enUso() {
+    dragVencido();
+    if (ui.cargando || ui.falloCarga || ui.publicando || publicandoVuelta || ui.optimizando || ui.drag) return true;
+    if (el.sheet && el.sheet.hidden === false) return true;
+    const q = Date.now() - alDia.toque, vl = vistaL();
+    return q < QUIETO_MS || (vl ? vl.ocupado(q > RATO_MS) : !!ui.moving && q < RATO_MS);
+  }
+  async function latido() {
+    if (alDia.en || alDia.sin || Date.now() < alDia.espera || !aLaVista() || ui.cargando || ui.falloCarga) return;
+    if (!window.Api || typeof Api.diaHuella !== 'function') { alDia.sin = true; return; }
+    const dia = rt.day; if (!dia || (rt.source !== 'live' && rt.source !== 'empty')) return;
+    alDia.en = true;
+    try {
+      let h = null;
+      try { h = await Api.diaHuella(dia); alDia.fallas = 0; }
+      catch (_) { alDia.fallas += 1; alDia.espera = Date.now() + Math.min(30000, LATIDO_MS * 2 ** alDia.fallas); return; }   // sin señal: más despacio
+      if (!h) { alDia.sin = true; return; }
+      if (rt.day !== dia || ui.cargando) return;
+      const b = alDia.h && alDia.h.dia === dia ? alDia.h : null;
+      if (!b || b.plan !== h.plan) {
+        if (!(await ponerAlDia(dia, h)) && !enUso() && !cambiosPropios()) alDia.espera = Date.now() + 10000;   // no se pudo leer: sin insistir cada 4 s
+      } else if (b.marcas !== h.marcas && !enUso() && await refrescarFines()) alDia.h = { dia, plan: h.plan, marcas: h.marcas };
+    } finally { alDia.en = false; }
+  }
+  // Relee el día sin que se note. true = ya quedó al día.
+  async function ponerAlDia(dia, h) {
+    if (enUso()) return false;
+    if (cambiosPropios()) {
+      if (!alDia.dicho) { alDia.dicho = true; toast('Algo cambió en la ruta. Se pone al día apenas publiques lo que tienes pendiente.', false, 6000); }
+      return false;
+    }
+    const n = cargaN, vez = alDia.n, estricto = true;
+    let plan = null, marca = null, vencio = false, antes = null, listo = false;
+    const leido = Promise.all([
+      Promise.resolve(Api.getPublishedPlan(dia, { estados: ESTADOS_PLAN, estricto })).then((p) => { plan = p; }, () => {}),
+      typeof Api.dayPublished === 'function' ? Promise.resolve(Api.dayPublished(dia)).then((m) => { marca = m; }, () => {}) : null,
+    ]);
+    const plazo = setTimeout(() => { vencio = true; }, PLAZO_CARGA_MS);
+    // Se pregunta con TODO ya leído, justo antes de cambiarlo: si mientras tanto alguien tocó algo, se deja para después.
+    const vigente = () => {
+      if (vencio || !plan || n !== cargaN || vez !== alDia.n || rt.day !== dia || enUso() || cambiosPropios()) return false;
+      const vl = vistaL(), l = ui.sel && rtLaneOf(ui.sel);
+      antes = { M: rt.M, src: rt.etaSource, sel: ui.sel, ra: l && l.raId, lista: vl && vl.ancla ? vl.ancla() : null,
+        dice: avisoSincronia(sincronizarConBase(new Map((plan.vueltas || []).map((v) => [v.id, v]))), true) };
+      return true;
+    };
+    try { listo = await rtLoad(dia, { callado: true, antes: leido, vigente }); } catch (_) { listo = false; }
+    clearTimeout(plazo);
+    if (!listo) return false;
+    // De aquí al repintado no se espera a la red: nadie alcanza a tocar un día a medio armar.
+    const mia = ++alDia.n, sigue = () => mia === alDia.n && n === cargaN && rt.day === dia;
+    try {
+      const hay = await rearmarPublicado({ plan });
+      if (hay && rt.flota) await placasDelPlan(sigue);
+      let pM = null;
+      if (hay && typeof rtBuildMatrix === 'function') {
+        pM = rtBuildMatrix({ sinTrafico: true, vigente: sigue });   // con los mismos puntos queda lista aquí mismo
+        if (!rt.M) rt.M = antes.M;
+      }
+      rt.etaSource = antes.src;
+      if (marca != null) ui.diaMarcado = marca;
+      ui.dia = dia; ui.moving = null; hist.length = 0;
+      alDia.h = h ? { dia, plan: h.plan, marcas: h.marcas } : null; alDia.leida = { dia, f: firmaLeida(plan) }; alDia.dicho = false;
+      const deRa = (ra) => { const l = (rt.lanes || []).find((x) => x.raId === ra); return l ? l.id : null; };
+      if (antes.sel) ui.sel = (antes.ra && deRa(antes.ra)) || (antes.ra ? null : antes.sel);
+      const vl = vistaL(), fija = vl && vl.volverA ? vl.volverA(antes.lista, deRa) : null;
+      render(); if (fija) fija(); else autoSelect();
+      if (antes.dice) toast(antes.dice, false, 6000);
+      const luego = () => { if (sigue() && !ui.cargando && aLaVista()) pintarSeguro(cargaN); };
+      if (pM) pM.then((src) => { if (!sigue() || !src) return; const otra = src !== rt.etaSource || rt.M !== antes.M; rt.etaSource = src; if (otra) luego(); }).catch(() => {});
+      if (hay && !rt.flota) placasDelPlan(sigue).then(luego).catch(() => {});
+      cargarApoyo().then((c) => { if (c) luego(); }).catch(() => {});
+      if (window.RendioCambios && RendioCambios.leer) RendioCambios.leer(dia, true);   // «Cambió su hora», en amarillo
+      if (window.RendioVuelos) window.RendioVuelos.cargar(dia).then(luego).catch(() => {});
+      if (Api.getMadrugadaSiguiente) Api.getMadrugadaSiguiente(dia, rtCut()).then((m) => { if (sigue()) { ui.madSig = m; luego(); } }).catch(() => {});
+      return true;
+    } catch (e) {
+      if (window.console) console.error('[Asignación] falló al ponerse al día', e);
+      if (n === cargaN) await cargarDia(dia);   // lo de siempre: con su «Cargando» y, si falla, con «Reintentar»
+      return true;
+    }
   }
 
   // ── Plazo de cada etapa de la carga (26-oct-2026) ──────────────────────────
@@ -4079,6 +4199,10 @@
     let pPlan = window.Api && typeof Api.getPublishedPlan === 'function' ? leerPlan(diaPlan) : null;
     const leerMarca = (d) => (window.Api && typeof Api.dayPublished === 'function' ? Promise.resolve(Api.dayPublished(d)).catch(() => null) : null);
     let pMarca = leerMarca(diaPlan);
+    // 0210: la huella se pide ANTES de leer: lo que cambie mientras carga se nota en el primer latido.
+    alDia.h = null; alDia.dicho = false; alDia.leida = null;
+    if (window.Api && typeof Api.diaHuella === 'function' && !alDia.sin) Promise.resolve(Api.diaHuella(diaPlan)).then((h) => { if (h && n === cargaN && !alDia.h) alDia.h = { dia: diaPlan, plan: h.plan, marcas: h.marcas }; }).catch(() => {});
+    if (pPlan) pPlan.then((p) => { if (n === cargaN && !alDia.leida) alDia.leida = { dia: diaPlan, f: firmaLeida(p) }; }).catch(() => {});
     let fallo = null;
     try {
       await aTiempo(rtLoad(day || undefined, { vigente }), 'las reservas');
@@ -4489,6 +4613,7 @@
     _ui: ui, _hist: hist, dia: () => D, medir, sugerencia: (id) => sugerencia(D && D.byId[id]), candidatas, _mover: moveCrew,
     _avisos: () => avisosDe(), _sacar: sacarDeRuta,
     _refrescarFines: refrescarFines,   // 0137 (pruebas)
+    _latido: latido, _alDia: alDia,   // 0210 (pruebas)
     // 29-nov-2026: el aviso fijo «Quedaron sin vuelta: …» (lo llama quien publica, con
     // los ids de RESERVA; [] lo quita) y, para las pruebas, lo demás de ese día.
     avisoSinVuelta,
